@@ -1,0 +1,456 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Game } from './game/game';
+import { JOBS } from './game/missions';
+import { loadSave } from './game/save';
+import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type Screen } from './game/types';
+
+const INITIAL: HudState = {
+  screen: 'title',
+  loading: true,
+  loadProgress: 0,
+  money: 500,
+  wanted: 0,
+  heat: 0,
+  health: 100,
+  inCar: false,
+  carName: '',
+  speedKmh: 0,
+  carHealth: 0,
+  prompt: '',
+  mission: null,
+  clock: '18:06',
+  phase: 'Sunset',
+  district: '',
+  toasts: [],
+  stats: { ...DEFAULT_STATS },
+  settings: { ...DEFAULT_SETTINGS },
+  hasSave: false,
+  savedMoney: 0,
+  saveNote: '',
+  result: null,
+  showHelp: false,
+};
+
+function fmtTime(s: number): string {
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+const CONTROLS: [string, string][] = [
+  ['W A S D / Arrows', 'Walk, drive, steer'],
+  ['Mouse', 'Look around (click the game to capture the mouse)'],
+  ['Shift', 'Sprint on foot'],
+  ['Space', 'Jump on foot · Handbrake in a car'],
+  ['F', 'Enter or steal the nearest car'],
+  ['E', 'Get out of the car'],
+  ['H', 'Horn'],
+  ['M', 'Open the job phone'],
+  ['Esc / P', 'Pause'],
+];
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gameRef = useRef<Game | null>(null);
+  const [ui, setUi] = useState<HudState>(INITIAL);
+  const screenRef = useRef<Screen>('title');
+  const jobsFromRef = useRef<'playing' | 'paused'>('playing');
+  const prevScreenRef = useRef<Screen>('title');
+  const pendingContinue = useRef(false);
+  const [quality, setQuality] = useState<'high' | 'low'>(() => {
+    const q = new URLSearchParams(location.search).get('quality');
+    if (q === 'low' || q === 'high') return q;
+    return loadSave()?.settings.quality ?? 'high';
+  });
+
+  const onHud = useCallback((h: HudState) => {
+    screenRef.current = h.screen;
+    setUi(h);
+    if (!h.loading && pendingContinue.current) {
+      pendingContinue.current = false;
+      window.setTimeout(() => gameRef.current?.startGame('continue'), 40);
+    }
+  }, []);
+
+  const openJobs = useCallback(() => {
+    const g = gameRef.current;
+    if (!g || !g.ready || g.screen !== 'playing') return;
+    jobsFromRef.current = 'playing';
+    g.audio.click();
+    g.setScreen('jobs');
+  }, []);
+  const openJobsRef = useRef(openJobs);
+  openJobsRef.current = openJobs;
+
+  const back = useCallback(() => {
+    const g = gameRef.current;
+    if (!g) return;
+    g.audio.click();
+    const s = g.screen;
+    if (s === 'jobs') {
+      if (jobsFromRef.current === 'playing') g.resume();
+      else g.setScreen('paused');
+    } else if (s === 'controls') {
+      g.setScreen(prevScreenRef.current);
+    } else if (s === 'paused') {
+      g.resume();
+    }
+  }, []);
+  const backRef = useRef(back);
+  backRef.current = back;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const game = new Game(canvas, quality, {
+      onHud,
+      onPause: () => gameRef.current?.pause(),
+      onOpenJobs: () => openJobsRef.current(),
+      onEscapeBack: () => backRef.current(),
+    });
+    gameRef.current = game;
+    return () => {
+      game.dispose();
+      gameRef.current = null;
+    };
+  }, [quality, onHud]);
+
+  const start = (mode: 'new' | 'continue') => {
+    const g = gameRef.current;
+    if (!g) return;
+    g.audio.click();
+    g.startGame(mode);
+  };
+
+  const pauseAction = (fn: (g: Game) => void) => {
+    const g = gameRef.current;
+    if (!g) return;
+    g.audio.click();
+    fn(g);
+  };
+
+  const openJobsFromPause = () =>
+    pauseAction((g) => {
+      jobsFromRef.current = 'paused';
+      g.setScreen('jobs');
+    });
+
+  const openControls = () =>
+    pauseAction((g) => {
+      prevScreenRef.current = g.screen === 'paused' ? 'paused' : 'title';
+      g.setScreen('controls');
+    });
+
+  const pickJob = (kind: MissionKind) => {
+    const g = gameRef.current;
+    if (!g) return;
+    g.audio.click();
+    g.startMission(kind);
+  };
+
+  const toggleQuality = () => {
+    const g = gameRef.current;
+    if (!g) return;
+    const next = quality === 'high' ? 'low' : 'high';
+    const inSession = g.screen !== 'title';
+    if (inSession) {
+      pendingContinue.current = true;
+      g.saveNow(true);
+    }
+    g.updateSettings({ quality: next });
+    g.audio.click();
+    setQuality(next);
+  };
+
+  const screening = ui.screen;
+  const inGame = screening !== 'title';
+  const showHud = inGame && !ui.loading;
+  const stars = Array.from({ length: 5 }, (_, i) => i < ui.wanted);
+
+  return (
+    <div className="bsc-root">
+      <canvas id="game-canvas" ref={canvasRef} />
+
+      {/* ------------------------------ HUD ------------------------------ */}
+      <div className={`hud ${showHud ? '' : 'hidden'}`} aria-hidden={!showHud}>
+        <div className="hud-tl">
+          <div className="brand-chip">
+            <span className="brand-bsc">BSC</span>
+            <span className="brand-name">Big Steal by Car 1</span>
+          </div>
+          <div className="money">${ui.money.toLocaleString()}</div>
+          <div className={`stars ${ui.wanted > 0 ? 'hot' : ''}`}>
+            {stars.map((on, i) => (
+              <span key={i} className={`star ${on ? 'on' : ''}`}>
+                ★
+              </span>
+            ))}
+          </div>
+          {ui.wanted > 0 && (
+            <div className="heat" title="Stay out of sight to cool the heat">
+              <div className="heat-fill" style={{ width: `${Math.round(ui.heat * 100)}%` }} />
+            </div>
+          )}
+          <div className="worldline">
+            {ui.clock} · {ui.phase} · {ui.district}
+          </div>
+        </div>
+
+        <div className="hud-tr">
+          <div className="minimap-ring">
+            <canvas id="bsc-minimap" className="minimap" />
+          </div>
+        </div>
+
+        {ui.mission && (
+          <div className={`mission-panel kind-${ui.mission.kind}`}>
+            <div className="mission-head">
+              <span className="mission-tag">{ui.mission.kind.toUpperCase()}</span>
+              {ui.mission.timer != null && (
+                <span className={`mission-timer ${ui.mission.timer < 15 ? 'low' : ''}`}>{fmtTime(ui.mission.timer)}</span>
+              )}
+            </div>
+            <div className="mission-title">{ui.mission.title}</div>
+            <div className="mission-obj">{ui.mission.objective}</div>
+            <div className="mission-meta">
+              {ui.mission.dist != null && <span>{ui.mission.dist} m</span>}
+              {ui.mission.progress && <span>{ui.mission.progress}</span>}
+              <span className="mission-reward">${ui.mission.reward.toLocaleString()}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="hud-bl">
+          <div className="bar-row">
+            <span className="bar-label">HP</span>
+            <div className="bar">
+              <div className="bar-fill hp" style={{ width: `${ui.health}%` }} />
+            </div>
+            <span className="bar-num">{ui.health}</span>
+          </div>
+          {ui.inCar && (
+            <div className="car-info">
+              <div className="speed">
+                <span className="speed-num">{ui.speedKmh}</span>
+                <span className="speed-unit">km/h</span>
+              </div>
+              <div className="car-meta">
+                <span className="car-name">{ui.carName}</span>
+                <div className="bar sm">
+                  <div className="bar-fill car" style={{ width: `${ui.carHealth}%` }} />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {ui.prompt && <div className="prompt">{ui.prompt}</div>}
+
+        <div className="toasts">
+          {ui.toasts.map((t) => (
+            <div key={t.id} className={`toast ${t.kind}`}>
+              {t.text}
+            </div>
+          ))}
+        </div>
+
+        {ui.result && screening === 'playing' && (
+          <div className={`result ${ui.result.ok ? 'ok' : 'fail'}`}>
+            <div className="result-title">{ui.result.title}</div>
+            <div className="result-detail">{ui.result.detail}</div>
+          </div>
+        )}
+
+        {screening === 'playing' && <div className="hint">Esc pause · M jobs · Click to capture mouse</div>}
+      </div>
+
+      {/* ------------------------------ Loading ------------------------------ */}
+      {ui.loading && (
+        <div className="overlay loading">
+          <div className="load-box">
+            <div className="load-badge">BSC</div>
+            <div className="load-title">Big Steal by Car 1</div>
+            <div className="load-sub">Building Sunset City…</div>
+            <div className="load-bar">
+              <div className="load-fill" style={{ width: `${Math.round(ui.loadProgress * 100)}%` }} />
+            </div>
+            <div className="load-pct">{Math.round(ui.loadProgress * 100)}%</div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------ Title ------------------------------ */}
+      {!ui.loading && screening === 'title' && (
+        <div className="overlay title-overlay">
+          <div className="title-wrap">
+            <div className="kicker">3DBOSS PRINTS PRESENTS</div>
+            <div className="logo-row">
+              <h1 className="logo">
+                <span className="logo-big">BIG STEAL</span>
+                <span className="logo-sub">BY CAR 1</span>
+              </h1>
+              <div className="bsc-badge">
+                <span>BSC</span>
+              </div>
+            </div>
+            <p className="tagline">Steal cars. Outrun the heat. Own the night.</p>
+            <div className="menu-buttons">
+              {ui.hasSave && (
+                <button className="btn primary" onClick={() => start('continue')}>
+                  Continue
+                  <small>${ui.savedMoney.toLocaleString()} saved</small>
+                </button>
+              )}
+              <button className={`btn ${ui.hasSave ? '' : 'primary'}`} onClick={() => start('new')}>
+                {ui.hasSave ? 'New Game' : 'Play'}
+                {ui.hasSave && <small>resets your save</small>}
+              </button>
+              <button className="btn ghost" onClick={openControls}>
+                Controls &amp; Options
+              </button>
+            </div>
+            <div className="title-features">
+              <span>Open city district</span>
+              <span>Steal any car</span>
+              <span>Wanted stars &amp; police chases</span>
+              <span>4 job types</span>
+              <span>Day / night cycle</span>
+            </div>
+            <div className="title-foot">
+              Babylon.js · Havok physics · WebGL in your browser. Fan-made game: no assets, names, music or logos from any commercial title.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------ Paused ------------------------------ */}
+      {screening === 'paused' && !ui.loading && (
+        <div className="overlay dim">
+          <div className="panel">
+            <div className="panel-kicker">Big Steal by Car 1 · BSC</div>
+            <h2>Paused</h2>
+            <div className="panel-sub">
+              {ui.clock} · {ui.phase} · {ui.district}
+            </div>
+            <div className="menu-buttons compact">
+              <button className="btn primary" onClick={() => pauseAction((g) => g.resume())}>
+                Resume
+              </button>
+              <button className="btn" onClick={openJobsFromPause}>
+                Job Phone <small>M</small>
+              </button>
+              <button className="btn" onClick={openControls}>
+                Controls &amp; Options
+              </button>
+              <div className="row">
+                <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ music: !g.settings.music }))}>
+                  Music: {ui.settings.music ? 'On' : 'Off'}
+                </button>
+                <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ audio: !g.settings.audio }))}>
+                  Sound: {ui.settings.audio ? 'On' : 'Off'}
+                </button>
+              </div>
+              <button className="btn danger" onClick={() => pauseAction((g) => g.quitToTitle())}>
+                Quit to Title
+              </button>
+            </div>
+            <div className="stat-grid">
+              <div>
+                <b>${ui.money.toLocaleString()}</b>
+                <span>Cash</span>
+              </div>
+              <div>
+                <b>{ui.stats.missions}</b>
+                <span>Jobs done</span>
+              </div>
+              <div>
+                <b>{ui.stats.stolen}</b>
+                <span>Cars taken</span>
+              </div>
+              <div>
+                <b>{(ui.stats.distance / 1000).toFixed(1)} km</b>
+                <span>Driven</span>
+              </div>
+            </div>
+            <div className="save-note">{ui.saveNote || 'Autosave is on'}</div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------ Jobs ------------------------------ */}
+      {screening === 'jobs' && !ui.loading && (
+        <div className="overlay dim">
+          <div className="panel wide">
+            <div className="panel-kicker">Job Phone · ${ui.money.toLocaleString()} in your pocket</div>
+            <h2>Pick a job</h2>
+            <div className="jobs-grid">
+              {JOBS.map((j) => (
+                <button key={j.kind} className={`job-card job-${j.kind}`} onClick={() => pickJob(j.kind)}>
+                  <div className="job-tag">{j.tag}</div>
+                  <div className="job-title">{j.title}</div>
+                  <p>{j.blurb}</p>
+                  <div className="job-foot">
+                    <span className="job-reward">${j.reward.toLocaleString()}</span>
+                    <span className="job-go">Start →</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="panel-note">Jobs can be replayed. Starting a new job cancels the current one. Time bonuses are paid for fast deliveries.</div>
+            <div className="menu-buttons compact center">
+              <button className="btn ghost" onClick={back}>
+                Back <small>Esc</small>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------ Controls / options ------------------------------ */}
+      {screening === 'controls' && !ui.loading && (
+        <div className="overlay dim">
+          <div className="panel wide">
+            <div className="panel-kicker">How to play</div>
+            <h2>Controls &amp; Options</h2>
+            <div className="controls-grid">
+              {CONTROLS.map(([k, v]) => (
+                <div key={k} className="ctrl-row">
+                  <span className="ctrl-key">{k}</span>
+                  <span className="ctrl-what">{v}</span>
+                </div>
+              ))}
+            </div>
+            <div className="tips">
+              <b>Tips:</b> steal a parked car with <em>F</em>, then press <em>M</em> for a job. Run over pedestrians or ram police and your wanted stars go up. Break line of sight and the heat bar fills until the stars cool off. Get out of the car and stop next to a cop to give up — or floor it.
+            </div>
+            <div className="row options-row">
+              <button className="btn ghost" onClick={toggleQuality}>
+                Graphics: {quality === 'high' ? 'High (shadows + glow)' : 'Low (faster)'}
+              </button>
+              <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ music: !g.settings.music }))}>
+                Music: {ui.settings.music ? 'On' : 'Off'}
+              </button>
+              <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ audio: !g.settings.audio }))}>
+                Sound: {ui.settings.audio ? 'On' : 'Off'}
+              </button>
+            </div>
+            <div className="menu-buttons compact center">
+              <button className="btn primary" onClick={back}>
+                Back <small>Esc</small>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------ Busted / Wasted ------------------------------ */}
+      {(screening === 'busted' || screening === 'wasted') && !ui.loading && (
+        <div className="overlay down">
+          <div className={`down-title ${screening}`}>{screening === 'busted' ? 'BUSTED' : 'WASTED'}</div>
+          <div className="down-detail">{ui.result?.detail}</div>
+          <div className="down-sub">Respawning at the corner…</div>
+        </div>
+      )}
+    </div>
+  );
+}
