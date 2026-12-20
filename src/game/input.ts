@@ -3,8 +3,11 @@ import { clamp } from './constants';
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
+  private buttons = new Set<number>();
+  private buttonsPressed = new Set<number>();
   mouseDX = 0;
   mouseDY = 0;
+  wheel = 0;
   locked = false;
   private dragging = false;
   onEscape: (() => void) | null = null;
@@ -17,17 +20,34 @@ export class Input {
     this.canvas = canvas;
     this.on(window, 'keydown', (e) => this.keyDown(e as KeyboardEvent));
     this.on(window, 'keyup', (e) => this.keyUp(e as KeyboardEvent));
-    this.on(window, 'blur', () => this.down.clear());
+    this.on(window, 'blur', () => {
+      this.down.clear();
+      this.buttons.clear();
+    });
     this.on(window, 'mousemove', (e) => this.mouseMove(e as MouseEvent));
     this.on(canvas, 'mousedown', (e) => {
-      if ((e as MouseEvent).button === 0) this.dragging = true;
+      const me = e as MouseEvent;
+      if (me.button === 0) this.dragging = true;
+      if (!this.buttons.has(me.button)) this.buttonsPressed.add(me.button);
+      this.buttons.add(me.button);
     });
-    this.on(window, 'mouseup', () => (this.dragging = false));
+    this.on(window, 'mouseup', (e) => {
+      const me = e as MouseEvent;
+      if (me.button === 0) this.dragging = false;
+      this.buttons.delete(me.button);
+    });
+    this.on(canvas, 'contextmenu', (e) => e.preventDefault());
+    this.on(canvas, 'wheel', (e) => {
+      const we = e as WheelEvent;
+      we.preventDefault();
+      this.wheel += Math.sign(we.deltaY);
+    });
     this.on(document, 'pointerlockchange', () => {
       const was = this.locked;
       this.locked = document.pointerLockElement === this.canvas;
       if (was && !this.locked) {
         this.dragging = false;
+        this.buttons.clear();
         this.onLockLost?.();
       }
     });
@@ -71,11 +91,21 @@ export class Input {
     return this.pressed.has(code);
   }
 
+  mouseDown(button: number): boolean {
+    return this.buttons.has(button);
+  }
+
+  mouseWasPressed(button: number): boolean {
+    return this.buttonsPressed.has(button);
+  }
+
   /** Call at the end of each frame. */
   endFrame() {
     this.pressed.clear();
+    this.buttonsPressed.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;
+    this.wheel = 0;
   }
 
   axis(neg: string[], pos: string[]): number {
