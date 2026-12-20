@@ -11,7 +11,7 @@ import {
   type ShadowGenerator,
   StandardMaterial,
   Vector3,
-} from '@babylonjs/core';
+} from './needle';
 import { clamp, lerp } from './constants';
 import { createEnvCube, type RGB } from './textures';
 
@@ -376,7 +376,7 @@ export class Environment {
   }
 }
 
-export function qualityPipeline(scene: Scene, camera: import('@babylonjs/core').Camera): void {
+export function qualityPipeline(scene: Scene, camera: unknown): void {
   void scene;
   void camera;
 }
