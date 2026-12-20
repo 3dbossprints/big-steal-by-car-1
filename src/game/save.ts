@@ -1,5 +1,19 @@
 import { SAVE_KEY, START_HOUR } from './constants';
-import { DEFAULT_SETTINGS, DEFAULT_STATS, type SaveData } from './types';
+import { DEFAULT_SETTINGS, DEFAULT_STATS, type SaveData, type WeaponId } from './types';
+
+function cleanAmmo(raw: unknown): SaveData['ammo'] {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: NonNullable<SaveData['ammo']> = {};
+  for (const id of ['pistol', 'smg', 'rifle'] as WeaponId[]) {
+    const w = (raw as Record<string, unknown>)[id];
+    if (!w || typeof w !== 'object') continue;
+    const r = w as Record<string, unknown>;
+    const clip = typeof r.clip === 'number' && isFinite(r.clip) ? Math.max(0, Math.floor(r.clip)) : 0;
+    const reserve = typeof r.reserve === 'number' && isFinite(r.reserve) ? Math.max(0, Math.floor(r.reserve)) : 0;
+    out[id] = { clip, reserve, owned: r.owned === true };
+  }
+  return out;
+}
 
 const fresh = (): SaveData => ({
   v: 1,
@@ -21,6 +35,8 @@ export function loadSave(): SaveData | null {
       stats: { ...DEFAULT_STATS, ...(d.stats ?? {}) },
       settings: { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) },
       clock: typeof d.clock === 'number' && isFinite(d.clock) ? d.clock : START_HOUR,
+      armour: typeof d.armour === 'number' && isFinite(d.armour) ? Math.max(0, Math.min(100, Math.floor(d.armour))) : 0,
+      ammo: cleanAmmo(d.ammo),
     };
   } catch {
     return null;

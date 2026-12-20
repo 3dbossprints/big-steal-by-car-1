@@ -1,4 +1,16 @@
-export type MissionKind = 'delivery' | 'theft' | 'race' | 'getaway';
+export type MissionKind = 'delivery' | 'theft' | 'race' | 'getaway' | 'robbery' | 'hit';
+
+export type WeaponId = 'fists' | 'pistol' | 'smg' | 'rifle';
+
+export interface WeaponSlotView {
+  id: WeaponId;
+  name: string;
+  slot: number;
+  clip: number;
+  reserve: number;
+  owned: boolean;
+  active: boolean;
+}
 
 export interface MissionView {
   kind: MissionKind;
@@ -31,12 +43,14 @@ export interface Stats {
   bestWanted: number;
   races: number;
   busted: number;
+  kills: number;
 }
 
 export interface Settings {
   quality: 'high' | 'low';
   audio: boolean;
   music: boolean;
+  blood: boolean;
 }
 
 export interface SaveData {
@@ -45,6 +59,9 @@ export interface SaveData {
   stats: Stats;
   settings: Settings;
   clock: number; // game hour when saved
+  /** Optional: player armour and saved ammo per weapon. */
+  armour?: number;
+  ammo?: Partial<Record<WeaponId, { clip: number; reserve: number; owned?: boolean }>>;
 }
 
 export type Screen = 'title' | 'playing' | 'paused' | 'controls' | 'jobs' | 'busted' | 'wasted';
@@ -58,6 +75,7 @@ export interface HudState {
   /** 0..1, how far the wanted level has cooled down. */
   heat: number;
   health: number;
+  armour: number;
   inCar: boolean;
   carName: string;
   speedKmh: number;
@@ -75,7 +93,15 @@ export interface HudState {
   saveNote: string;
   result: { ok: boolean; title: string; detail: string } | null;
   showHelp: boolean;
+  // weapons
+  weapon: WeaponId;
+  weaponName: string;
+  clip: number;
+  reserve: number;
+  reloading: boolean;
+  aiming: boolean;
+  weapons: WeaponSlotView[];
 }
 
-export const DEFAULT_STATS: Stats = { missions: 0, stolen: 0, distance: 0, bestWanted: 0, races: 0, busted: 0 };
-export const DEFAULT_SETTINGS: Settings = { quality: 'high', audio: true, music: true };
+export const DEFAULT_STATS: Stats = { missions: 0, stolen: 0, distance: 0, bestWanted: 0, races: 0, busted: 0, kills: 0 };
+export const DEFAULT_SETTINGS: Settings = { quality: 'high', audio: true, music: true, blood: true };

@@ -1,8 +1,8 @@
 {
-  "name": "big-steal-by-car-1",
+  "name": "great-vehicle-heist",
   "private": true,
   "version": "1.0.0",
-  "description": "Big Steal by Car 1 (BSC) - an open-world browser crime game built with Babylon.js, React, Vite and TypeScript.",
+  "description": "Great Vehicle Heist (GVH) - an open-world browser crime game built with Babylon.js, React, Vite and TypeScript.",
   "license": "MIT",
   "type": "module",
   "scripts": {

@@ -27,7 +27,7 @@ export class Physics {
       this.ready = true;
       return true;
     } catch (e) {
-      console.warn('[BSC] Havok physics unavailable, using fallback prop motion.', e);
+      console.warn('[GVH] Havok physics unavailable, using fallback prop motion.', e);
       this.error = String(e);
       this.ready = false;
       return false;
@@ -39,7 +39,7 @@ export class Physics {
     try {
       return new PhysicsAggregate(mesh, shape, { mass, friction, restitution }, scene);
     } catch (e) {
-      console.warn('[BSC] physics aggregate failed', e);
+      console.warn('[GVH] physics aggregate failed', e);
       return null;
     }
   }

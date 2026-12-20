@@ -12,7 +12,7 @@ export const NODES = N + 1; // 7 x 7 intersections
 export const DAY_LENGTH = 720; // real seconds for one full 24h cycle
 export const START_HOUR = 18.1; // golden hour
 
-export const SAVE_KEY = 'bsc_save_v1';
+export const SAVE_KEY = 'gvh_save_v1';
 
 export const CAR_NAMES: Record<string, string> = {
   sedan: 'Corvair Sedan',
