@@ -85,7 +85,7 @@ export class GameAudio {
       this.musicGain.connect(this.master);
       this.started = true;
     } catch (e) {
-      console.warn('[BSC] audio unavailable', e);
+      console.warn('[GVH] audio unavailable', e);
       this.ctx = null;
     }
   }
@@ -242,5 +242,81 @@ export class GameAudio {
 
   click() {
     this.blip(740, 0.05, 'triangle', 0.12);
+  }
+
+  /** Short noise burst used for gunshots, impacts and punches. */
+  private burst(dur: number, cutoff: number, vol: number, type: BiquadFilterType = 'lowpass') {
+    if (!this.on || !this.master || !this.ctx) return;
+    const ctx = this.ctx;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.6);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = cutoff;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.master);
+    src.start();
+  }
+
+  /** kind: 0 = pistol, 1 = smg, 2 = rifle, 3 = punch */
+  shot(kind: number) {
+    if (!this.on || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    if (kind === 3) {
+      this.burst(0.09, 340, 0.3);
+      this.blip(120, 0.08, 'sine', 0.16, 70);
+      return;
+    }
+    const loud = kind === 2 ? 0.34 : kind === 1 ? 0.2 : 0.28;
+    this.burst(kind === 2 ? 0.3 : kind === 1 ? 0.13 : 0.2, kind === 2 ? 1900 : kind === 1 ? 2600 : 2200, loud);
+    this.burst(0.05, 5200, loud * 0.6, 'highpass');
+    // low thump
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(kind === 2 ? 130 : 170, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(loud * 0.7, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0006, t + 0.16);
+    o.connect(g);
+    g.connect(this.master);
+    o.start(t);
+    o.stop(t + 0.2);
+  }
+
+  /** A quieter shot from a distant cop or thug. */
+  shotFar() {
+    this.burst(0.16, 1100, 0.09);
+  }
+
+  dry() {
+    this.blip(1400, 0.03, 'square', 0.05);
+  }
+
+  reload() {
+    this.blip(520, 0.06, 'square', 0.07);
+    setTimeout(() => this.blip(780, 0.07, 'square', 0.07), 220);
+    setTimeout(() => this.blip(1040, 0.05, 'triangle', 0.08), 520);
+  }
+
+  bulletHit() {
+    this.burst(0.06, 2600, 0.12, 'bandpass');
+  }
+
+  splat() {
+    this.burst(0.09, 520, 0.16);
+  }
+
+  pickupDrop() {
+    this.blip(1180, 0.09, 'triangle', 0.14, 1560);
   }
 }
