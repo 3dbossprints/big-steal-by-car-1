@@ -8,7 +8,7 @@ import {
   Texture,
   TransformNode,
   type ShadowGenerator,
-} from '@babylonjs/core';
+} from './needle';
 import { CAR_NAMES, clamp } from './constants';
 import { createCarDetailTexture } from './skins';
 import type { World } from './world';
