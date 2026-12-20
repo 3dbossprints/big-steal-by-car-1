@@ -1,4 +1,4 @@
-import { Color3, Mesh, MeshBuilder, type Scene, StandardMaterial, TransformNode } from '@babylonjs/core';
+import { Color3, Mesh, MeshBuilder, type Scene, StandardMaterial, TransformNode } from './needle';
 import { HALF, N, NODES, P, ROAD_HALF, clamp, nodePos } from './constants';
 import type { Car, CarKind, CarRole } from './car';
 import type { Player } from './actors';
@@ -242,7 +242,10 @@ export class MissionSystem {
     } else if (kind === 'theft') {
       let spot = H.world.randomParking(rng, here, 140);
       for (let i = 0; i < 10 && d2(spot, here) < 120; i++) spot = H.world.randomParking(rng, here, 140);
-      base.target = H.spawnMissionCar('gt', spot.x, spot.z, spot.yaw, 'mission', '#ff4fa3');
+      const spotX = spot.x;
+      const spotZ = spot.z;
+      const spotYaw = spot.yaw;
+      base.target = H.spawnMissionCar('gt', spotX, spotZ, spotYaw, 'mission', '#ff4fa3');
       const drop = H.world.randomParking(rng, base.target, 170);
       base.dropoff = { x: drop.x, z: drop.z };
       base.timer = 145;
