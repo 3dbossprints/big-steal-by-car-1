@@ -369,7 +369,7 @@ export default function App() {
               <span>Day / night cycle</span>
             </div>
             <div className="title-foot">
-              Babylon.js · Havok physics · WebGL in your browser. Fan-made game: no assets, names, music or logos from any commercial title.
+              Needle Engine (three.js) · WebGL in your browser. Fan-made game: no assets, names, music or logos from any commercial title.
             </div>
           </div>
         </div>
