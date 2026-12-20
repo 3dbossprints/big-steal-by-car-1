@@ -24,6 +24,10 @@ export interface MissionHost {
   finish(ok: boolean, money: number, title: string, detail: string): void;
   px(): number;
   pz(): number;
+  /** Spawn the marked hit target on foot and return its ped id. */
+  spawnHitTarget(x: number, z: number): number;
+  /** Position and life state of a ped id. */
+  pedInfo(id: number): { x: number; z: number; dead: boolean } | null;
 }
 
 export interface JobInfo {
@@ -63,6 +67,20 @@ export const JOBS: JobInfo[] = [
     blurb: 'The cops are already on you. Stay free for 80 seconds: outrun them, do not get busted.',
     reward: 1200,
   },
+  {
+    kind: 'robbery',
+    title: 'The Big Score',
+    tag: 'ROBBERY',
+    blurb: 'Hit the corner store, crack the safe while the cops roll in, then carry the bag to the fence. Bring a gun.',
+    reward: 2400,
+  },
+  {
+    kind: 'hit',
+    title: 'The Contract',
+    tag: 'HIT',
+    blurb: 'A marked man is out on the street. Take him out with a gun, then lose the heat before it sticks.',
+    reward: 1600,
+  },
 ];
 
 interface Pt {
@@ -88,6 +106,8 @@ interface ActiveMission {
   rivalDone: boolean;
   raceStarted: boolean;
   elapsed: number;
+  holdT: number;
+  targetPed: number | null;
 }
 
 const COLORS: Record<string, Color3> = {
@@ -210,6 +230,8 @@ export class MissionSystem {
       rivalDone: false,
       raceStarted: false,
       elapsed: 0,
+      holdT: 0,
+      targetPed: null,
     };
 
     if (kind === 'delivery') {
@@ -291,6 +313,14 @@ export class MissionSystem {
       base.timer = 80;
       base.timeLeft = 80;
       H.addWanted(3);
+    } else if (kind === 'robbery') {
+      base.pickup = this.sidewalkPoint(here, 80, 240);
+      base.dropoff = this.sidewalkPoint(base.pickup, 170, 340);
+      base.timer = 165;
+      base.timeLeft = 165;
+    } else if (kind === 'hit') {
+      const pos = this.sidewalkPoint(here, 65, 210);
+      base.targetPed = H.spawnHitTarget(pos.x, pos.z);
     }
 
     this.active = base;
@@ -462,6 +492,38 @@ export class MissionSystem {
       if (a.timeLeft > 0 && a.timeLeft <= 3.01 && Math.abs(a.timeLeft - 3) < dt + 0.02) {
         H.toast('3 more seconds!', 'info');
       }
+    } else if (a.kind === 'robbery') {
+      if (a.phase === 0 && a.pickup && pDist(a.pickup, car ? 7 : 4.5)) {
+        a.phase = 1;
+        a.holdT = 0;
+        H.pickupSfx();
+        H.toast('Crack the safe. Stay in the store!', 'info');
+      } else if (a.phase === 1 && a.pickup) {
+        const inStore = pDist(a.pickup, car ? 9 : 5);
+        a.holdT = inStore ? a.holdT + dt : Math.max(0, a.holdT - dt * 0.6);
+        if (inStore && a.holdT >= 5) {
+          a.phase = 2;
+          H.addWanted(2);
+          H.pickupSfx();
+          H.toast('Bag secured! The cops are coming — get to the fence.', 'bad');
+        }
+      } else if (a.phase === 2 && a.dropoff && pDist(a.dropoff, car ? 8.5 : 5)) {
+        const spare = Math.max(0, Math.floor(a.timeLeft));
+        const bonus = spare * 5;
+        H.cashSfx();
+        this.end(true, `Bag handed over with ${spare}s to spare (time bonus $${bonus})`, a.reward + bonus);
+        return;
+      }
+    } else if (a.kind === 'hit') {
+      if (a.targetPed != null) {
+        const info = H.pedInfo(a.targetPed);
+        if (info && info.dead) {
+          H.cashSfx();
+          H.toast('Contract complete. Lose the heat to stay clean.', 'good');
+          this.end(true, 'Target eliminated. Payment wired.', a.reward);
+          return;
+        }
+      }
     }
 
     this.syncMarker(pPos);
@@ -484,6 +546,15 @@ export class MissionSystem {
       else if (a.checkpoints && a.cpIndex < a.checkpoints.length) {
         const cp = a.checkpoints[a.cpIndex];
         out.push({ x: cp.x, z: cp.z, color: 'blue' });
+      }
+    } else if (a.kind === 'robbery') {
+      if (a.phase === 0 && a.pickup) out.push({ x: a.pickup.x, z: a.pickup.z, color: 'yellow' });
+      else if (a.phase === 1 && a.pickup) out.push({ x: a.pickup.x, z: a.pickup.z, color: 'red' });
+      else if (a.dropoff) out.push({ x: a.dropoff.x, z: a.dropoff.z, color: 'green' });
+    } else if (a.kind === 'hit') {
+      if (a.targetPed != null) {
+        const info = this.host.pedInfo(a.targetPed);
+        if (info && !info.dead) out.push({ x: info.x, z: info.z, color: 'red' });
       }
     }
     return out;
@@ -538,6 +609,15 @@ export class MissionSystem {
       }
     } else if (a.kind === 'getaway') {
       objective = 'Stay free until the heat cools off. Do not get busted.';
+    } else if (a.kind === 'robbery') {
+      if (a.phase === 0) objective = 'Go to the corner store';
+      else if (a.phase === 1) {
+        objective = 'Hold the store to crack the safe';
+        progress = `Safe ${Math.min(100, Math.round((a.holdT / 5) * 100))}%`;
+      } else objective = 'Deliver the bag to the fence';
+    } else if (a.kind === 'hit') {
+      objective = 'Find and eliminate the marked target';
+      progress = 'ARMED';
     }
     const tgt = this.target();
     return {
