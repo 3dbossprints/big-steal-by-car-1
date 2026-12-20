@@ -8,7 +8,7 @@ import {
   type ShadowGenerator,
   StandardMaterial,
   TransformNode,
-} from '@babylonjs/core';
+} from './needle';
 import { angleLerp, clamp, HALF, N, P, ROAD_HALF, wrapAngle } from './constants';
 import type { Car } from './car';
 import type { Physics } from './physics';
@@ -849,7 +849,7 @@ export class PedSystem {
       if (ped.state === 'down') {
         ped.timer += dt;
         if (ped.agg) {
-          // Havok drives the body
+          // the physics body drives the knocked-down person
         } else {
           ped.fallSpin = Math.min(1, ped.fallSpin + dt * 4);
           ped.human.root.rotation.x = (-Math.PI / 2) * ped.fallSpin;
