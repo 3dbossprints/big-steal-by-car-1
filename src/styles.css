@@ -1220,3 +1220,222 @@ button {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* GVH: Great Vehicle Heist additions                                  */
+/* ------------------------------------------------------------------ */
+
+@font-face {
+  font-family: 'Boldonse';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/Boldonse-Regular.woff2') format('woff2');
+}
+
+.gvh-font {
+  font-family: 'Boldonse', 'Arial Black', Impact, sans-serif !important;
+  font-weight: 400 !important;
+  font-style: normal !important;
+  letter-spacing: 0.01em;
+}
+
+.fx-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.brand-gvh {
+  background: linear-gradient(135deg, #39d9ff, #ff3d8b);
+}
+
+.logo.gvh-font {
+  line-height: 0.98;
+  gap: 0;
+}
+
+.logo.gvh-font .logo-big {
+  font-size: clamp(30px, 4.4vw, 64px);
+  letter-spacing: 0;
+  font-style: normal;
+  padding-right: 0.04em;
+}
+
+.logo.gvh-font .logo-mid {
+  font-size: clamp(44px, 6.6vw, 96px);
+  background: linear-gradient(180deg, #fff 10%, #ffe9a8 38%, #ffb347 72%, #ff7a45 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 24px rgba(255, 160, 60, 0.4));
+}
+
+.logo.gvh-font .logo-accent {
+  font-size: clamp(54px, 8.2vw, 120px);
+  letter-spacing: 0;
+  padding-right: 0.08em;
+}
+
+.gvh-badge span {
+  font-size: clamp(22px, 2.6vw, 40px);
+  letter-spacing: 0;
+}
+
+.load-badge.gvh-font,
+.load-title.gvh-font {
+  font-family: 'Boldonse', 'Arial Black', Impact, sans-serif !important;
+  font-style: normal !important;
+  letter-spacing: 0.01em;
+}
+
+.bar-fill.armour {
+  background: linear-gradient(90deg, #2f8fff, #7fd4ff);
+  box-shadow: 0 0 10px rgba(57, 167, 255, 0.55);
+}
+
+.bar-label.ar {
+  color: #8fd2ff;
+}
+
+.hud-br {
+  position: absolute;
+  right: 22px;
+  bottom: 20px;
+}
+
+.weapon-panel {
+  min-width: 196px;
+  padding: 10px 14px;
+  background: rgba(10, 6, 22, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  backdrop-filter: blur(6px);
+  text-align: right;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.weapon-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.weapon-name {
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.ammo {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--display);
+}
+
+.ammo-clip {
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 16px rgba(57, 217, 255, 0.45);
+}
+
+.ammo-clip.empty {
+  color: #ff5568;
+}
+
+.ammo-sep {
+  opacity: 0.5;
+}
+
+.ammo-reserve {
+  font-size: 16px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.ammo.unarmed-tag {
+  font-size: 13px;
+  letter-spacing: 3px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.72);
+  padding: 9px 0 7px;
+}
+
+.weapon-slots {
+  display: flex;
+  gap: 5px;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.wslot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 10px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.wslot.on {
+  background: linear-gradient(135deg, rgba(255, 61, 139, 0.6), rgba(255, 179, 71, 0.55));
+  border-color: rgba(255, 255, 255, 0.6);
+  color: #fff;
+}
+
+.wslot.locked {
+  opacity: 0.3;
+}
+
+.wslot-ammo {
+  font-size: 9px;
+  opacity: 0.85;
+}
+
+.reload-tag,
+.aim-tag {
+  margin-top: 5px;
+  font-size: 10px;
+  letter-spacing: 2px;
+  font-weight: 900;
+  color: #ffd166;
+}
+
+.aim-tag {
+  color: #8fd2ff;
+}
+
+.jobs-grid-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.job-robbery .job-tag,
+.job-hit .job-tag {
+  background: linear-gradient(135deg, #ff3d5e, #ff8a3d);
+  color: #14050a;
+}
+
+@media (max-width: 860px) {
+  .jobs-grid-6 {
+    grid-template-columns: 1fr;
+  }
+  .hud-br {
+    right: 12px;
+    bottom: 14px;
+    transform: scale(0.85);
+    transform-origin: bottom right;
+  }
+}
