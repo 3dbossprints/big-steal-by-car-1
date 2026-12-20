@@ -17,7 +17,7 @@ import {
   StandardMaterial,
   TransformNode,
   Vector3,
-} from '@babylonjs/core';
+} from './needle';
 import { BOUND, DAY_LENGTH, HALF, LANE, NODES, P, START_HOUR, angleLerp, clamp, nodePos, wrapAngle } from './constants';
 import { CarFactory, NO_INPUT, type Car, type CarInput, type CarKind, type CarRole } from './car';
 import { Player, PedSystem, HumanFactory, type Ped, type PedDirector } from './actors';
