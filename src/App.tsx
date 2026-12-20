@@ -12,6 +12,7 @@ const INITIAL: HudState = {
   wanted: 0,
   heat: 0,
   health: 100,
+  armour: 0,
   inCar: false,
   carName: '',
   speedKmh: 0,
@@ -29,6 +30,13 @@ const INITIAL: HudState = {
   saveNote: '',
   result: null,
   showHelp: false,
+  weapon: 'pistol',
+  weaponName: 'P-9 Pistol',
+  clip: 12,
+  reserve: 48,
+  reloading: false,
+  aiming: false,
+  weapons: [],
 };
 
 function fmtTime(s: number): string {
@@ -40,10 +48,15 @@ function fmtTime(s: number): string {
 const CONTROLS: [string, string][] = [
   ['W A S D / Arrows', 'Walk, drive, steer'],
   ['Mouse', 'Look around (click the game to capture the mouse)'],
+  ['Left click', 'Shoot · drive-by from a car · punch with fists'],
+  ['Right click (hold)', 'Aim: tighter spread, zoomed view'],
+  ['1 2 3 4 / Q / Wheel', 'Fists · Pistol · SMG · Rifle / quick-select'],
+  ['R', 'Reload'],
+  ['C (hold)', 'Crouch behind cover'],
   ['Shift', 'Sprint on foot'],
   ['Space', 'Jump on foot · Handbrake in a car'],
   ['F', 'Enter or steal the nearest car'],
-  ['E', 'Get out of the car'],
+  ['E', 'Get out of the car · Buy ammo or armour at the GUNS store'],
   ['H', 'Horn'],
   ['M', 'Open the job phone'],
   ['Esc / P', 'Pause'],
@@ -166,17 +179,20 @@ export default function App() {
   const inGame = screening !== 'title';
   const showHud = inGame && !ui.loading;
   const stars = Array.from({ length: 5 }, (_, i) => i < ui.wanted);
+  const armedGun = ui.weapons.find((w) => w.active && w.id !== 'fists');
+  const isFists = ui.weapon === 'fists';
 
   return (
-    <div className="bsc-root">
+    <div className="bsc-root gvh-root">
       <canvas id="game-canvas" ref={canvasRef} />
+      <canvas id="gvh-fx" className="fx-overlay" />
 
       {/* ------------------------------ HUD ------------------------------ */}
       <div className={`hud ${showHud ? '' : 'hidden'}`} aria-hidden={!showHud}>
         <div className="hud-tl">
           <div className="brand-chip">
-            <span className="brand-bsc">BSC</span>
-            <span className="brand-name">Big Steal by Car 1</span>
+            <span className="brand-bsc brand-gvh">GVH</span>
+            <span className="brand-name">Great Vehicle Heist</span>
           </div>
           <div className="money">${ui.money.toLocaleString()}</div>
           <div className={`stars ${ui.wanted > 0 ? 'hot' : ''}`}>
@@ -228,6 +244,13 @@ export default function App() {
             </div>
             <span className="bar-num">{ui.health}</span>
           </div>
+          <div className="bar-row">
+            <span className="bar-label ar">AR</span>
+            <div className="bar">
+              <div className="bar-fill armour" style={{ width: `${ui.armour}%` }} />
+            </div>
+            <span className="bar-num">{ui.armour}</span>
+          </div>
           {ui.inCar && (
             <div className="car-info">
               <div className="speed">
@@ -242,6 +265,33 @@ export default function App() {
               </div>
             </div>
           )}
+        </div>
+
+        <div className="hud-br">
+          <div className={`weapon-panel ${isFists ? 'unarmed' : ''} ${ui.reloading ? 'reloading' : ''}`}>
+            <div className="weapon-main">
+              <div className="weapon-name">{ui.weaponName}</div>
+              {!isFists ? (
+                <div className="ammo">
+                  <span className={`ammo-clip ${ui.clip === 0 ? 'empty' : ''}`}>{ui.clip}</span>
+                  <span className="ammo-sep">/</span>
+                  <span className="ammo-reserve">{ui.reserve}</span>
+                </div>
+              ) : (
+                <div className="ammo unarmed-tag">MELEE</div>
+              )}
+            </div>
+            <div className="weapon-slots">
+              {ui.weapons.map((w) => (
+                <div key={w.id} className={`wslot ${w.active ? 'on' : ''} ${w.owned ? '' : 'locked'}`} title={w.name}>
+                  <span className="wslot-key">{w.slot}</span>
+                  {w.owned && w.id !== 'fists' && <span className="wslot-ammo">{w.clip + w.reserve}</span>}
+                </div>
+              ))}
+            </div>
+            {ui.reloading && <div className="reload-tag">RELOADING…</div>}
+            {armedGun && ui.aiming && <div className="aim-tag">AIMING</div>}
+          </div>
         </div>
 
         {ui.prompt && <div className="prompt">{ui.prompt}</div>}
@@ -261,15 +311,15 @@ export default function App() {
           </div>
         )}
 
-        {screening === 'playing' && <div className="hint">Esc pause · M jobs · Click to capture mouse</div>}
+        {screening === 'playing' && <div className="hint">Esc pause · M jobs · 1-4 weapons · R reload · C cover · Click to capture mouse</div>}
       </div>
 
       {/* ------------------------------ Loading ------------------------------ */}
       {ui.loading && (
         <div className="overlay loading">
           <div className="load-box">
-            <div className="load-badge">BSC</div>
-            <div className="load-title">Big Steal by Car 1</div>
+            <div className="load-badge gvh-font">GVH</div>
+            <div className="load-title gvh-font">Great Vehicle Heist</div>
             <div className="load-sub">Building Sunset City…</div>
             <div className="load-bar">
               <div className="load-fill" style={{ width: `${Math.round(ui.loadProgress * 100)}%` }} />
@@ -285,15 +335,16 @@ export default function App() {
           <div className="title-wrap">
             <div className="kicker">3DBOSS PRINTS PRESENTS</div>
             <div className="logo-row">
-              <h1 className="logo">
-                <span className="logo-big">BIG STEAL</span>
-                <span className="logo-sub">BY CAR 1</span>
+              <h1 className="logo gvh-font">
+                <span className="logo-big">GREAT</span>
+                <span className="logo-big logo-mid">VEHICLE</span>
+                <span className="logo-big logo-accent">HEIST</span>
               </h1>
-              <div className="bsc-badge">
-                <span>BSC</span>
+              <div className="bsc-badge gvh-badge">
+                <span className="gvh-font">GVH</span>
               </div>
             </div>
-            <p className="tagline">Steal cars. Outrun the heat. Own the night.</p>
+            <p className="tagline">Steal cars. Load up. Outrun the heat. Own the night.</p>
             <div className="menu-buttons">
               {ui.hasSave && (
                 <button className="btn primary" onClick={() => start('continue')}>
@@ -312,8 +363,9 @@ export default function App() {
             <div className="title-features">
               <span>Open city district</span>
               <span>Steal any car</span>
-              <span>Wanted stars &amp; police chases</span>
-              <span>4 job types</span>
+              <span>Guns, blood &amp; brawls</span>
+              <span>Police on foot &amp; in cars</span>
+              <span>6 job types</span>
               <span>Day / night cycle</span>
             </div>
             <div className="title-foot">
@@ -327,7 +379,7 @@ export default function App() {
       {screening === 'paused' && !ui.loading && (
         <div className="overlay dim">
           <div className="panel">
-            <div className="panel-kicker">Big Steal by Car 1 · BSC</div>
+            <div className="panel-kicker">Great Vehicle Heist · GVH</div>
             <h2>Paused</h2>
             <div className="panel-sub">
               {ui.clock} · {ui.phase} · {ui.district}
@@ -368,6 +420,10 @@ export default function App() {
                 <span>Cars taken</span>
               </div>
               <div>
+                <b>{ui.stats.kills}</b>
+                <span>Kills</span>
+              </div>
+              <div>
                 <b>{(ui.stats.distance / 1000).toFixed(1)} km</b>
                 <span>Driven</span>
               </div>
@@ -383,7 +439,7 @@ export default function App() {
           <div className="panel wide">
             <div className="panel-kicker">Job Phone · ${ui.money.toLocaleString()} in your pocket</div>
             <h2>Pick a job</h2>
-            <div className="jobs-grid">
+            <div className="jobs-grid jobs-grid-6">
               {JOBS.map((j) => (
                 <button key={j.kind} className={`job-card job-${j.kind}`} onClick={() => pickJob(j.kind)}>
                   <div className="job-tag">{j.tag}</div>
@@ -421,7 +477,7 @@ export default function App() {
               ))}
             </div>
             <div className="tips">
-              <b>Tips:</b> steal a parked car with <em>F</em>, then press <em>M</em> for a job. Run over pedestrians or ram police and your wanted stars go up. Break line of sight and the heat bar fills until the stars cool off. Get out of the car and stop next to a cop to give up — or floor it.
+              <b>Tips:</b> steal a car with <em>F</em> and press <em>M</em> for a job. Click to shoot. Hold right click to aim, <em>R</em> to reload and <em>C</em> to crouch behind cover. Shoot or run over pedestrians and the wanted stars go up. Shoot cops or fire a gun in public and witnesses call it in. At 2 stars police come on foot; at 3 stars they open fire. Break line of sight and the heat bar fills until the stars cool off. Buy ammo and armour at the cyan <em>GUNS</em> kiosk near your spawn, or grab pickups on the street.
             </div>
             <div className="row options-row">
               <button className="btn ghost" onClick={toggleQuality}>
@@ -432,6 +488,9 @@ export default function App() {
               </button>
               <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ audio: !g.settings.audio }))}>
                 Sound: {ui.settings.audio ? 'On' : 'Off'}
+              </button>
+              <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ blood: !g.settings.blood }))}>
+                Blood: {ui.settings.blood ? 'On' : 'Off'}
               </button>
             </div>
             <div className="menu-buttons compact center">

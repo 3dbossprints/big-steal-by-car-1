@@ -10,6 +10,7 @@ import {
   type ShadowGenerator,
 } from '@babylonjs/core';
 import { CAR_NAMES, clamp } from './constants';
+import { createCarDetailTexture } from './skins';
 import type { World } from './world';
 
 export type CarKind = 'sedan' | 'sports' | 'van' | 'taxi' | 'police' | 'gt';
@@ -181,13 +182,17 @@ export class CarFactory {
   private beamMat: StandardMaterial;
   private barRed: StandardMaterial;
   private barBlue: StandardMaterial;
+  private detail: Texture;
   private nextId = 1;
 
   constructor(private scene: Scene, private shadow: ShadowGenerator | null) {
+    // shared paint detail layer: dust, scratches, stone chips and clearcoat noise
+    this.detail = createCarDetailTexture(scene);
     this.glass = new StandardMaterial('carGlass', scene);
-    this.glass.diffuseColor = new Color3(0.02, 0.028, 0.045);
-    this.glass.specularColor = new Color3(0.85, 0.9, 1);
-    this.glass.specularPower = 220;
+    this.glass.diffuseColor = new Color3(0.012, 0.018, 0.03);
+    this.glass.specularColor = new Color3(0.95, 0.97, 1);
+    this.glass.specularPower = 260;
+    this.glass.emissiveColor = new Color3(0.008, 0.012, 0.022);
 
     this.trim = new StandardMaterial('carTrim', scene);
     this.trim.diffuseColor = new Color3(0.045, 0.045, 0.055);
@@ -270,10 +275,13 @@ export class CarFactory {
     if (m) return m;
     m = new StandardMaterial('paint_' + hex, this.scene);
     m.diffuseColor = Color3.FromHexString(hex);
-    m.specularColor = new Color3(0.62, 0.62, 0.68);
-    m.specularPower = 110;
-    m.emissiveColor = Color3.FromHexString(hex).scale(0.06);
+    // detail map multiplies the paint colour: dust low down, fine scratches, chips
+    m.diffuseTexture = this.detail;
+    m.specularColor = new Color3(0.78, 0.78, 0.84);
+    m.specularPower = 190;
+    m.emissiveColor = Color3.FromHexString(hex).scale(0.05);
     m.reflectionTexture = this.cube;
+    if (m.reflectionTexture) m.reflectionTexture.level = 0.42;
     this.paints.set(hex, m);
     return m;
   }
@@ -333,6 +341,11 @@ export class CarFactory {
       box('bumperF', W * 1.01, 0.18, 0.18, 0, clearance + 0.1, L / 2 - 0.03, this.trim);
       box('bumperR', W * 1.01, 0.18, 0.18, 0, clearance + 0.1, -L / 2 + 0.03, this.trim);
       box('grille', W * 0.42, 0.14, 0.05, 0, lowY + 0.02, L / 2 + 0.001, this.chrome);
+      // chrome door handles + window trim for an extra layer of detail
+      box('handleL', 0.03, 0.045, 0.2, -W / 2 - 0.008, lowTop - 0.1, glassZ + 0.45, this.chrome);
+      box('handleR', 0.03, 0.045, 0.2, W / 2 + 0.008, lowTop - 0.1, glassZ + 0.45, this.chrome);
+      box('trimL', 0.025, 0.035, glassLen * 1.02, -W * 0.435, lowTop + 0.03, glassZ, this.chrome);
+      box('trimR', 0.025, 0.035, glassLen * 1.02, W * 0.435, lowTop + 0.03, glassZ, this.chrome);
       if (kind === 'sports' || kind === 'gt') {
         box('spoiler', W * 0.88, 0.06, 0.34, 0, lowTop + 0.26, -L / 2 + 0.22, paint);
         box('spoilerL', 0.07, 0.2, 0.12, -W * 0.32, lowTop + 0.14, -L / 2 + 0.24, this.trim);
