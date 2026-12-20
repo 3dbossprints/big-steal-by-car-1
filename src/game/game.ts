@@ -6,6 +6,7 @@ import {
   FreeCamera,
   GlowLayer,
   ImageProcessingConfiguration,
+  Matrix,
   Mesh,
   MeshBuilder,
   PhysicsShapeType,
@@ -18,7 +19,11 @@ import {
 } from '@babylonjs/core';
 import { BOUND, DAY_LENGTH, HALF, LANE, NODES, P, START_HOUR, angleLerp, clamp, nodePos, wrapAngle } from './constants';
 import { CarFactory, NO_INPUT, type Car, type CarInput, type CarKind, type CarRole } from './car';
-import { Player, PedSystem, HumanFactory } from './actors';
+import { Player, PedSystem, HumanFactory, type Ped, type PedDirector } from './actors';
+import { WEAPONS, WEAPON_ORDER, freshArsenal, type Arsenal, type WeaponId } from './weapons';
+import { CombatFx } from './combat';
+import { Hud2d, type Hud2dBar } from './hud2d';
+import { createNeonTexture } from './textures';
 import { Environment } from './env';
 import { Input } from './input';
 import { Minimap } from './minimap';
@@ -31,6 +36,9 @@ import { freshSave, loadSave, writeSave } from './save';
 import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type SaveData, type Screen, type Settings, type Stats, type Toast } from './types';
 import { World } from './world';
 import { stepCar, resolveCarWorld, stepPhysicsCar } from './carPhysics';
+import { GameExtras, type GameExtrasShape } from './gameExtras';
+import { GameExtras2, type GameExtras2Shape } from './gameExtras2';
+import { GameExtras3, type GameExtras3Shape } from './gameExtras3';
 
 export interface GameCallbacks {
   onHud: (h: HudState) => void;
@@ -55,7 +63,25 @@ interface Prop {
   radius: number;
 }
 
-const TRAFFIC_KINDS: CarKind[] = ['sedan', 'sedan', 'sedan', 'taxi', 'van', 'sports', 'sedan', 'taxi'];
+const TRAFFIC_KINDS: CarKind[] = ['sedan', 'sedan', 'sedan', 'taxi', 'van', 'sports', 'sedan', 'taxi', 'sports', 'van', 'gt', 'taxi'];
+
+interface Pickup {
+  kind: 'health' | 'armour' | 'ammo';
+  x: number;
+  z: number;
+  mesh: TransformNode;
+  taken: boolean;
+  respawn: number;
+  phase: number;
+}
+
+interface CashDrop {
+  x: number;
+  z: number;
+  amount: number;
+  mesh: Mesh;
+  life: number;
+}
 
 export class Game implements MissionHost {
   engine: Engine;
@@ -102,6 +128,31 @@ export class Game implements MissionHost {
   private resultUntil = 0;
   prompt = '';
   nearCar: Car | null = null;
+
+  // weapons / combat / health
+  arsenal: Arsenal = freshArsenal();
+  weapon: WeaponId = 'pistol';
+  reloadT = 0;
+  fireCd = 0;
+  aiming = false;
+  recoil = 0;
+  armour = 0;
+  hitT = 0;
+  hitKill = false;
+  hurtFlash = 0;
+  hurtDir: number | null = null;
+  fx: CombatFx | null = null;
+  hud2d: Hud2d | null = null;
+  private hud2dCanvas: HTMLCanvasElement | null = null;
+  footCops: Ped[] = [];
+  private footCopCd = 0;
+  private hitTargetPeds = new Set<number>();
+  pickups: Pickup[] = [];
+  cashDrops: CashDrop[] = [];
+  storePos = { x: 9.6, z: 28 };
+  private lastGunWanted = -20;
+  private dryClickT = 0;
+
   hasSave = false;
   savedMoney = 0;
   saveNote = '';
@@ -156,7 +207,8 @@ export class Game implements MissionHost {
       if (this.screen === 'playing' && !this.input.locked) this.input.requestLock();
     });
     window.addEventListener('beforeunload', this.beforeUnload);
-    (window as unknown as { __BSC__?: Game }).__BSC__ = this;
+    (window as unknown as { __GVH__?: Game; __BSC__?: Game }).__GVH__ = this;
+    (window as unknown as { __GVH__?: Game; __BSC__?: Game }).__BSC__ = this;
     this.engine.runRenderLoop(() => this.frame());
     void this.init(quality);
   }
@@ -214,7 +266,7 @@ export class Game implements MissionHost {
         pipe.imageProcessing.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
         this.pipeline = pipe;
       } catch (e) {
-        console.warn('[BSC] post pipeline unavailable', e);
+        console.warn('[GVH] post pipeline unavailable', e);
         this.pipeline = null;
       }
     }
@@ -235,9 +287,18 @@ export class Game implements MissionHost {
 
     this.player = new Player(this.scene, this.humans);
     this.player.place(this.world.spawn.x, this.world.spawn.z, 0.6);
-    this.peds = new PedSystem(this.scene, this.humans, this.physics, this.world, quality === 'high' ? 34 : 18);
+    this.peds = new PedSystem(this.scene, this.humans, this.physics, this.world, quality === 'high' ? 44 : 24);
     this.missions = new MissionSystem(this);
     this.spawnStaticWorld(quality);
+    this.fx = new CombatFx(this.scene, quality === 'low');
+    this.fx.bloodEnabled = this.settings.blood;
+    this.buildStore();
+    this.spawnPickups();
+    const fxCanvas = document.getElementById('gvh-fx') as HTMLCanvasElement | null;
+    if (fxCanvas) {
+      this.hud2dCanvas = fxCanvas;
+      this.hud2d = new Hud2d(fxCanvas);
+    }
     await step(0.82);
 
     // parked cars
@@ -357,1305 +418,233 @@ export class Game implements MissionHost {
     }
   }
 
-  private spawnTraffic(minD: number, maxD: number): Car {
-    const kind = this.rng.pick(TRAFFIC_KINDS);
-    const car = this.carFactory.create(kind, undefined, 'traffic');
-    car.occupied = true;
-    car.ai = 'traffic';
-    car.aiSpeed = this.rng.range(10.5, 14.5);
-    const px = this.player.x;
-    const pz = this.player.z;
-    placeTrafficCar(car, this.rng, px, pz, minD, maxD);
-    this.cars.push(car);
-    return car;
-  }
-
-  private spawnPolice(): Car | null {
-    if (this.cars.filter((c) => c.role === 'police').length > 9) return null;
-    const px = this.player.x;
-    const pz = this.player.z;
-    for (let tries = 0; tries < 30; tries++) {
-      const i = this.rng.int(0, NODES - 1);
-      const j = this.rng.int(0, NODES - 1);
-      const x = nodePos(i);
-      const z = nodePos(j);
-      const d = Math.hypot(x - px, z - pz);
-      if (d < 70 || d > 150) continue;
-      // avoid spawning on top of another car
-      if (this.cars.some((c) => !c.wrecked && Math.hypot(c.x - x, c.z - z) < 9)) continue;
-      const car = this.carFactory.create('police', '#141a2e', 'police');
-      car.occupied = true;
-      car.ai = 'police';
-      car.health = car.maxHealth = 140 + this.wanted * 12;
-      car.place(x, z, Math.atan2(px - x, pz - z));
-      // nudge into the correct lane on the approach road
-      car.aiSpeed = 30 + this.wanted * 1.5;
-      this.cars.push(car);
-      return car;
-    }
-    return null;
-  }
-
-  spawnMissionCar(kind: CarKind, x: number, z: number, yaw: number, role: CarRole, color: string): Car {
-    const car = this.carFactory.create(kind, color, role);
-    car.occupied = role === 'rival' || role === 'police';
-    car.place(x, z, yaw);
-    this.cars.push(car);
-    return car;
-  }
-
-  removeCar(car: Car) {
-    const idx = this.cars.indexOf(car);
-    if (idx >= 0) this.cars.splice(idx, 1);
-    if (this.carObj === car) {
-      this.carObj = null;
-      this.player.setInCar(false);
-    }
-    if (this.nearCar === car) this.nearCar = null;
-    car.dispose();
-  }
-
   /* ================================================================== */
-  /* MissionHost                                                         */
+  /* Weapons, pickups, gun store and combat                              */
   /* ================================================================== */
 
-  px(): number {
-    return this.carObj ? this.carObj.x : this.player ? this.player.x : 0;
-  }
-  pz(): number {
-    return this.carObj ? this.carObj.z : this.player ? this.player.z : 0;
-  }
-  playerCar(): Car | null {
-    return this.carObj;
-  }
-  addMoney(n: number) {
-    this.money = Math.max(0, this.money + Math.round(n));
+  /** Give the player a weapon (used by pickups, the store and tests). */
+  giveWeapon(id: WeaponId, reserve?: number) {
+    const spec = WEAPONS[id];
+    const st = this.arsenal[id];
+    st.owned = true;
+    st.clip = spec.clipSize;
+    st.reserve = Math.max(st.reserve, Math.min(spec.reserveMax, reserve ?? spec.pickup));
+    if (id !== 'fists') this.weapon = id;
+    this.reloadT = 0;
     this.hudDirty = true;
-  }
-  addWanted(n: number) {
-    if (n <= 0) return;
-    const next = Math.min(5, this.wanted + n);
-    if (next === this.wanted) return;
-    this.wanted = next;
-    this.heatTimer = 0;
-    this.stats.bestWanted = Math.max(this.stats.bestWanted, this.wanted);
-    this.audio.star();
-    this.toast(`WANTED LEVEL ${'★'.repeat(this.wanted)}`, 'bad');
-    this.hudDirty = true;
-  }
-  setWanted(n: number, silent = false) {
-    this.wanted = clamp(n, 0, 5);
-    this.heatTimer = 0;
-    if (this.wanted > 0) this.stats.bestWanted = Math.max(this.stats.bestWanted, this.wanted);
-    if (!silent && this.wanted === 0) this.toast('You are off the radar', 'good');
-    this.hudDirty = true;
-  }
-  toast(text: string, kind: 'cash' | 'info' | 'bad' | 'good' = 'info') {
-    this.toasts.push({ id: this.toastId++, text, kind, until: this.time + 4.2 });
-    if (this.toasts.length > 6) this.toasts.shift();
-    this.hudDirty = true;
-  }
-  pickupSfx() {
-    this.audio.pickup();
-  }
-  cashSfx() {
-    this.audio.cash();
-  }
-  failSfx() {
-    this.audio.fail();
-  }
-  finish(ok: boolean, money: number, title: string, detail: string) {
-    if (ok) {
-      this.money += money;
-      this.stats.missions++;
-      if (title === 'Sunset Sprint') this.stats.races++;
-      this.audio.cash();
-      this.toast(`+$${money.toLocaleString()}`, 'cash');
-      this.result = { ok: true, title: `${title} complete`, detail: `${detail} · Payout $${money.toLocaleString()}` };
-    } else {
-      this.audio.fail();
-      this.result = { ok: false, title: `${title} failed`, detail };
-    }
-    this.resultUntil = this.time + 7;
-    this.saveNow();
-    this.pushHud(true);
   }
 
-  /* ================================================================== */
-  /* Public controls (called from React)                                 */
-  /* ================================================================== */
-
-  startGame(mode: 'new' | 'continue') {
-    if (!this.ready) return;
-    this.audio.init();
-    this.audio.resume();
-    this.applySettings();
-    let data: SaveData;
-    if (mode === 'continue' && loadSave()) {
-      data = loadSave()!;
-    } else {
-      data = freshSave();
-      this.saveNow(true);
+  selectWeapon(id: WeaponId) {
+    if (!this.arsenal[id].owned) {
+      this.toast(`${WEAPONS[id].name} not owned`, 'info');
+      return;
     }
-    this.money = data.money;
-    this.stats = { ...DEFAULT_STATS, ...data.stats };
-    this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
-    this.clock = data.clock;
-    this.applySettings();
-    this.wanted = 0;
-    this.heat = 0;
-    this.heatTimer = 0;
-    this.health = 100;
-    this.toasts = [];
-    this.result = null;
-    this.missions.active = null;
-    // remove police cars & mission cars from a previous run
-    for (const c of [...this.cars]) {
-      if (c.role === 'police' || c.role === 'mission' || c.role === 'rival' || c.role === 'player') this.removeCar(c);
-    }
-    this.carObj = null;
-    this.player.place(this.world.spawn.x, this.world.spawn.z, 0.6);
-    this.camYaw = 0.6;
-    this.camOrbit = 0;
-    this.camPitch = 0.24;
-    this.bustT = 0;
-    this.copSpawnCd = 0;
-    this.toast('Welcome to Sunset City. Press M for jobs.', 'info');
-    this.toast(mode === 'continue' ? 'Save loaded.' : 'New game started with $500.', 'good');
-    this.screen = 'playing';
-    this.input.requestLock();
-    this.saveNow(false);
-    this.pushHud(true);
+    if (this.weapon === id) return;
+    this.weapon = id;
+    this.reloadT = 0;
+    this.aiming = false;
+    this.audio.click();
+    this.hudDirty = true;
   }
 
-  pause() {
+  private cycleWeapon(dir: number) {
+    const owned = WEAPON_ORDER.filter((id) => this.arsenal[id].owned);
+    if (owned.length < 2) return;
+    const idx = owned.indexOf(this.weapon);
+    const next = owned[(idx + dir + owned.length) % owned.length];
+    this.selectWeapon(next);
+  }
+
+  private startReload() {
+    const spec = WEAPONS[this.weapon];
+    if (spec.id === 'fists') return;
+    const st = this.arsenal[spec.id];
+    if (this.reloadT > 0 || st.clip >= spec.clipSize || st.reserve <= 0) return;
+    this.reloadT = spec.reloadTime;
+    this.audio.reload();
+    this.hudDirty = true;
+  }
+
+  /** Player takes damage. Armour absorbs 60% until it is gone. */
+  damagePlayer(dmg: number, fromX: number, fromZ: number) {
     if (this.screen !== 'playing') return;
-    this.screen = 'paused';
-    this.input.exitLock();
-    this.audio.suspend();
-    this.saveNow(false);
-    this.pushHud(true);
-  }
-
-  resume() {
-    if (this.screen === 'title') return;
-    this.screen = 'playing';
-    this.input.requestLock();
-    this.audio.resume();
-    this.pushHud(true);
-  }
-
-  setScreen(s: Screen) {
-    this.screen = s;
-    if (s !== 'playing') {
-      this.input.exitLock();
-      this.audio.suspend();
+    const abs = Math.min(this.armour, dmg * 0.6);
+    this.armour -= abs;
+    const real = dmg - abs;
+    this.health -= real;
+    this.hurtFlash = 1;
+    this.hurtDir = wrapAngle(Math.atan2(fromX - this.px(), fromZ - this.pz()) - this.camYaw);
+    this.hitT = Math.max(this.hitT, 0.1);
+    this.hitKill = false;
+    this.hudDirty = true;
+    if (this.health <= 0) {
+      this.health = 0;
+      this.wasted('You were shot down');
     }
-    this.pushHud(true);
   }
 
-  quitToTitle() {
-    if (this.missions.active) this.missions.fail('Job abandoned');
-    if (this.carObj) this.exitCar();
-    for (const c of [...this.cars]) {
-      if (c.role === 'police' || c.role === 'mission' || c.role === 'rival') this.removeCar(c);
+  private onCopShoot = (ped: Ped) => {
+    if (this.screen !== 'playing' || !this.fx) return;
+    const px = this.px();
+    const pz = this.pz();
+    const dist = Math.hypot(px - ped.x, pz - ped.z);
+    const fx = Math.sin(ped.yaw);
+    const fz = Math.cos(ped.yaw);
+    const muzzle = new Vector3(ped.x + fx * 0.55, ped.y + 1.38, ped.z + fz * 0.55);
+    this.fx.muzzleFlash(muzzle, false);
+    let chance = clamp(0.32 + this.wanted * 0.05 - dist * 0.006, 0.06, 0.62);
+    if (this.player.crouched && !this.carObj) chance *= 0.45;
+    if (this.carObj) chance *= 0.5;
+    const hit = this.rng.chance(chance);
+    let ex = px;
+    let ey = this.carObj ? 1.3 : this.player.y + 1.2;
+    let ez = pz;
+    if (!hit) {
+      ex += (this.rng.next() - 0.5) * 3.4;
+      ey += (this.rng.next() - 0.5) * 1.2 + 0.3;
+      ez += (this.rng.next() - 0.5) * 3.4;
     }
-    this.wanted = 0;
-    this.result = null;
-    this.screen = 'title';
-    this.input.exitLock();
-    this.audio.suspend();
-    this.clock = START_HOUR;
-    this.pushHud(true);
-  }
-
-  startMission(kind: MissionKind) {
-    if (!this.ready) return;
-    this.audio.init();
-    this.audio.resume();
-    if (this.screen !== 'playing') this.screen = 'playing';
-    // put the right neighbour on the phone
-    for (const c of [...this.cars]) if (c.role === 'rival') this.removeCar(c);
-    this.missions.start(kind);
-    this.result = null;
-    this.input.requestLock();
-    this.toast(`Job started: ${JOBS.find((j) => j.kind === kind)?.title}`, 'info');
-    this.pushHud(true);
-  }
-
-  applySettings() {
-    this.audio.soundOn = this.settings.audio;
-    this.audio.musicOn = this.settings.music;
-  }
-
-  updateSettings(patch: Partial<Settings>) {
-    this.settings = { ...this.settings, ...patch };
-    this.applySettings();
-    this.saveNow(false);
-    this.pushHud(true);
-  }
-
-  saveNow(silent = true) {
-    const data: SaveData = { v: 1, money: this.money, stats: this.stats, settings: this.settings, clock: this.clock };
-    if (writeSave(data)) {
-      this.hasSave = true;
-      this.savedMoney = this.money;
-      const t = new Date();
-      const pad = (n: number) => String(n).padStart(2, '0');
-      this.saveNote = `Saved at ${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
+    this.fx.tracer(muzzle, new Vector3(ex, ey, ez));
+    if (hit) {
+      this.fx.sparkBurst(new Vector3(ex, ey, ez), 3);
+      this.fx.bloodBurst(new Vector3(ex, ey, ez), (px - ped.x) / (dist || 1), (pz - ped.z) / (dist || 1), false);
     }
-    if (!silent) this.hudDirty = true;
-  }
-
-  wipeSave() {
-    this.money = 500;
-    this.stats = { ...DEFAULT_STATS };
-    this.saveNow(false);
-  }
-
-  /** Test hook: used by headless checks. */
-  debugState() {
-    return {
-      ready: this.ready,
-      screen: this.screen,
-      frame: this.frameCount,
-      time: this.time,
-      inCar: !!this.carObj,
-      cars: this.cars.length,
-      peds: this.peds?.peds.length ?? 0,
-      physics: this.physics.ready,
-      player: { x: this.player?.x, z: this.player?.z },
-      money: this.money,
-      wanted: this.wanted,
-      heat: Math.round(this.heat * 100) / 100,
-      mission: this.missions?.active?.kind ?? null,
-      buildings: this.world?.buildings.length ?? 0,
-      simMs: Math.round(this.perfSim * 10) / 10,
-      envMs: Math.round(this.perfEnv * 10) / 10,
-      worldMs: Math.round(this.perfWorld * 10) / 10,
-      viewMs: Math.round(this.perfView * 10) / 10,
-      renderMs: Math.round(this.perfRender * 10) / 10,
-      wantedCops: this.cars.filter((c) => c.role === 'police').length,
-    };
-  }
-
-  dispose() {
-    window.removeEventListener('beforeunload', this.beforeUnload);
-    this.input.dispose();
-    this.engine.stopRenderLoop();
-    this.scene.dispose();
-    this.engine.dispose();
-  }
-
-  /* ================================================================== */
-  /* Car enter / exit                                                    */
-  /* ================================================================== */
-
-  private findNearCar(): Car | null {
-    let best: Car | null = null;
-    let bestD = 4.4;
-    for (const c of this.cars) {
-      if (c.wrecked || c === this.carObj || c.role === 'rival') continue;
-      const d = Math.hypot(c.x - this.player.x, c.z - this.player.z);
-      const reach = 2.6 + c.spec.length * 0.36;
-      if (d < reach && d < bestD + c.spec.length * 0.3) {
-        best = c;
-        bestD = Math.min(bestD, d);
+    this.audio.shotFar();
+    if (this.carObj) {
+      if (hit) {
+        this.damageCar(this.carObj, 5 + this.wanted, 'car');
+        this.damagePlayer(4 + this.wanted, ped.x, ped.z);
       }
+    } else if (hit) {
+      this.damagePlayer(7 + this.rng.next() * 6 + this.wanted * 0.8, ped.x, ped.z);
+      this.audio.bulletHit();
     }
-    return best;
-  }
+    this.peds.panic(px, pz, 18);
+  };
 
-  private enterCar(car: Car) {
-    if (car === this.carObj || car.wrecked || car.role === 'rival') return;
-    const wasTraffic = car.role === 'traffic' || car.occupied;
-    if (car.role === 'police') {
-      this.addWanted(2);
-      this.toast('You stole a police cruiser!', 'bad');
-    } else if (car.role === 'traffic') {
-      this.addWanted(1);
-      car.occupied = false;
-      // scare people nearby
-      for (const p of this.peds.peds) {
-        if (Math.hypot(p.x - car.x, p.z - car.z) < 14) this.peds.scare(p, car.x, car.z);
+  private onPedPunch = (ped: Ped, dmg: number) => {
+    if (this.screen !== 'playing' || this.carObj) return;
+    const d = Math.hypot(ped.x - this.player.x, ped.z - this.player.z);
+    if (d > 2.9) return;
+    this.audio.shot(3);
+    this.damagePlayer(dmg, ped.x, ped.z);
+    // shove the player back a little
+    const l = d || 1;
+    this.player.vx += ((this.player.x - ped.x) / l) * 4;
+    this.player.vz += ((this.player.z - ped.z) / l) * 4;
+  };
+
+  /** Buy ammo or armour at the gun store with E. */
+  private buyAtStore() {
+    const ownedGuns = WEAPON_ORDER.filter((id) => id !== 'fists' && this.arsenal[id].owned);
+    const ammoFull = ownedGuns.every((id) => {
+      const sp = WEAPONS[id];
+      const st = this.arsenal[id];
+      return st.clip >= sp.clipSize && st.reserve >= sp.reserveMax;
+    });
+    if (!ammoFull) {
+      if (this.money < 120) {
+        this.toast('Not enough cash for ammo ($120)', 'bad');
+        this.audio.dry();
+        return;
       }
-    } else if (car.role === 'parked' && this.missions.active?.target !== car) {
-      if (this.rng.chance(0.35)) {
-        this.addWanted(1);
-        this.toast('Someone called the cops on you!', 'bad');
+      this.money -= 120;
+      for (const id of ownedGuns) {
+        const sp = WEAPONS[id];
+        const st = this.arsenal[id];
+        st.clip = sp.clipSize;
+        st.reserve = sp.reserveMax;
       }
+      this.audio.reload();
+      this.audio.cash();
+      this.toast('Ammo refilled', 'good');
+    } else if (this.armour < 100) {
+      if (this.money < 250) {
+        this.toast('Not enough cash for armour ($250)', 'bad');
+        this.audio.dry();
+        return;
+      }
+      this.money -= 250;
+      this.armour = 100;
+      this.audio.pickup();
+      this.toast('Body armour equipped', 'good');
+    } else {
+      this.toast('You are fully stocked', 'info');
     }
-    if (car.role === 'mission') {
-      // the mission script adds the wanted level at the right moment
-    }
-    if (this.carObj) this.releasePlayerCar(this.carObj);
-    car.isPlayer = true;
-    car.ai = 'none';
-    if (car.role !== 'mission') car.role = 'player';
-    car.occupied = true;
-    this.carObj = car;
-    this.player.setInCar(true);
-    this.stats.stolen++;
-    this.camYaw = car.yaw;
-    this.camOrbit = 0;
-    this.camPitch = 0.2;
-    if (wasTraffic) this.audio.click();
-    this.camPos.set(car.x - Math.sin(car.yaw) * 8, 4.2, car.z - Math.cos(car.yaw) * 8);
     this.hudDirty = true;
   }
 
-  private releasePlayerCar(car: Car) {
-    car.isPlayer = false;
-    car.occupied = false;
-    if (car.role === 'player') car.role = 'parked';
-    if (car.ai === 'traffic') car.ai = 'none';
-  }
-
-  private exitCar() {
-    const car = this.carObj;
-    if (!car) return;
-    const rx = Math.cos(car.yaw);
-    const rz = -Math.sin(car.yaw);
-    const fx = Math.sin(car.yaw);
-    const fz = Math.cos(car.yaw);
-    const side = car.spec.width / 2 + 0.7;
-    const cands: [number, number][] = [
-      [car.x - rx * side + fx * 0.3, car.z - rz * side + fz * 0.3],
-      [car.x + rx * side - fx * 0.3, car.z + rz * side - fz * 0.3],
-      [car.x - fx * (car.spec.length / 2 + 0.9), car.z - fz * (car.spec.length / 2 + 0.9)],
-    ];
-    let px = cands[0][0];
-    let pz = cands[0][1];
-    for (const [cx, cz] of cands) {
-      if (!this.world.blocked(cx, cz, 0.5) && Math.abs(cx) < BOUND && Math.abs(cz) < BOUND) {
-        px = cx;
-        pz = cz;
-        break;
-      }
+  private buildStore() {
+    const scene = this.scene;
+    // find a free spot on the sidewalk near the spawn
+    let sx = this.storePos.x;
+    let sz = this.storePos.z;
+    for (let tries = 0; tries < 40; tries++) {
+      if (!this.world.blocked(sx, sz, 0.9)) break;
+      sz += 4;
     }
-    this.releasePlayerCar(car);
-    if (car.role === 'mission') car.role = 'mission';
-    car.vx *= 0.25;
-    car.vz *= 0.25;
-    this.carObj = null;
-    this.player.place(px, pz, car.yaw);
-    this.player.y = this.world.groundY(px, pz);
-    this.camYaw = car.yaw;
-    this.camOrbit = 0;
-    this.camPitch = 0.24;
-    this.camPos.set(px - Math.sin(this.camYaw) * 5.4, this.player.y + 2.7, pz - Math.cos(this.camYaw) * 5.4);
-    this.hudDirty = true;
+    this.storePos = { x: sx, z: sz };
+    const root = new TransformNode('gunStore', scene);
+    root.position.set(sx, this.world.groundY(sx, sz), sz);
+    const body = MeshBuilder.CreateBox('storeBody', { width: 2.6, height: 2.7, depth: 1.9 }, scene);
+    body.position.y = 1.35;
+    body.parent = root;
+    body.isPickable = false;
+    const bm = new StandardMaterial('storeBodyMat', scene);
+    bm.diffuseColor = new Color3(0.06, 0.08, 0.14);
+    bm.specularColor = new Color3(0.3, 0.35, 0.4);
+    body.material = bm;
+    const roofMat = new StandardMaterial('storeRoofMat', scene);
+    roofMat.diffuseColor = new Color3(0.12, 0.1, 0.16);
+    roofMat.emissiveColor = new Color3(0.02, 0.02, 0.03);
+    const roof = MeshBuilder.CreateBox('storeRoof', { width: 3.0, height: 0.16, depth: 2.3 }, scene);
+    roof.position.y = 2.8;
+    roof.parent = root;
+    roof.material = roofMat;
+    roof.isPickable = false;
+    // neon sign facing the street (south, toward the spawn)
+    const signMat = new StandardMaterial('storeSignMat', scene);
+    const tex = createNeonTexture(scene, 'GUNS', '#39d9ff', false);
+    signMat.diffuseTexture = tex;
+    signMat.emissiveTexture = tex;
+    signMat.emissiveColor = new Color3(1, 1, 1);
+    signMat.diffuseColor = new Color3(0, 0, 0);
+    signMat.useAlphaFromDiffuseTexture = true;
+    signMat.backFaceCulling = false;
+    const sign = MeshBuilder.CreatePlane('storeSign', { width: 2.5, height: 0.78 }, scene);
+    sign.position.set(0, 2.3, -0.98);
+    sign.rotation.y = Math.PI;
+    sign.parent = root;
+    sign.material = signMat;
+    sign.isPickable = false;
+    const barMat = new StandardMaterial('storeBarMat', scene);
+    barMat.disableLighting = true;
+    barMat.emissiveColor = new Color3(0.15, 1.4, 2.0);
+    const bar = MeshBuilder.CreateBox('storeBar', { width: 2.2, height: 0.07, depth: 0.05 }, scene);
+    bar.position.set(0, 1.85, -0.99);
+    bar.parent = root;
+    bar.material = barMat;
+    bar.isPickable = false;
+    const winMat = new StandardMaterial('storeWinMat', scene);
+    winMat.diffuseColor = new Color3(0.03, 0.05, 0.08);
+    winMat.emissiveColor = new Color3(0.05, 0.2, 0.28);
+    winMat.specularColor = new Color3(0.8, 0.9, 1);
+    winMat.specularPower = 180;
+    const win = MeshBuilder.CreateBox('storeWin', { width: 1.9, height: 0.9, depth: 0.05 }, scene);
+    win.position.set(0, 1.2, -0.97);
+    win.parent = root;
+    win.material = winMat;
+    win.isPickable = false;
   }
-
-  /* ================================================================== */
-  /* Main frame                                                          */
-  /* ================================================================== */
-
+  /* fields used by the mixed-in parts of the class (gameExtras*.ts) */
   private frameCount = 0;
-
-  private frame() {
-    const now = performance.now();
-    let dt = (now - this.lastT) / 1000;
-    this.lastT = now;
-    if (!(dt > 0)) dt = 0.016;
-    // clamp long frames so physics stays stable, but keep slow machines close to real time
-    dt = Math.min(dt, 0.1);
-    const tStart = performance.now();
-    this.realTime += dt;
-    this.frameCount++;
-    if (!this.ready) {
-      this.pushHud(false);
-      this.scene.render();
-      return;
-    }
-    if (this.screen === 'playing') {
-      this.time += dt;
-      this.sim(dt);
-    } else if (this.screen === 'title') {
-      this.time += dt;
-      this.simAmbient(dt);
-      this.updateAttractCamera(dt);
-    } else if (this.screen === 'busted' || this.screen === 'wasted') {
-      this.time += dt;
-      this.simAmbient(dt);
-      this.downTimer -= dt;
-      if (this.downTimer <= 0) this.respawnAfterDown();
-    }
-    const tA = performance.now();
-    if (this.screen !== 'paused' && this.screen !== 'jobs' && this.screen !== 'controls') {
-      this.clock = (this.clock + (dt * 24) / DAY_LENGTH) % 24;
-      const fx = this.screen === 'playing' ? this.player.x : 40;
-      const fz = this.screen === 'playing' ? this.player.z : 40;
-      const ta = performance.now();
-      this.env.update(this.clock, dt, fx, fz);
-      const tb = performance.now();
-      this.world.update(dt, this.env.state.night);
-      const tB = performance.now();
-      this.perfWorld += (tB - tb - this.perfWorld) * 0.05;
-      if (this.carObj) this.camOrbitT += dt;
-      if (this.screen === 'playing') {
-        this.updateCamera(dt);
-        this.drawMinimap();
-      }
-      if (this.screen === 'playing') this.simAudio(dt);
-      this.perfEnv += (tb - ta - this.perfEnv) * 0.05;
-      this.perfView += (performance.now() - tB - this.perfView) * 0.05;
-    }
-    // HUD throttling
-    this.hudTimer += dt;
-    const keepResult = this.result && this.time < this.resultUntil;
-    if (this.result && this.time >= this.resultUntil) {
-      this.result = null;
-      this.hudDirty = true;
-    }
-    void keepResult;
-    if (this.hudTimer > 0.1 || this.hudDirty) {
-      this.pushHud(false);
-      this.hudTimer = 0;
-    }
-    // menus sit on top of a frozen frame: skip rendering so the overlay stays responsive
-    if (this.screen === 'paused' || this.screen === 'jobs' || this.screen === 'controls') {
-      this.input.endFrame();
-      return;
-    }
-    const tSim = performance.now();
-    this.scene.render();
-    const tEnd = performance.now();
-    this.perfSim += (tA - tStart - this.perfSim) * 0.08;
-    this.perfRender += (tEnd - tSim - this.perfRender) * 0.08;
-    this.input.endFrame();
-  }
-
   private perfSim = 0;
   private perfRender = 0;
   private perfEnv = 0;
   private perfView = 0;
   private perfWorld = 0;
-
-  /* ------------------------------------------------------------------ */
-  /* Ambient simulation: traffic + peds only                             */
-  /* ------------------------------------------------------------------ */
-
   private ambientAcc = 0;
-
-  private simAmbient(dt: number) {
-    const ctx: AiContext = { cars: this.cars, world: this.world, rng: this.rng.next, px: this.player.x, pz: this.player.z, dt, time: this.time };
-    for (const car of this.cars) {
-      if (car.isPlayer) continue;
-      if (car.wrecked) {
-        stepPhysicsCar(car, dt, this.world);
-        continue;
-      }
-      let inp: CarInput = NO_INPUT;
-      if (car.ai === 'traffic') inp = driveTraffic(car, ctx);
-      else if (car.ai === 'police') inp = NO_INPUT;
-      stepCar(car, inp, dt);
-      resolveCarWorld(car, this.world);
-    }
-    this.collideCars(dt, false);
-    for (const car of this.cars) car.sync(dt);
-    // peds move a little even behind the title screen
-    this.ambientAcc += dt;
-    if (this.ambientAcc > 0.033) {
-      this.peds.update(this.ambientAcc, this.player.x, this.player.z, null);
-      this.ambientAcc = 0;
-    }
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Full simulation                                                     */
-  /* ------------------------------------------------------------------ */
-
-  private sim(dt: number) {
-    const input = this.input;
-    this.hpHurtCd -= dt;
-    this.pedHitCd -= dt;
-    this.crashCd -= dt;
-    this.hornCd -= dt;
-    this.copSpawnCd -= dt;
-
-    // ---- mouse look
-    const mdx = input.mouseDX;
-    const mdy = input.mouseDY;
-    if (this.carObj) {
-      if (mdx || mdy) {
-        this.camOrbit -= mdx * 0.0032;
-        this.camOrbit = clamp(this.camOrbit, -2.6, 2.6);
-        this.camOrbitT = 0;
-        this.camPitch = clamp(this.camPitch + mdy * 0.0022, 0.02, 0.8);
-      } else if (this.camOrbitT > 1.4) {
-        this.camOrbit *= Math.exp(-2.6 * dt);
-      }
-    } else {
-      if (mdx) this.camYaw -= mdx * 0.0028;
-      if (mdy) this.camPitch = clamp(this.camPitch + mdy * 0.0022, -0.22, 1.05);
-    }
-
-    // ---- interactions
-    if (input.wasPressed('KeyF') || input.wasPressed('KeyE')) {
-      if (this.carObj) this.exitCar();
-      else {
-        const near = this.findNearCar();
-        if (near) this.enterCar(near);
-      }
-    }
-    if (input.wasPressed('KeyM')) {
-      this.cb.onOpenJobs();
-      return;
-    }
-    if (this.carObj && input.wasPressed('KeyH') && this.hornCd <= 0) {
-      this.audio.horn();
-      this.hornCd = 0.5;
-    }
-
-    // ---- player
-    let playerInp: CarInput = NO_INPUT;
-    if (this.carObj) {
-      const car = this.carObj;
-      const throttle = (input.isDown('KeyW') || input.isDown('ArrowUp') ? 1 : 0) - (input.isDown('KeyS') || input.isDown('ArrowDown') ? 1 : 0);
-      const steer = (input.isDown('KeyD') || input.isDown('ArrowRight') ? 1 : 0) - (input.isDown('KeyA') || input.isDown('ArrowLeft') ? 1 : 0);
-      const handbrake = input.isDown('Space');
-      playerInp = { throttle, steer, handbrake };
-      // move traffic-scared pedestrians check
-      const speed = car.speed;
-      if (speed > 8) {
-        for (const p of this.peds.peds) {
-          if (p.state !== 'walk' && p.state !== 'idle') continue;
-          const dx = p.x - car.x;
-          const dz = p.z - car.z;
-          if (dx * dx + dz * dz < 90) {
-            // only if the car is heading roughly toward the ped
-            const fx = Math.sin(car.yaw);
-            const fz = Math.cos(car.yaw);
-            if (dx * fx + dz * fz > 2) this.peds.scare(p, car.x, car.z);
-          }
-        }
-      }
-    } else {
-      const mx = (input.isDown('KeyD') || input.isDown('ArrowRight') ? 1 : 0) - (input.isDown('KeyA') || input.isDown('ArrowLeft') ? 1 : 0);
-      const mz = (input.isDown('KeyW') || input.isDown('ArrowUp') ? 1 : 0) - (input.isDown('KeyS') || input.isDown('ArrowDown') ? 1 : 0);
-      const sprint = input.isDown('ShiftLeft') || input.isDown('ShiftRight');
-      const jump = input.wasPressed('Space');
-      this.player.update(dt, { mx, mz, sprint, jump }, this.camYaw, this.world, this.cars, this.humans);
-    }
-
-    // ---- wanted / police management
-    this.updatePoliceSpawn(dt);
-
-    // ---- cars
-    const ctx: AiContext = { cars: this.cars, world: this.world, rng: this.rng.next, px: this.px(), pz: this.pz(), dt, time: this.time };
-    for (const car of this.cars) {
-      if (car.isPlayer) {
-        stepCar(car, playerInp, dt);
-      } else if (car.wrecked) {
-        stepPhysicsCar(car, dt, this.world);
-        car.wreckT += dt;
-        continue;
-      } else {
-        let inp: CarInput = NO_INPUT;
-        if (car.ai === 'traffic') inp = driveTraffic(car, ctx);
-        else if (car.ai === 'police') inp = this.policeCopInput(car, dt);
-        else if (car.ai === 'rival') inp = this.rivalInput(car, dt);
-        stepCar(car, inp, dt);
-      }
-      const res = resolveCarWorld(car, this.world);
-      if (res.impact > 4) {
-        this.damageCar(car, (res.impact - 4) * 1.5, 'wall');
-        if (car.isPlayer && res.impact > 5 && this.crashCd <= 0) {
-          this.audio.crash(res.impact);
-          this.crashCd = 0.25;
-        }
-      }
-    }
-    this.collideCars(dt, true);
-    this.handlePropHits();
-    this.handlePedHits(dt);
-    if (!this.carObj) this.handlePlayerHurt(dt);
-    for (const car of this.cars) car.sync(dt);
-
-    // remove old wrecks
-    for (const car of [...this.cars]) {
-      if (car.wrecked && car.wreckT > 9) {
-        if (car.isPlayer) {
-          this.wasted('Your car was wrecked');
-          break;
-        }
-        this.removeCar(car);
-      }
-    }
-
-    // ---- peds
-    let nearFast: { x: number; z: number; vx: number; vz: number; speed: number } | null = null;
-    if (this.carObj && this.carObj.speed > 8) nearFast = { x: this.carObj.x, z: this.carObj.z, vx: this.carObj.vx, vz: this.carObj.vz, speed: this.carObj.speed };
-    this.peds.update(dt, this.player.x, this.player.z, nearFast);
-
-    // ---- police behaviour
-    this.updateWanted(dt);
-
-    // ---- missions
-    this.missions.update(dt);
-
-    // ---- traffic recycling
-    this.recycleT += dt;
-    if (this.recycleT > 1.5) {
-      this.recycleT = 0;
-      this.recycleTraffic();
-    }
-
-    // ---- player car upkeep
-    if (this.carObj) {
-      const car = this.carObj;
-      this.stats.distance += car.speed * dt;
-      this.carFactory.setHeadlights(car, true, this.env.state.night - 0.35);
-      if (car.health <= 0 && !car.wrecked) {
-        car.wrecked = true;
-        car.wreckT = 0;
-        this.wasted('Your car was wrecked');
-      }
-      // fallback if the car somehow ends up inside geometry
-      if (Math.abs(car.x) > BOUND + 6 || Math.abs(car.z) > BOUND + 6) car.place(this.world.spawn.x, 40, 0);
-      // dust/tyre mark feedback for heavy drift is in audio
-    } else {
-      // player on foot health
-      if (this.health <= 0) this.wasted('You were beaten up');
-    }
-    for (const car of this.cars) {
-      if (car.role === 'police' && !car.wrecked) this.carFactory.setSiren(car, this.time, true);
-    }
-    this.nearCar = this.carObj ? null : this.findNearCar();
-    if (this.carObj) {
-      this.prompt = '[E] Exit car   ·   [H] Horn   ·   [M] Jobs';
-    } else if (this.nearCar) {
-      this.prompt = `[F] ${this.nearCar.occupied ? 'Steal' : 'Enter'} ${this.nearCar.spec.name}`;
-    } else {
-      this.prompt = '';
-    }
-
-    // ---- autosave
-    this.saveTimer += dt;
-    if (this.saveTimer > 8) {
-      this.saveTimer = 0;
-      this.saveNow(true);
-    }
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* AI helpers                                                          */
-  /* ------------------------------------------------------------------ */
-
-  private updatePoliceSpawn(dt: number) {
-    if (this.wanted === 0) {
-      // released: drop police cars
-      for (const c of [...this.cars]) if (c.role === 'police') this.removeCar(c);
-      return;
-    }
-    const active = this.cars.filter((c) => c.role === 'police' && !c.wrecked).length;
-    const want = [0, 1, 2, 3, 4, 5][this.wanted];
-    if (active < want && this.copSpawnCd <= 0) {
-      this.spawnPolice();
-      this.copSpawnCd = 2.2;
-    }
-    // recycle police cars that fell far behind
-    const px = this.px();
-    const pz = this.pz();
-    for (const c of this.cars) {
-      if (c.role !== 'police' || c.wrecked) continue;
-      if (Math.hypot(c.x - px, c.z - pz) > 230) {
-        this.cars.splice(this.cars.indexOf(c), 1);
-        c.dispose();
-      }
-    }
-    void dt;
-  }
-
-  private policeCopInput(car: Car, dt: number): CarInput {
-    const px = this.px();
-    const pz = this.pz();
-    let tx = px;
-    let tz = pz;
-    let playerSpeed = 0;
-    if (this.carObj) {
-      tx += this.carObj.vx * 0.32;
-      tz += this.carObj.vz * 0.32;
-      playerSpeed = this.carObj.speed;
-    } else {
-      playerSpeed = Math.hypot(this.player.vx, this.player.vz);
-    }
-    const dist = Math.hypot(tx - car.x, tz - car.z);
-    const diff = wrapAngle(Math.atan2(tx - car.x, tz - car.z) - car.yaw);
-
-    // reversing recovery
-    if (car.aiReversed > 0) {
-      car.aiReversed -= dt;
-      return { throttle: -1, steer: car.aiTurn || 1, handbrake: false };
-    }
-    if (Math.abs(car.vf) < 1.1 && dist > 12) car.aiStuck += dt;
-    else car.aiStuck = Math.max(0, car.aiStuck - dt * 2);
-    if (car.aiStuck > 1.7) {
-      car.aiStuck = 0;
-      car.aiReversed = 1.25;
-      car.aiTurn = Math.abs(diff) > 0.5 ? -Math.sign(diff) : car.steer > 0 ? 1 : -1;
-      return { throttle: -1, steer: car.aiTurn, handbrake: false };
-    }
-
-    const topSpeed = 27 + this.wanted * 1.8;
-    if (dist < 9) {
-      // close in: park next to a slow suspect, ram a fast one
-      if (playerSpeed > 4) {
-        const inp = aiDriveTo(car, tx, tz, Math.min(topSpeed, 10 + dist * 2.2), false, 2.6);
-        return { throttle: Math.max(0.25, inp.throttle), steer: inp.steer, handbrake: false };
-      }
-      if (dist < 4.2) {
-        // stop and hold position
-        return { throttle: car.vf > 0.5 ? -1 : 0, steer: clamp(diff * 1.4, -1, 1) * 0.4, handbrake: true };
-      }
-      return aiDriveTo(car, tx, tz, Math.min(9, dist * 1.3), true, 2.4);
-    }
-    const speed = Math.min(topSpeed, 12 + dist * 0.45);
-    return aiDriveTo(car, tx, tz, speed, false, 2.4);
-  }
-
-  private rivalInput(car: Car, dt: number): CarInput {
-    const tgt = this.missions.rivalTarget();
-    if (!tgt) {
-      // before the race starts (or after finishing) the rival waits on the grid
-      return { throttle: car.vf > 0.3 ? -1 : 0, steer: 0, handbrake: true };
-    }
-    if (car.aiReversed > 0) {
-      car.aiReversed -= dt;
-      return { throttle: -1, steer: car.aiTurn || 1, handbrake: false };
-    }
-    const diff = wrapAngle(Math.atan2(tgt.x - car.x, tgt.z - car.z) - car.yaw);
-    if (Math.abs(car.vf) < 0.8) car.aiStuck += dt;
-    else car.aiStuck = Math.max(0, car.aiStuck - dt * 2);
-    if (car.aiStuck > 1.2) {
-      car.aiStuck = 0;
-      car.aiReversed = 1.1;
-      car.aiTurn = Math.abs(diff) > 0.5 ? -Math.sign(diff) : 1;
-      return { throttle: -1, steer: car.aiTurn, handbrake: false };
-    }
-    const inp = aiDriveTo(car, tgt.x, tgt.z, this.missions.rivalSpeed(), false, 2.5);
-    return inp;
-  }
-
-  private damageCar(car: Car, dmg: number, cause: 'wall' | 'car' | 'player') {
-    if (car.wrecked) return;
-    car.health -= dmg;
-    car.lastHit = this.time;
-    if (car.health <= 0) {
-      car.health = 0;
-      car.wrecked = true;
-      car.wreckT = 0;
-      car.ai = car.ai === 'traffic' ? 'none' : car.ai;
-      if (car.isPlayer) {
-        this.toast('Your car is wrecked!', 'bad');
-      } else if (cause === 'player' || car.role === 'police') {
-        this.audio.crash(9);
-      }
-    }
-  }
-
-  private collideCars(dt: number, withDamage: boolean) {
-    const cars = this.cars;
-    for (let i = 0; i < cars.length; i++) {
-      const a = cars[i];
-      if (a.wrecked) continue;
-      for (let j = i + 1; j < cars.length; j++) {
-        const b = cars[j];
-        if (b.wrecked) continue;
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue;
-        const ra = a.spec.width * 0.6 + 0.12;
-        const rb = b.spec.width * 0.6 + 0.12;
-        const minD = ra + rb;
-        const d2 = dx * dx + dz * dz;
-        if (d2 >= minD * minD || d2 < 1e-6) continue;
-        const d = Math.sqrt(d2);
-        const nx = dx / d;
-        const nz = dz / d;
-        const overlap = minD - d;
-        const ma = a.spec.mass;
-        const mb = b.spec.mass;
-        const tot = ma + mb;
-        // player's car is heavy so AI cars get shoved away
-        let shareA = mb / tot;
-        let shareB = ma / tot;
-        if (a.isPlayer && !b.isPlayer) {
-          shareA = 0.18;
-          shareB = 0.82;
-        } else if (b.isPlayer && !a.isPlayer) {
-          shareB = 0.18;
-          shareA = 0.82;
-        }
-        a.x -= nx * overlap * shareA;
-        a.z -= nz * overlap * shareA;
-        b.x += nx * overlap * shareB;
-        b.z += nz * overlap * shareB;
-        const rvn = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
-        if (rvn < 0) {
-          const imp = (-(1.28) * rvn) / (1 / ma + 1 / mb);
-          a.vx -= (nx * imp) / ma;
-          a.vz -= (nz * imp) / ma;
-          b.vx += (nx * imp) / mb;
-          b.vz += (nz * imp) / mb;
-          const impact = -rvn;
-          if (withDamage && impact > 2.5) {
-            const playerHit = a.isPlayer || b.isPlayer;
-            if (playerHit) {
-              // the player's car takes the worst of it
-              const pa = a.isPlayer ? a : b;
-              const other = a.isPlayer ? b : a;
-              const otherIsCop = other.role === 'police';
-              this.damageCar(pa, impact * (otherIsCop ? 1.5 : 0.8), 'car');
-              this.damageCar(other, impact * (otherIsCop ? 0.55 : 0.7), 'player');
-              if (impact > 3.5 && this.crashCd <= 0) {
-                this.audio.crash(impact);
-                this.crashCd = 0.3;
-              }
-              if (other.role === 'police' && impact > 7 && this.pedHitCd <= 0) {
-                this.pedHitCd = 1.5;
-                this.addWanted(1);
-              }
-            } else if (impact > 6) {
-              this.damageCar(a, impact * 0.4, 'car');
-              this.damageCar(b, impact * 0.4, 'car');
-            }
-          }
-        }
-      }
-    }
-    void dt;
-  }
-
-  private handlePedHits(dt: number) {
-    for (const car of this.cars) {
-      if (car.wrecked || car.speed < 3.6) continue;
-      for (const ped of this.peds.peds) {
-        if (ped.state === 'down' || ped.state === 'flee') continue;
-        const dx = ped.x - car.x;
-        const dz = ped.z - car.z;
-        if (dx * dx + dz * dz > 6.2) continue;
-        this.peds.knockdown(ped, car.vx, car.vz);
-        if (car.isPlayer) {
-          car.vx *= 0.93;
-          car.vz *= 0.93;
-          if (this.pedHitCd <= 0) {
-            this.pedHitCd = 2;
-            this.addWanted(1);
-            this.toast('Hit and run!', 'bad');
-            this.audio.crash(8);
-          }
-        } else if (car.ai === 'police' && this.carObj && Math.hypot(car.x - this.carObj.x, car.z - this.carObj.z) < 40) {
-          // cop cars occasionally clip a panicking pedestrian: funny, no penalty
-        }
-      }
-    }
-    void dt;
-  }
-
-  private handlePlayerHurt(dt: number) {
-    for (const car of this.cars) {
-      if (car.wrecked || car.speed < 3) continue;
-      const dx = this.player.x - car.x;
-      const dz = this.player.z - car.z;
-      const rr = car.radius + 0.35;
-      if (dx * dx + dz * dz < rr * rr) {
-        if (this.hpHurtCd <= 0) {
-          const dmg = Math.min(45, car.speed * 2.2);
-          this.health -= dmg;
-          this.hpHurtCd = 0.9;
-          this.audio.crash(car.speed * 0.5);
-          const l = Math.hypot(dx, dz) || 1;
-          const push = this.player;
-          push.x = car.x + (dx / l) * (rr + 0.9);
-          push.z = car.z + (dz / l) * (rr + 0.9);
-          push.vx = (dx / l) * 6 + car.vx * 0.5;
-          push.vz = (dz / l) * 6 + car.vz * 0.5;
-          // make sure we did not get pushed into a wall
-          const col = this.world.collideCircle(push.x, push.z, 0.36);
-          push.x = col.x;
-          push.z = col.z;
-          if (this.health <= 0) {
-            this.health = 0;
-            this.wasted('You were run over');
-            return;
-          }
-        }
-      }
-    }
-    void dt;
-  }
-
-  private handlePropHits() {
-    for (const car of this.cars) {
-      if (car.wrecked || car.speed < 2.5) continue;
-      for (const p of this.props) {
-        if (p.hit && this.time - p.hitT < 1.5) continue;
-        const dx = p.mesh.position.x - car.x;
-        const dz = p.mesh.position.z - car.z;
-        const rr = car.radius + p.radius;
-        if (dx * dx + dz * dz > rr * rr) continue;
-        p.hit = true;
-        p.hitT = this.time;
-        if (p.agg) {
-          this.physics.impulse(p.agg, car.vx * p.mass * 0.9, p.mass * 3.2 + car.speed * 0.2, car.vz * p.mass * 0.9, 0, 0.25, 0);
-          this.physics.angularImpulse(p.agg, (Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4);
-        } else {
-          p.vx = car.vx * 1.15 + dx * 0.3;
-          p.vz = car.vz * 1.15 + dz * 0.3;
-          p.vy = 3.2 + car.speed * 0.08;
-          p.sx = (Math.random() - 0.5) * 8;
-          p.sz = (Math.random() - 0.5) * 8;
-        }
-        if (car.isPlayer) {
-          car.vx *= 0.985;
-          car.vz *= 0.985;
-        }
-      }
-    }
-    // fallback (non-physics) prop motion
-    for (const p of this.props) {
-      if (p.agg) continue;
-      if (!p.hit) continue;
-      p.vy -= 14 * (1 / 60);
-      p.mesh.position.x += p.vx / 60;
-      p.mesh.position.z += p.vz / 60;
-      p.mesh.position.y += p.vy / 60;
-      p.mesh.rotation.x += p.sx / 60;
-      p.mesh.rotation.z += p.sz / 60;
-      if (p.mesh.position.y < 0.3) {
-        p.mesh.position.y = 0.3;
-        p.vy = 0;
-        p.vx *= 0.9;
-        p.vz *= 0.9;
-        p.sx *= 0.9;
-        p.sz *= 0.9;
-      }
-    }
-  }
-
-  private recycleTraffic() {
-    const px = this.px();
-    const pz = this.pz();
-    for (const c of this.cars) {
-      if (c.ai !== 'traffic' || c.isPlayer) continue;
-      if (Math.hypot(c.x - px, c.z - pz) > 185) {
-        c.aiTurn = 0;
-        c.aiStuck = 0;
-        placeTrafficCar(c, this.rng, px, pz, 85, 185);
-      }
-    }
-    const wantTraffic = this.settings.quality === 'high' ? 14 : 9;
-    const have = this.cars.filter((c) => c.ai === 'traffic' && !c.isPlayer).length;
-    if (have < wantTraffic) this.spawnTraffic(80, 170);
-    // trim very old abandoned cars if the list grows
-    const parked = this.cars.filter((c) => c.role === 'parked' && !c.wrecked);
-    if (this.cars.length > 42 && parked.length > 4) {
-      let far: Car | null = null;
-      let farD = 60;
-      for (const c of parked) {
-        const d = Math.hypot(c.x - px, c.z - pz);
-        if (d > farD && c !== this.missions.active?.target) {
-          far = c;
-          farD = d;
-        }
-      }
-      if (far) this.removeCar(far);
-    }
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Wanted level                                                        */
-  /* ------------------------------------------------------------------ */
-
-  private updateWanted(dt: number) {
-    if (this.wanted === 0) {
-      this.heat = 0;
-      return;
-    }
-    const px = this.px();
-    const pz = this.pz();
-    const cops = this.cars.filter((c) => c.role === 'police' && !c.wrecked);
-    let seen = false;
-    let closest = 999;
-    let copNearSlow = false;
-    for (const c of cops) {
-      const d = Math.hypot(c.x - px, c.z - pz);
-      closest = Math.min(closest, d);
-      if (d < 34) seen = true;
-      if (d < 6.4 && c.speed < 9) copNearSlow = true;
-    }
-    // escaping cooldown
-    const threshold = 11 + this.wanted * 3;
-    if (!seen) {
-      this.heatTimer += dt;
-      if (this.heatTimer > threshold) {
-        this.heatTimer = 0;
-        this.wanted = clamp(this.wanted - 1, 0, 5);
-        this.heat = 0;
-        if (this.wanted === 0) {
-          this.toast('You lost the cops!', 'good');
-        } else {
-          this.toast('The heat is cooling off…', 'info');
-        }
-        this.hudDirty = true;
-        return;
-      }
-    } else {
-      this.heatTimer = Math.max(0, this.heatTimer - dt * 2);
-    }
-    this.heat = clamp(this.heatTimer / threshold, 0, 1);
-
-    // busted check
-    const playerSpeed = this.carObj ? this.carObj.speed : Math.hypot(this.player.vx, this.player.vz);
-    if (copNearSlow && playerSpeed < 3.2) {
-      this.bustT += dt;
-      if (this.bustT > 1.9) {
-        this.bustT = 0;
-        this.busted();
-        return;
-      }
-    } else {
-      this.bustT = Math.max(0, this.bustT - dt * 1.5);
-    }
-    void closest;
-  }
-
-  private busted() {
-    this.audio.fail();
-    this.missions.onPlayerDown();
-    const fine = Math.min(this.money, 200 + 60 * this.wanted);
-    this.money -= fine;
-    this.stats.busted++;
-    this.downReason = 'busted';
-    this.downTimer = 4.2;
-    this.screen = 'busted';
-    this.input.exitLock();
-    this.bustT = 0;
-    this.result = { ok: false, title: 'BUSTED', detail: `The cops grabbed you. Fine: $${fine}.` };
-    this.audio.suspend();
-    this.saveNow(true);
-    this.pushHud(true);
-  }
-
-  private wasted(reason: string) {
-    if (this.screen === 'wasted' || this.screen === 'busted') return;
-    this.audio.fail();
-    this.missions.onPlayerDown();
-    const bill = Math.min(this.money, 250);
-    this.money -= bill;
-    this.downReason = 'wasted';
-    this.downTimer = 4.2;
-    this.screen = 'wasted';
-    this.input.exitLock();
-    this.result = { ok: false, title: 'WASTED', detail: `${reason}. Hospital bill: $${bill}.` };
-    this.audio.suspend();
-    this.saveNow(true);
-    this.pushHud(true);
-  }
-
-  private respawnAfterDown() {
-    if (this.carObj) this.exitCar();
-    this.carObj = null;
-    this.player.place(this.world.spawn.x, this.world.spawn.z, 0.6);
-    this.health = 100;
-    this.wanted = 0;
-    this.bustT = 0;
-    this.heat = 0;
-    this.heatTimer = 0;
-    this.result = null;
-    for (const c of [...this.cars]) if (c.role === 'police') this.removeCar(c);
-    this.camYaw = 0.6;
-    this.camOrbit = 0;
-    this.camPitch = 0.24;
-    this.camPos.set(this.player.x - Math.sin(this.camYaw) * 5.4, 2.7, this.player.z - Math.cos(this.camYaw) * 5.4);
-    this.screen = 'playing';
-    this.audio.resume();
-    this.input.requestLock();
-    this.toast('Patched up. Back on the street.', 'info');
-    this.pushHud(true);
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Camera                                                              */
-  /* ------------------------------------------------------------------ */
-
-  private updateAttractCamera(dt: number) {
-    this.attractT += dt;
-    const a = this.attractT * 0.045 + 0.5;
-    const cx = 40;
-    const cz = 40;
-    const r = 205;
-    const h = 78 + Math.sin(this.attractT * 0.11) * 12;
-    const pos = new Vector3(cx + Math.cos(a) * r, h, cz + Math.sin(a) * r);
-    this.camera.position.copyFrom(pos);
-    this.camera.setTarget(new Vector3(40, 26 + Math.sin(this.attractT * 0.07) * 6, 30));
-    if (Math.abs(this.camera.fov - 0.86) > 0.005) this.camera.fov = 0.86;
-  }
-
-  private updateCamera(dt: number) {
-    const car = this.carObj;
-    let tx: number;
-    let ty: number;
-    let tz: number;
-    let dist: number;
-    let fovTarget: number;
-    if (car) {
-      // chase camera: yaw follows the car, mouse orbits and recentres
-      const wantYaw = car.yaw + this.camOrbit;
-      this.camYaw = angleLerp(this.camYaw, wantYaw, 1 - Math.exp(-6.5 * dt));
-      const sp = clamp(car.speed / car.spec.maxSpeed, 0, 1);
-      dist = 8.2 + sp * 1.9;
-      tx = car.x + car.vx * 0.06;
-      tz = car.z + car.vz * 0.06;
-      ty = 1.5;
-      fovTarget = 0.9 + sp * 0.14;
-      ty += 0;
-    } else {
-      dist = 4.9;
-      tx = this.player.x;
-      ty = this.player.y + 1.5;
-      tz = this.player.z;
-      fovTarget = 0.92;
-      // gently recentre the camera behind the player while walking
-      const moving = Math.hypot(this.player.vx, this.player.vz) > 1;
-      if (moving && this.camOrbitT > 2.5) {
-        // no auto recentre on foot: GTA style free look feels better
-      }
-    }
-    const pitch = clamp(this.camPitch, -0.25, 1.1);
-    const cy = Math.cos(pitch);
-    const sy = Math.sin(pitch);
-    let d = dist;
-    const backX = Math.sin(this.camYaw);
-    const backZ = Math.cos(this.camYaw);
-    // keep the camera out of buildings: march from the target toward the camera and stop before a wall
-    let dx = tx - backX * d * cy;
-    let dz = tz - backZ * d * cy;
-    if (this.world.blocked(dx, dz, 0.5)) {
-      let lo = 0.12;
-      let hi = 1;
-      for (let i = 0; i < 9; i++) {
-        const mid = (lo + hi) / 2;
-        const mx = tx - backX * d * cy * mid;
-        const mz = tz - backZ * d * cy * mid;
-        if (this.world.blocked(mx, mz, 0.5)) hi = mid;
-        else lo = mid;
-      }
-      d *= lo;
-      dx = tx - backX * d * cy;
-      dz = tz - backZ * d * cy;
-    }
-    let dy = ty + d * sy + 0.45;
-    if (dy < 0.7) dy = 0.7;
-    // smooth
-    const kp = 1 - Math.exp(-(car ? 11 : 16) * dt);
-    const kt = 1 - Math.exp(-(car ? 13 : 20) * dt);
-    this.camPos.x += (dx - this.camPos.x) * kp;
-    this.camPos.y += (dy - this.camPos.y) * kp;
-    this.camPos.z += (dz - this.camPos.z) * kp;
-    this.camTarget.x += (tx - this.camTarget.x) * kt;
-    this.camTarget.y += (ty - this.camTarget.y) * kt;
-    this.camTarget.z += (tz - this.camTarget.z) * kt;
-    this.camFov += (fovTarget - this.camFov) * Math.min(1, 4 * dt);
-    this.camera.position.copyFrom(this.camPos);
-    this.camera.setTarget(new Vector3(this.camTarget.x, this.camTarget.y + (car ? 0.35 : 0.15), this.camTarget.z));
-    if (Math.abs(this.camera.fov - this.camFov) > 0.0005) this.camera.fov = this.camFov;
-    // the pointer-lock hint: if the lock was lost, pause
-    if (this.wasLocked && !this.input.locked && this.screen === 'playing' && document.hasFocus()) {
-      this.wasLocked = false;
-    }
-    if (this.input.locked) this.wasLocked = true;
-  }
-
-  private drawMinimap() {
-    if (!this.minimap) return;
-    const px = this.px();
-    const pz = this.pz();
-    this.minimap.draw({
-      px,
-      pz,
-      yaw: this.carObj ? this.carObj.yaw : this.player.yaw,
-      inCar: !!this.carObj,
-      cars: this.cars.map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, role: c.role, wrecked: c.wrecked, isPlayer: c.isPlayer })),
-      peds: this.peds.peds.map((p) => ({ x: p.x, z: p.z })),
-      markers: this.missions.getMarkers(),
-      buildings: this.world.buildings,
-      time: this.time,
-      range: this.carObj ? 190 : 140,
-    });
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Audio                                                               */
-  /* ------------------------------------------------------------------ */
-
-  private simAudio(dt: number) {
-    const car = this.carObj;
-    const active = this.screen === 'playing';
-    let rpm = 0;
-    let throttle = 0;
-    let slipping = 0;
-    if (car) {
-      const sp = clamp(Math.abs(car.vf) / car.spec.maxSpeed, 0, 1);
-      const gear = Math.abs(car.vf) < 7 ? 0 : Math.abs(car.vf) < 16 ? 1 : Math.abs(car.vf) < 26 ? 2 : 3;
-      const base = [0.1, 0.3, 0.55, 0.8][gear];
-      rpm = clamp(base + sp * 0.4 + (gear === 0 ? sp * 1.4 : 0), 0, 1.2);
-      throttle = this.input.isDown('KeyW') || this.input.isDown('ArrowUp') ? 1 : 0;
-      slipping = clamp((Math.abs(car.steer) * Math.abs(car.vf) * 0.16 + Math.abs(car.vl) * 1.8 + (this.input.isDown('Space') ? Math.abs(car.vf) * 0.2 : 0)) * (Math.abs(car.vf) > 2 ? 1 : 0), 0, 8);
-    }
-    let siren = false;
-    if (this.wanted > 0) {
-      for (const c of this.cars) {
-        if (c.role === 'police' && !c.wrecked && Math.hypot(c.x - this.player.x, c.z - this.player.z) < 95) {
-          siren = true;
-          break;
-        }
-      }
-    }
-    this.audio.update(dt, { rpm, throttle, slipping, siren, active, sirenPulse: (Math.sin(this.time * 7) + 1) / 2 });
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* HUD push                                                            */
-  /* ------------------------------------------------------------------ */
-
-  private pushHud(force: boolean) {
-    void force;
-    const now = this.time;
-    const car = this.carObj;
-    const h = ((this.clock % 24) + 24) % 24;
-    const hh = Math.floor(h);
-    const mm = Math.floor((h - hh) * 60);
-    const clockStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-    const hud: HudState = {
-      screen: this.screen,
-      loading: this.loading,
-      loadProgress: this.loadProgress,
-      money: this.money,
-      wanted: this.wanted,
-      heat: this.heat,
-      health: Math.max(0, Math.round(this.health)),
-      inCar: !!car,
-      carName: car ? car.spec.name : '',
-      speedKmh: car ? Math.round(car.speed * 3.6) : 0,
-      carHealth: car ? Math.max(0, Math.round((car.health / car.maxHealth) * 100)) : 0,
-      prompt: this.prompt,
-      mission: this.missions ? this.missions.view() : null,
-      clock: clockStr,
-      phase: this.env ? this.env.state.phase : 'Sunset',
-      district: this.world && this.player ? this.world.districtName(this.px(), this.pz()) : '',
-      toasts: this.toasts.filter((t) => t.until > now).map((t) => ({ id: t.id, text: t.text, kind: t.kind, at: t.until - 4.2 })),
-      stats: { ...this.stats },
-      settings: { ...this.settings },
-      hasSave: this.hasSave,
-      savedMoney: this.savedMoney,
-      saveNote: this.saveNote,
-      result: this.result,
-      showHelp: false,
-    };
-    this.hudDirty = false;
-    this.cb.onHud(hud);
-  }
 }
+
+export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape {}
+Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3);
