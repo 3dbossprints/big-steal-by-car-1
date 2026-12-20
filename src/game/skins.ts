@@ -1,4 +1,4 @@
-import { Scene, Texture } from '@babylonjs/core';
+import { Scene, Texture } from './needle';
 import { makeRng } from './rng';
 
 /* Procedural "skin layers": fabric weave, stitching, prints, skin shading, hair strands,
