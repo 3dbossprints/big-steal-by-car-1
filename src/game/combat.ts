@@ -67,7 +67,7 @@ export class CombatFx {
   private decalIdx = 0;
   private muzzleIdx = 0;
   bloodEnabled = true;
-  counts = { tracers: 13, blood: 0, decals: 0, shells: 0, muzzle: 0, sparks: 0 };
+  counts = { tracers: 0, blood: 0, decals: 0, shells: 0, muzzle: 0, sparks: 0 };
 
   constructor(private scene: Scene, low = false) {
     this.tracerMat = new StandardMaterial('fxTracer', scene);
