@@ -17,7 +17,7 @@ import {
   StandardMaterial,
   TransformNode,
   Vector3,
-} from '@babylonjs/core';
+} from './needle';
 import { BOUND, DAY_LENGTH, HALF, LANE, NODES, P, START_HOUR, angleLerp, clamp, nodePos, wrapAngle } from './constants';
 import { CarFactory, NO_INPUT, type Car, type CarInput, type CarKind, type CarRole } from './car';
 import { Player, PedSystem, HumanFactory, type Ped, type PedDirector } from './actors';
@@ -447,6 +447,7 @@ export const GameExtras = {
         this.peds.removePed(p);
         this.footCops.splice(this.footCops.indexOf(p), 1);
       }
+      this.footCopCd = 0;
       return;
     }
     const alive = this.footCops.filter((p: Ped) => p.active && !p.dead).length;
@@ -461,7 +462,8 @@ export const GameExtras = {
         const bx = nodePos(i) + (this.rng.chance(0.5) ? LANE : -LANE);
         const bz = nodePos(j) + (this.rng.chance(0.5) ? LANE : -LANE);
         const d = Math.hypot(bx - px, bz - pz);
-        if (d < 20 || d > 70) continue;
+        // junctions sit 120 m apart, so allow the next row too: the cop then always finds a road spot
+        if (d < 20 || d > 170) continue;
         if (this.world.blocked(bx, bz, 0.5)) continue;
         const cop = this.peds.spawnHostile('cop', bx, bz, this.wanted >= 3);
         this.footCops.push(cop);
