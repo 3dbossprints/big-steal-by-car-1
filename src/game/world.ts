@@ -6,7 +6,7 @@ import {
   Scene,
   StandardMaterial,
   Vector4,
-} from '@babylonjs/core';
+} from './needle';
 import {
   BOUND,
   CITY_EDGE,
