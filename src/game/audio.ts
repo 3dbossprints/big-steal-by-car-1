@@ -223,8 +223,8 @@ export class GameAudio {
 
   cash() {
     this.blip(880, 0.1, 'square', 0.1);
-    setTimeout(() => this.blip(1320, 0.14, 'square', 0.1), 140);
-    setTimeout(() => this.blip(1760, 0.22, 'triangle', 0.12), 240);
+    setTimeout(() => this.blip(1320, 0.14, 'square', 0.1), 80);
+    setTimeout(() => this.blip(1760, 0.22, 'triangle', 0.12), 160);
   }
 
   fail() {
