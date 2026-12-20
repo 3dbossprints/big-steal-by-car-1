@@ -1,4 +1,4 @@
-import { CubeTexture, Scene, Texture } from '@babylonjs/core';
+import { CubeTexture, Scene, Texture } from './needle';
 import { makeRng } from './rng';
 
 export type RGB = [number, number, number];
