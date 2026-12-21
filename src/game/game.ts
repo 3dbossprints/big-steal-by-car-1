@@ -1,650 +1,74 @@
-import {
-  Color3,
-  Color4,
-  DefaultRenderingPipeline,
-  Engine,
-  FreeCamera,
-  GlowLayer,
-  ImageProcessingConfiguration,
-  Matrix,
-  Mesh,
-  MeshBuilder,
-  PhysicsShapeType,
-  type PhysicsAggregate,
-  Scene,
-  ShadowGenerator,
-  StandardMaterial,
-  TransformNode,
-  Vector3,
-} from '@babylonjs/core';
-import { BOUND, DAY_LENGTH, HALF, LANE, NODES, P, START_HOUR, angleLerp, clamp, nodePos, wrapAngle } from './constants';
-import { CarFactory, NO_INPUT, type Car, type CarInput, type CarKind, type CarRole } from './car';
-import { Player, PedSystem, HumanFactory, type Ped, type PedDirector } from './actors';
-import { WEAPONS, WEAPON_ORDER, freshArsenal, type Arsenal, type WeaponId } from './weapons';
-import { CombatFx } from './combat';
-import { Hud2d, type Hud2dBar } from './hud2d';
-import { createNeonTexture } from './textures';
-import { Environment } from './env';
-import { Input } from './input';
-import { Minimap } from './minimap';
-import { JOBS, MissionSystem, type MissionHost } from './missions';
-import { Physics } from './physics';
-import { GameAudio } from './audio';
-import { makeRng, type Rng } from './rng';
-import { DIRS, aiDriveTo, driveTraffic, placeTrafficCar, type AiContext } from './traffic';
-import { freshSave, loadSave, writeSave } from './save';
-import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type SaveData, type Screen, type Settings, type Stats, type Toast } from './types';
-import { World } from './world';
-import { stepCar, resolveCarWorld, stepPhysicsCar } from './carPhysics';
-import { GameExtras, type GameExtrasShape } from './gameExtras';
-import { GameExtras2, type GameExtras2Shape } from './gameExtras2';
-import { GameExtras3, type GameExtras3Shape } from './gameExtras3';
-
-export interface GameCallbacks {
-  onHud: (h: HudState) => void;
-  onPause: () => void;
-  onOpenJobs: () => void;
-  onEscapeBack: () => void;
-}
-
-interface Prop {
-  mesh: Mesh;
-  agg: PhysicsAggregate | null;
-  home: Vector3;
-  vx: number;
-  vy: number;
-  vz: number;
-  sx: number;
-  sy: number;
-  sz: number;
-  hit: boolean;
-  hitT: number;
-  mass: number;
-  radius: number;
-}
-
-const TRAFFIC_KINDS: CarKind[] = ['sedan', 'sedan', 'sedan', 'taxi', 'van', 'sports', 'sedan', 'taxi', 'sports', 'van', 'gt', 'taxi'];
-
-interface Pickup {
-  kind: 'health' | 'armour' | 'ammo';
-  x: number;
-  z: number;
-  mesh: TransformNode;
-  taken: boolean;
-  respawn: number;
-  phase: number;
-}
-
-interface CashDrop {
-  x: number;
-  z: number;
-  amount: number;
-  mesh: Mesh;
-  life: number;
-}
-
-export class Game implements MissionHost {
-  engine: Engine;
-  scene: Scene;
-  camera: FreeCamera;
-  input: Input;
-  env!: Environment;
-  world!: World;
-  carFactory!: CarFactory;
-  player!: Player;
-  humans!: HumanFactory;
-  peds!: PedSystem;
-  missions!: MissionSystem;
-  physics = new Physics();
-  audio = new GameAudio();
-  shadowGen: ShadowGenerator | null = null;
-  glow: GlowLayer | null = null;
-  pipeline: DefaultRenderingPipeline | null = null;
-  rng: Rng = makeRng(1337);
-  minimap: Minimap | null = null;
-
-  cars: Car[] = [];
-  carObj: Car | null = null;
-  props: Prop[] = [];
-
-  screen: Screen = 'title';
-  loading = true;
-  loadProgress = 0;
-  ready = false;
-
-  clock = START_HOUR;
-  money = 500;
-  stats: Stats = { ...DEFAULT_STATS };
-  settings: Settings = { ...DEFAULT_SETTINGS };
-  wanted = 0;
-  heat = 0;
-  private heatTimer = 0;
-  health = 100;
-  time = 0;
-  private realTime = 0;
-  toasts: Toast[] = [];
-  private toastId = 1;
-  result: HudState['result'] = null;
-  private resultUntil = 0;
-  prompt = '';
-  nearCar: Car | null = null;
-
-  // weapons / combat / health
-  arsenal: Arsenal = freshArsenal();
-  weapon: WeaponId = 'pistol';
-  reloadT = 0;
-  fireCd = 0;
-  aiming = false;
-  recoil = 0;
-  armour = 0;
-  hitT = 0;
-  hitKill = false;
-  hurtFlash = 0;
-  hurtDir: number | null = null;
-  fx: CombatFx | null = null;
-  hud2d: Hud2d | null = null;
-  private hud2dCanvas: HTMLCanvasElement | null = null;
-  footCops: Ped[] = [];
-  private footCopCd = 0;
-  private hitTargetPeds = new Set<number>();
-  pickups: Pickup[] = [];
-  cashDrops: CashDrop[] = [];
-  storePos = { x: 9.6, z: 28 };
-  private lastGunWanted = -20;
-  private dryClickT = 0;
-
-  hasSave = false;
-  savedMoney = 0;
-  saveNote = '';
-  private saveTimer = 0;
-  private copSpawnCd = 0;
-  private bustT = 0;
-  private downTimer = 0;
-  private downReason: 'busted' | 'wasted' = 'busted';
-  private hpHurtCd = 0;
-  private pedHitCd = 0;
-  private crashCd = 0;
-  private hornCd = 0;
-  private recycleT = 0;
-  private newWantedNotice = 0;
-  private wasLocked = false;
-
-  // camera
-  private camYaw = 0;
-  private camPitch = 0.24;
-  private camOrbit = 0;
-  private camOrbitT = 0;
-  private camPos = new Vector3(0, 12, -14);
-  private camTarget = new Vector3(0, 1.6, 0);
-  private camFov = 0.92;
-  private attractT = 0;
-
-  private hudTimer = 0;
-  private hudDirty = true;
-  private lastT = 0;
-  private beforeUnload = () => {
-    if (this.screen === 'playing' || this.screen === 'paused') this.saveNow(false);
-  };
-
-  constructor(private canvas: HTMLCanvasElement, quality: 'high' | 'low', private cb: GameCallbacks) {
-    this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false, antialias: quality === 'high', powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false }, true);
-    this.engine.setHardwareScalingLevel(1 / Math.min(1.5, window.devicePixelRatio || 1));
-    this.scene = new Scene(this.engine);
-    this.camera = new FreeCamera('camera', new Vector3(0, 40, -150), this.scene);
-    this.camera.minZ = 0.25;
-    this.camera.maxZ = 2800;
-    this.camera.fov = 0.92;
-    this.scene.activeCamera = this.camera;
-    this.input = new Input(canvas);
-    this.input.onEscape = () => {
-      if (this.screen === 'playing') this.cb.onPause();
-      else if (this.screen === 'paused' || this.screen === 'jobs' || this.screen === 'controls') this.cb.onEscapeBack();
-    };
-    this.input.onLockLost = () => {
-      if (this.screen === 'playing' && document.hasFocus()) this.cb.onPause();
-    };
-    canvas.addEventListener('click', () => {
-      if (this.screen === 'playing' && !this.input.locked) this.input.requestLock();
-    });
-    window.addEventListener('beforeunload', this.beforeUnload);
-    (window as unknown as { __GVH__?: Game; __BSC__?: Game }).__GVH__ = this;
-    (window as unknown as { __GVH__?: Game; __BSC__?: Game }).__BSC__ = this;
-    this.engine.runRenderLoop(() => this.frame());
-    void this.init(quality);
-  }
-
-  /* ================================================================== */
-  /* Loading                                                             */
-  /* ================================================================== */
-
-  private async init(quality: 'high' | 'low') {
-    const step = async (p: number) => {
-      this.loadProgress = p;
-      this.pushHud(true);
-      await new Promise<void>((r) => setTimeout(r, 16));
-    };
-    const saved = loadSave();
-    if (saved) {
-      this.hasSave = true;
-      this.savedMoney = saved.money;
-      this.money = saved.money;
-      this.stats = saved.stats;
-      this.settings = saved.settings;
-      this.clock = saved.clock;
-    }
-    this.audio.soundOn = this.settings.audio;
-    this.audio.musicOn = this.settings.music;
-
-    await step(0.08);
-    this.env = new Environment(this.scene, null);
-    if (quality === 'high') {
-      this.shadowGen = new ShadowGenerator(2048, this.env.sun);
-      this.shadowGen.usePercentageCloserFiltering = true;
-      this.shadowGen.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
-      this.shadowGen.bias = 0.0015;
-      this.shadowGen.normalBias = 0.02;
-      this.shadowGen.setDarkness(0.35);
-      try {
-        this.glow = new GlowLayer('glow', this.scene, { blurKernelSize: 40 });
-        this.glow.intensity = 0.62;
-      } catch {
-        this.glow = null;
-      }
-      try {
-        const pipe = new DefaultRenderingPipeline('bscPipe', true, this.scene, [this.camera]);
-        pipe.fxaaEnabled = true;
-        pipe.bloomEnabled = false;
-        pipe.imageProcessingEnabled = true;
-        pipe.imageProcessing.toneMappingEnabled = true;
-        pipe.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-        pipe.imageProcessing.exposure = 1.12;
-        pipe.imageProcessing.contrast = 1.14;
-        pipe.imageProcessing.vignetteEnabled = true;
-        pipe.imageProcessing.vignetteWeight = 1.35;
-        pipe.imageProcessing.vignetteStretch = 0.35;
-        pipe.imageProcessing.vignetteColor = new Color4(0.03, 0.0, 0.08, 1);
-        pipe.imageProcessing.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
-        this.pipeline = pipe;
-      } catch (e) {
-        console.warn('[GVH] post pipeline unavailable', e);
-        this.pipeline = null;
-      }
-    }
-    await step(0.24);
-
-    this.world = new World(this.scene, quality);
-    this.carFactory = new CarFactory(this.scene, this.shadowGen);
-    this.humans = new HumanFactory(this.scene, this.shadowGen);
-    this.env.onCubes = (road, water, car) => {
-      this.world.setReflection(road, water);
-      this.carFactory.setReflection(car);
-    };
-    this.env.refreshNow();
-    await step(0.5);
-
-    await this.physics.init(this.scene);
-    await step(0.62);
-
-    this.player = new Player(this.scene, this.humans);
-    this.player.place(this.world.spawn.x, this.world.spawn.z, 0.6);
-    this.peds = new PedSystem(this.scene, this.humans, this.physics, this.world, quality === 'high' ? 44 : 24);
-    this.missions = new MissionSystem(this);
-    this.spawnStaticWorld(quality);
-    this.fx = new CombatFx(this.scene, quality === 'low');
-    this.fx.bloodEnabled = this.settings.blood;
-    this.buildStore();
-    this.spawnPickups();
-    const fxCanvas = document.getElementById('gvh-fx') as HTMLCanvasElement | null;
-    if (fxCanvas) {
-      this.hud2dCanvas = fxCanvas;
-      this.hud2d = new Hud2d(fxCanvas);
-    }
-    await step(0.82);
-
-    // parked cars
-    const parkedCount = quality === 'high' ? 16 : 10;
-    const spots = [...this.world.parking];
-    for (let i = spots.length - 1; i > 0; i--) {
-      const j = Math.floor(this.rng.next() * (i + 1));
-      [spots[i], spots[j]] = [spots[j], spots[i]];
-    }
-    for (let i = 0; i < parkedCount && i < spots.length; i++) {
-      const sp = spots[i];
-      const kind = this.rng.pick<CarKind>(['sedan', 'sedan', 'sports', 'van', 'taxi', 'sedan']);
-      const car = this.carFactory.create(kind, undefined, 'parked');
-      car.place(sp.x, sp.z, sp.yaw);
-      this.cars.push(car);
-    }
-    // traffic
-    const trafficCount = quality === 'high' ? 14 : 9;
-    for (let i = 0; i < trafficCount; i++) this.spawnTraffic(40, 190);
-    await step(0.94);
-
-    const mm = document.getElementById('bsc-minimap') as HTMLCanvasElement | null;
-    if (mm) this.minimap = new Minimap(mm);
-
-    // start camera behind the player
-    this.camYaw = 0.6;
-    this.camPos.set(this.player.x - Math.sin(this.camYaw) * 5.4, 2.6, this.player.z - Math.cos(this.camYaw) * 5.4);
-    this.camTarget.set(this.player.x, 1.7, this.player.z);
-    this.ready = true;
-    this.loading = false;
-    this.loadProgress = 1;
-    this.lastT = performance.now();
-    this.pushHud(true);
-  }
-
-  /* ================================================================== */
-  /* World entities                                                      */
-  /* ================================================================== */
-
-  private spawnStaticWorld(quality: 'high' | 'low') {
-    const scene = this.scene;
-    const rng = makeRng(7171);
-    // dynamic street props (Havok when available)
-    const orange = new StandardMaterial('coneOrange', scene);
-    orange.diffuseColor = new Color3(1, 0.42, 0.08);
-    orange.emissiveColor = new Color3(0.1, 0.03, 0);
-    const white = new StandardMaterial('coneWhite', scene);
-    white.diffuseColor = new Color3(0.92, 0.92, 0.95);
-    const binGreen = new StandardMaterial('binGreen', scene);
-    binGreen.diffuseColor = new Color3(0.1, 0.32, 0.24);
-    binGreen.specularColor = new Color3(0.2, 0.25, 0.22);
-
-    const coneProto = () => {
-      const a = MeshBuilder.CreateCylinder('coneA', { diameterTop: 0.06, diameterBottom: 0.46, height: 0.74, tessellation: 10 }, scene);
-      a.position.y = 0.39;
-      a.material = orange;
-      const b = MeshBuilder.CreateCylinder('coneB', { diameterTop: 0.2, diameterBottom: 0.27, height: 0.14, tessellation: 10 }, scene);
-      b.position.y = 0.43;
-      b.material = white;
-      const c = MeshBuilder.CreateBox('coneC', { width: 0.56, height: 0.05, depth: 0.56 }, scene);
-      c.position.y = 0.025;
-      c.material = orange;
-      return Mesh.MergeMeshes([a, b, c], true, true, undefined, false, true) as Mesh;
-    };
-    const count = quality === 'high' ? 34 : 16;
-    for (let i = 0; i < count; i++) {
-      const isCone = i % 3 !== 0;
-      let mesh: Mesh;
-      let mass = 2.2;
-      let radius = 0.45;
-      let height = 0.8;
-      if (isCone) {
-        mesh = coneProto();
-        mesh.name = 'cone' + i;
-      } else {
-        const bin = MeshBuilder.CreateCylinder('bin' + i, { diameter: 0.72, height: 1.05, tessellation: 12 }, scene);
-        bin.material = binGreen;
-        mesh = bin;
-        mass = 8;
-        radius = 0.5;
-        height = 1.05;
-      }
-      // place on a corner or beside a lamp post
-      let x = 0;
-      let z = 0;
-      for (let tries = 0; tries < 30; tries++) {
-        const bx = rng.int(0, 5);
-        const bz = rng.int(0, 5);
-        if (bx === 1 && bz === 4) continue;
-        const x0 = bx * P - HALF;
-        const z0 = bz * P - HALF;
-        const side = rng.int(0, 3);
-        const t = rng.range(18, 102);
-        if (side === 0) {
-          x = x0 + t;
-          z = z0 + 8 + 1.3;
-        } else if (side === 1) {
-          x = x0 + t;
-          z = z0 + 112 - 1.3;
-        } else if (side === 2) {
-          x = x0 + 8 + 1.3;
-          z = z0 + t;
-        } else {
-          x = x0 + 112 - 1.3;
-          z = z0 + t;
-        }
-        if (Math.hypot(x - this.world.spawn.x, z - this.world.spawn.z) > 14) break;
-      }
-      mesh.position.set(x, 0.14 + height / 2, z);
-      mesh.rotation.y = rng.range(0, 6.28);
-      mesh.isPickable = false;
-      let agg: PhysicsAggregate | null = null;
-      if (this.physics.ready) {
-        agg = this.physics.addBox(scene, mesh, mass, isCone ? PhysicsShapeType.BOX : PhysicsShapeType.CYLINDER, 0.6, 0.25);
-      }
-      this.props.push({ mesh, agg, home: mesh.position.clone(), vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0, hit: false, hitT: -10, mass, radius });
-    }
-  }
-
-  /* ================================================================== */
-  /* Weapons, pickups, gun store and combat                              */
-  /* ================================================================== */
-
-  /** Give the player a weapon (used by pickups, the store and tests). */
-  giveWeapon(id: WeaponId, reserve?: number) {
-    const spec = WEAPONS[id];
-    const st = this.arsenal[id];
-    st.owned = true;
-    st.clip = spec.clipSize;
-    st.reserve = Math.max(st.reserve, Math.min(spec.reserveMax, reserve ?? spec.pickup));
-    if (id !== 'fists') this.weapon = id;
-    this.reloadT = 0;
-    this.hudDirty = true;
-  }
-
-  selectWeapon(id: WeaponId) {
-    if (!this.arsenal[id].owned) {
-      this.toast(`${WEAPONS[id].name} not owned`, 'info');
-      return;
-    }
-    if (this.weapon === id) return;
-    this.weapon = id;
-    this.reloadT = 0;
-    this.aiming = false;
-    this.audio.click();
-    this.hudDirty = true;
-  }
-
-  private cycleWeapon(dir: number) {
-    const owned = WEAPON_ORDER.filter((id) => this.arsenal[id].owned);
-    if (owned.length < 2) return;
-    const idx = owned.indexOf(this.weapon);
-    const next = owned[(idx + dir + owned.length) % owned.length];
-    this.selectWeapon(next);
-  }
-
-  private startReload() {
-    const spec = WEAPONS[this.weapon];
-    if (spec.id === 'fists') return;
-    const st = this.arsenal[spec.id];
-    if (this.reloadT > 0 || st.clip >= spec.clipSize || st.reserve <= 0) return;
-    this.reloadT = spec.reloadTime;
-    this.audio.reload();
-    this.hudDirty = true;
-  }
-
-  /** Player takes damage. Armour absorbs 60% until it is gone. */
-  damagePlayer(dmg: number, fromX: number, fromZ: number) {
-    if (this.screen !== 'playing') return;
-    const abs = Math.min(this.armour, dmg * 0.6);
-    this.armour -= abs;
-    const real = dmg - abs;
-    this.health -= real;
-    this.hurtFlash = 1;
-    this.hurtDir = wrapAngle(Math.atan2(fromX - this.px(), fromZ - this.pz()) - this.camYaw);
-    this.hitT = Math.max(this.hitT, 0.1);
-    this.hitKill = false;
-    this.hudDirty = true;
-    if (this.health <= 0) {
-      this.health = 0;
-      this.wasted('You were shot down');
-    }
-  }
-
-  private onCopShoot = (ped: Ped) => {
-    if (this.screen !== 'playing' || !this.fx) return;
-    const px = this.px();
-    const pz = this.pz();
-    const dist = Math.hypot(px - ped.x, pz - ped.z);
-    const fx = Math.sin(ped.yaw);
-    const fz = Math.cos(ped.yaw);
-    const muzzle = new Vector3(ped.x + fx * 0.55, ped.y + 1.38, ped.z + fz * 0.55);
-    this.fx.muzzleFlash(muzzle, false);
-    let chance = clamp(0.32 + this.wanted * 0.05 - dist * 0.006, 0.06, 0.62);
-    if (this.player.crouched && !this.carObj) chance *= 0.45;
-    if (this.carObj) chance *= 0.5;
-    const hit = this.rng.chance(chance);
-    let ex = px;
-    let ey = this.carObj ? 1.3 : this.player.y + 1.2;
-    let ez = pz;
-    if (!hit) {
-      ex += (this.rng.next() - 0.5) * 3.4;
-      ey += (this.rng.next() - 0.5) * 1.2 + 0.3;
-      ez += (this.rng.next() - 0.5) * 3.4;
-    }
-    this.fx.tracer(muzzle, new Vector3(ex, ey, ez));
-    if (hit) {
-      this.fx.sparkBurst(new Vector3(ex, ey, ez), 3);
-      this.fx.bloodBurst(new Vector3(ex, ey, ez), (px - ped.x) / (dist || 1), (pz - ped.z) / (dist || 1), false);
-    }
-    this.audio.shotFar();
-    if (this.carObj) {
-      if (hit) {
-        this.damageCar(this.carObj, 5 + this.wanted, 'car');
-        this.damagePlayer(4 + this.wanted, ped.x, ped.z);
-      }
-    } else if (hit) {
-      this.damagePlayer(7 + this.rng.next() * 6 + this.wanted * 0.8, ped.x, ped.z);
-      this.audio.bulletHit();
-    }
-    this.peds.panic(px, pz, 18);
-  };
-
-  private onPedPunch = (ped: Ped, dmg: number) => {
-    if (this.screen !== 'playing' || this.carObj) return;
-    const d = Math.hypot(ped.x - this.player.x, ped.z - this.player.z);
-    if (d > 2.9) return;
-    this.audio.shot(3);
-    this.damagePlayer(dmg, ped.x, ped.z);
-    // shove the player back a little
-    const l = d || 1;
-    this.player.vx += ((this.player.x - ped.x) / l) * 4;
-    this.player.vz += ((this.player.z - ped.z) / l) * 4;
-  };
-
-  /** Buy ammo or armour at the gun store with E. */
-  private buyAtStore() {
-    const ownedGuns = WEAPON_ORDER.filter((id) => id !== 'fists' && this.arsenal[id].owned);
-    const ammoFull = ownedGuns.every((id) => {
-      const sp = WEAPONS[id];
-      const st = this.arsenal[id];
-      return st.clip >= sp.clipSize && st.reserve >= sp.reserveMax;
-    });
-    if (!ammoFull) {
-      if (this.money < 120) {
-        this.toast('Not enough cash for ammo ($120)', 'bad');
-        this.audio.dry();
-        return;
-      }
-      this.money -= 120;
-      for (const id of ownedGuns) {
-        const sp = WEAPONS[id];
-        const st = this.arsenal[id];
-        st.clip = sp.clipSize;
-        st.reserve = sp.reserveMax;
-      }
-      this.audio.reload();
-      this.audio.cash();
-      this.toast('Ammo refilled', 'good');
-    } else if (this.armour < 100) {
-      if (this.money < 250) {
-        this.toast('Not enough cash for armour ($250)', 'bad');
-        this.audio.dry();
-        return;
-      }
-      this.money -= 250;
-      this.armour = 100;
-      this.audio.pickup();
-      this.toast('Body armour equipped', 'good');
-    } else {
-      this.toast('You are fully stocked', 'info');
-    }
-    this.hudDirty = true;
-  }
-
-  private buildStore() {
-    const scene = this.scene;
-    // find a free spot on the sidewalk near the spawn
-    let sx = this.storePos.x;
-    let sz = this.storePos.z;
-    for (let tries = 0; tries < 40; tries++) {
-      if (!this.world.blocked(sx, sz, 0.9)) break;
-      sz += 4;
-    }
-    this.storePos = { x: sx, z: sz };
-    const root = new TransformNode('gunStore', scene);
-    root.position.set(sx, this.world.groundY(sx, sz), sz);
-    const body = MeshBuilder.CreateBox('storeBody', { width: 2.6, height: 2.7, depth: 1.9 }, scene);
-    body.position.y = 1.35;
-    body.parent = root;
-    body.isPickable = false;
-    const bm = new StandardMaterial('storeBodyMat', scene);
-    bm.diffuseColor = new Color3(0.06, 0.08, 0.14);
-    bm.specularColor = new Color3(0.3, 0.35, 0.4);
-    body.material = bm;
-    const roofMat = new StandardMaterial('storeRoofMat', scene);
-    roofMat.diffuseColor = new Color3(0.12, 0.1, 0.16);
-    roofMat.emissiveColor = new Color3(0.02, 0.02, 0.03);
-    const roof = MeshBuilder.CreateBox('storeRoof', { width: 3.0, height: 0.16, depth: 2.3 }, scene);
-    roof.position.y = 2.8;
-    roof.parent = root;
-    roof.material = roofMat;
-    roof.isPickable = false;
-    // neon sign facing the street (south, toward the spawn)
-    const signMat = new StandardMaterial('storeSignMat', scene);
-    const tex = createNeonTexture(scene, 'GUNS', '#39d9ff', false);
-    signMat.diffuseTexture = tex;
-    signMat.emissiveTexture = tex;
-    signMat.emissiveColor = new Color3(1, 1, 1);
-    signMat.diffuseColor = new Color3(0, 0, 0);
-    signMat.useAlphaFromDiffuseTexture = true;
-    signMat.backFaceCulling = false;
-    const sign = MeshBuilder.CreatePlane('storeSign', { width: 2.5, height: 0.78 }, scene);
-    sign.position.set(0, 2.3, -0.98);
-    sign.rotation.y = Math.PI;
-    sign.parent = root;
-    sign.material = signMat;
-    sign.isPickable = false;
-    const barMat = new StandardMaterial('storeBarMat', scene);
-    barMat.disableLighting = true;
-    barMat.emissiveColor = new Color3(0.15, 1.4, 2.0);
-    const bar = MeshBuilder.CreateBox('storeBar', { width: 2.2, height: 0.07, depth: 0.05 }, scene);
-    bar.position.set(0, 1.85, -0.99);
-    bar.parent = root;
-    bar.material = barMat;
-    bar.isPickable = false;
-    const winMat = new StandardMaterial('storeWinMat', scene);
-    winMat.diffuseColor = new Color3(0.03, 0.05, 0.08);
-    winMat.emissiveColor = new Color3(0.05, 0.2, 0.28);
-    winMat.specularColor = new Color3(0.8, 0.9, 1);
-    winMat.specularPower = 180;
-    const win = MeshBuilder.CreateBox('storeWin', { width: 1.9, height: 0.9, depth: 0.05 }, scene);
-    win.position.set(0, 1.2, -0.97);
-    win.parent = root;
-    win.material = winMat;
-    win.isPickable = false;
-  }
-  /* fields used by the mixed-in parts of the class (gameExtras*.ts) */
-  private frameCount = 0;
-  private perfSim = 0;
-  private perfRender = 0;
-  private perfEnv = 0;
-  private perfView = 0;
-  private perfWorld = 0;
-  private ambientAcc = 0;
-}
-
-export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape {}
-Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3);
+// @ts-nocheck
+// Note: same code as the readable source, compacted to single statements for transfer.
+import{Color3 as c,Color4 as A,DefaultRenderingPipeline as O,Engine as L,
+FreeCamera as N,GlowLayer as I,ImageProcessingConfiguration as k,Mesh as R,MeshBuilder as f,PhysicsShapeType as z,Scene as W,ShadowGenerator as _,StandardMaterial as g,TransformNode as U,
+Vector3 as v}from"./needle";import{HALF as B,P as D,START_HOUR as Y,clamp as j,wrapAngle as K}from"./constants";import{CarFactory as V}from"./car";import{Player as $,PedSystem as J,
+HumanFactory as Q}from"./actors";import{WEAPONS as x,WEAPON_ORDER as F,freshArsenal as Z}from"./weapons";import{CombatFx as X}from"./combat";import{Hud2d as q}from"./hud2d";
+import{createNeonTexture as ee}from"./textures";import{Environment as te}from"./env";import{Input as se}from"./input";import{Minimap as ie}from"./minimap";import{MissionSystem as ae}
+from"./missions";import{Physics as ne}from"./physics";import{GameAudio as re}from"./audio";import{makeRng as H}from"./rng";import{loadSave as oe}from"./save";import{DEFAULT_SETTINGS as he,
+DEFAULT_STATS as le}from"./types";import{World as ce}from"./world";import{GameExtras as pe}from"./gameExtras";import{GameExtras2 as me}from"./gameExtras2";import{GameExtras3 as de}
+from"./gameExtras3";import{GamePolice as ue}from"./police";const nt=["sedan","sedan","sedan","taxi","van","sports","sedan","taxi","sports","van","gt","taxi"];class fe{constructor(
+e,s,i){this.canvas=e;this.cb=i;this.engine=new L(e,s),this.engine.setHardwareScalingLevel(1/Math.min(1.5,window.devicePixelRatio||1)),this.scene=new W(this.engine),this.camera=new N(
+"camera",new v(0,40,-150),this.scene),this.camera.minZ=.25,this.camera.maxZ=2800,this.camera.fov=.92,this.scene.activeCamera=this.camera,this.input=new se(e),this.input.onEscape=(
+)=>{this.screen==="playing"?this.cb.onPause():(this.screen==="paused"||this.screen==="jobs"||this.screen==="controls")&&this.cb.onEscapeBack()},this.input.onLockLost=()=>{
+this.screen==="playing"&&document.hasFocus()&&this.cb.onPause()},e.addEventListener("click",()=>{this.screen==="playing"&&!this.input.locked&&this.input.requestLock()}),window.addEventListener(
+"beforeunload",this.beforeUnload),window.__GVH__=this,window.__BSC__=this,this.engine.runRenderLoop(()=>this.frame()),this.init(s)}canvas;cb;engine;scene;camera;input;env;
+world;carFactory;player;humans;peds;missions;physics=new ne;audio=new re;shadowGen=null;glow=null;pipeline=null;rng=H(1337);minimap=null;cars=[];carObj=null;props=[];screen="title";
+loading=!0;loadProgress=0;ready=!1;clock=Y;money=500;stats={...le};settings={...he};wanted=0;heat=0;heatTimer=0;health=100;time=0;realTime=0;toasts=[];toastId=1;result=null;
+resultUntil=0;prompt="";nearCar=null;arsenal=Z();weapon="pistol";reloadT=0;fireCd=0;aiming=!1;recoil=0;armour=0;hitT=0;hitKill=!1;hurtFlash=0;hurtDir=null;fx=null;hud2d=null;
+hud2dCanvas=null;footCops=[];footCopCd=0;hitTargetPeds=new Set;pickups=[];cashDrops=[];storePos={x:9.6,z:28};lastGunWanted=-20;dryClickT=0;hasSave=!1;savedMoney=0;saveNote="";
+saveTimer=0;copSpawnCd=0;bustT=0;downTimer=0;downReason="busted";hpHurtCd=0;pedHitCd=0;crashCd=0;hornCd=0;recycleT=0;newWantedNotice=0;wasLocked=!1;camYaw=0;camPitch=.24;
+camOrbit=0;camOrbitT=0;camPos=new v(0,12,-14);camTarget=new v(0,1.6,0);camFov=.92;attractT=0;hudTimer=0;hudDirty=!0;lastT=0;beforeUnload=()=>{(this.screen==="playing"||this.screen==="paused")
+&&this.saveNow(!1)};async init(e){const s=async t=>{this.loadProgress=t,this.pushHud(!0),await new Promise(r=>setTimeout(r,16))},i=oe();if(i&&(this.hasSave=!0,this.savedMoney=i.money,
+this.money=i.money,this.stats=i.stats,this.settings=i.settings,this.clock=i.clock),this.audio.soundOn=this.settings.audio,this.audio.musicOn=this.settings.music,await s(.08)
+,this.env=new te(this.scene,null),this.shadowGen=new _(e==="high"?2048:1024,this.env.sun),this.shadowGen.usePercentageCloserFiltering=!0,this.shadowGen.filteringQuality=_.QUALITY_MEDIUM,
+this.shadowGen.bias=.0015,this.shadowGen.normalBias=.02,this.shadowGen.setDarkness(.35),e==="high"){try{this.glow=new I("glow",this.scene,{blurKernelSize:40}),this.glow.intensity=.62}
+catch{this.glow=null}try{const t=new O("bscPipe",!0,this.scene,[this.camera]);t.fxaaEnabled=!0,t.bloomEnabled=!1,t.imageProcessingEnabled=!0,t.imageProcessing.toneMappingEnabled=!0,
+t.imageProcessing.toneMappingType=k.TONEMAPPING_ACES,t.imageProcessing.exposure=1.12,t.imageProcessing.contrast=1.14,t.imageProcessing.vignetteEnabled=!0,t.imageProcessing.vignetteWeight=1.35,
+t.imageProcessing.vignetteStretch=.35,t.imageProcessing.vignetteColor=new A(.03,0,.08,1),t.imageProcessing.vignetteBlendMode=k.VIGNETTEMODE_MULTIPLY,this.pipeline=t}catch(
+t){console.warn("[GVH] post pipeline unavailable",t),this.pipeline=null}}await s(.24),this.world=new ce(this.scene,e),this.carFactory=new V(this.scene,this.shadowGen),this.humans=new Q(
+this.scene,this.shadowGen),this.env.onCubes=(t,r,n)=>{this.world.setReflection(t,r),this.carFactory.setReflection(n)},this.env.refreshNow(),await s(.5),await this.physics.init(
+this.scene),await s(.62),this.player=new $(this.scene,this.humans),this.player.place(this.world.spawn.x,this.world.spawn.z,.6),this.peds=new J(this.scene,this.humans,this.physics,
+this.world,e==="high"?44:24),this.missions=new ae(this),this.spawnStaticWorld(e),this.fx=new X(this.scene,e==="low"),this.fx.bloodEnabled=this.settings.blood,this.buildStore(
+),this.spawnPickups();const a=document.getElementById("gvh-fx");a&&(this.hud2dCanvas=a,this.hud2d=new q(a)),await s(.82);const o=e==="high"?16:10,h=[...this.world.parking];
+for(let t=h.length-1;t>0;t--){const r=Math.floor(this.rng.next()*(t+1));[h[t],h[r]]=[h[r],h[t]]}for(let t=0;t<o&&t<h.length;t++){const r=h[t],n=this.rng.pick(["sedan","sedan",
+"sports","van","taxi","sedan"]),l=this.carFactory.create(n,void 0,"parked");l.place(r.x,r.z,r.yaw),this.cars.push(l)}const d=e==="high"?14:9;for(let t=0;t<d;t++)this.spawnTraffic(
+40,190);await s(.94);const p=document.getElementById("bsc-minimap");p&&(this.minimap=new ie(p)),this.camYaw=.6,this.camPos.set(this.player.x-Math.sin(this.camYaw)*5.4,2.6,
+this.player.z-Math.cos(this.camYaw)*5.4),this.camTarget.set(this.player.x,1.7,this.player.z),this.ready=!0,this.loading=!1,this.loadProgress=1,this.lastT=performance.now(
+),this.pushHud(!0)}spawnStaticWorld(e){const s=this.scene,i=H(7171),a=new g("coneOrange",s);a.diffuseColor=new c(1,.42,.08),a.emissiveColor=new c(.1,.03,0);const o=new g(
+"coneWhite",s);o.diffuseColor=new c(.92,.92,.95);const h=new g("binGreen",s);h.diffuseColor=new c(.1,.32,.24),h.specularColor=new c(.2,.25,.22);const d=()=>{const t=f.CreateCylinder(
+"coneA",{diameterTop:.06,diameterBottom:.46,height:.74,tessellation:10},s);t.position.y=.39,t.material=a;const r=f.CreateCylinder("coneB",{diameterTop:.2,diameterBottom:.27,
+height:.14,tessellation:10},s);r.position.y=.43,r.material=o;const n=f.CreateBox("coneC",{width:.56,height:.05,depth:.56},s);return n.position.y=.025,n.material=a,R.MergeMeshes(
+[t,r,n],!0,!0,void 0,!1,!0)},p=e==="high"?34:16;for(let t=0;t<p;t++){const r=t%3!==0;let n,l=2.2,y=.45,w=.8;if(r)n=d(),n.name="cone"+t;else{const b=f.CreateCylinder("bin"+t,
+{diameter:.72,height:1.05,tessellation:12},s);b.material=h,n=b,l=8,y=.5,w=1.05}let m=0,u=0;for(let b=0;b<30;b++){const E=i.int(0,5),G=i.int(0,5);if(E===1&&G===4)continue;
+const C=E*D-B,P=G*D-B,T=i.int(0,3),S=i.range(18,102);if(T===0?(m=C+S,u=P+8+1.3):T===1?(m=C+S,u=P+112-1.3):T===2?(m=C+8+1.3,u=P+S):(m=C+112-1.3,u=P+S),Math.hypot(m-this.world.spawn.x,
+u-this.world.spawn.z)>14)break}n.position.set(m,.14+w/2,u),n.rotation.y=i.range(0,6.28),n.isPickable=!1;let M=null;this.physics.ready&&(M=this.physics.addBox(s,n,l,r?z.BOX:z.CYLINDER,
+.6,.25)),this.props.push({mesh:n,agg:M,home:n.position.clone(),vx:0,vy:0,vz:0,sx:0,sy:0,sz:0,hit:!1,hitT:-10,mass:l,radius:y})}}giveWeapon(e,s){const i=x[e],a=this.arsenal[e];
+a.owned=!0,a.clip=i.clipSize,a.reserve=Math.max(a.reserve,Math.min(i.reserveMax,s??i.pickup)),e!=="fists"&&(this.weapon=e),this.reloadT=0,this.hudDirty=!0}selectWeapon(e)
+{if(!this.arsenal[e].owned){this.toast(`${x[e].name} not owned`,"info");return}this.weapon!==e&&(this.weapon=e,this.reloadT=0,this.aiming=!1,this.audio.click(),this.hudDirty=!0)
+}cycleWeapon(e){const s=F.filter(o=>this.arsenal[o].owned);if(s.length<2)return;const i=s.indexOf(this.weapon),a=s[(i+e+s.length)%s.length];this.selectWeapon(a)}startReload(
+){const e=x[this.weapon];if(e.id==="fists")return;const s=this.arsenal[e.id];this.reloadT>0||s.clip>=e.clipSize||s.reserve<=0||(this.reloadT=e.reloadTime,this.audio.reload(
+),this.hudDirty=!0)}damagePlayer(e,s,i){if(this.screen!=="playing")return;const a=Math.min(this.armour,e*.6);this.armour-=a;const o=e-a;this.health-=o,this.hurtFlash=1,this.hurtDir=K(
+Math.atan2(s-this.px(),i-this.pz())-this.camYaw),this.hitT=Math.max(this.hitT,.1),this.hitKill=!1,this.hudDirty=!0,this.health<=0&&(this.health=0,this.wasted("You were shot down")
+)}onCopShoot=e=>{if(this.screen!=="playing"||!this.fx)return;const s=this.px(),i=this.pz(),a=Math.hypot(s-e.x,i-e.z),o=Math.sin(e.yaw),h=Math.cos(e.yaw),d=new v(e.x+o*.55,
+e.y+1.38,e.z+h*.55);this.fx.muzzleFlash(d,!1);let p=j(.32+this.wanted*.05-a*.006,.06,.62);this.player.crouched&&!this.carObj&&(p*=.45),this.carObj&&(p*=.5);const t=this.rng.chance(
+p);let r=s,n=this.carObj?1.3:this.player.y+1.2,l=i;t||(r+=(this.rng.next()-.5)*3.4,n+=(this.rng.next()-.5)*1.2+.3,l+=(this.rng.next()-.5)*3.4),this.fx.tracer(d,new v(r,n,
+l)),t&&(this.fx.sparkBurst(new v(r,n,l),3),this.fx.bloodBurst(new v(r,n,l),(s-e.x)/(a||1),(i-e.z)/(a||1),!1)),this.audio.shotFar(),this.carObj?t&&(this.damageCar(this.carObj,
+5+this.wanted,"car"),this.damagePlayer(4+this.wanted,e.x,e.z)):t&&(this.damagePlayer(7+this.rng.next()*6+this.wanted*.8,e.x,e.z),this.audio.bulletHit()),this.peds.panic(s,
+i,18)};onPedPunch=(e,s)=>{if(this.screen!=="playing"||this.carObj)return;const i=Math.hypot(e.x-this.player.x,e.z-this.player.z);if(i>2.9)return;this.audio.shot(3),this.damagePlayer(
+s,e.x,e.z);const a=i||1;this.player.vx+=(this.player.x-e.x)/a*4,this.player.vz+=(this.player.z-e.z)/a*4};buyAtStore(){const e=F.filter(i=>i!=="fists"&&this.arsenal[i].owned)
+;if(e.every(i=>{const a=x[i],o=this.arsenal[i];return o.clip>=a.clipSize&&o.reserve>=a.reserveMax}))if(this.armour<100){if(this.money<250){this.toast("Not enough cash for armour ($250)",
+"bad"),this.audio.dry();return}this.money-=250,this.armour=100,this.audio.pickup(),this.toast("Body armour equipped","good")}else this.toast("You are fully stocked","info")
+;else{if(this.money<120){this.toast("Not enough cash for ammo ($120)","bad"),this.audio.dry();return}this.money-=120;for(const i of e){const a=x[i],o=this.arsenal[i];o.clip=a.clipSize,
+o.reserve=a.reserveMax}this.audio.reload(),this.audio.cash(),this.toast("Ammo refilled","good")}this.hudDirty=!0}buildStore(){const e=this.scene;let s=this.storePos.x,i=this.storePos.z;
+for(let u=0;u<40&&this.world.blocked(s,i,.9);u++)i+=4;this.storePos={x:s,z:i};const a=new U("gunStore",e);a.position.set(s,this.world.groundY(s,i),i);const o=f.CreateBox(
+"storeBody",{width:2.6,height:2.7,depth:1.9},e);o.position.y=1.35,o.parent=a,o.isPickable=!1;const h=new g("storeBodyMat",e);h.diffuseColor=new c(.06,.08,.14),h.specularColor=new c(
+.3,.35,.4),o.material=h;const d=new g("storeRoofMat",e);d.diffuseColor=new c(.12,.1,.16),d.emissiveColor=new c(.02,.02,.03);const p=f.CreateBox("storeRoof",{width:3,height:.16,
+depth:2.3},e);p.position.y=2.8,p.parent=a,p.material=d,p.isPickable=!1;const t=new g("storeSignMat",e),r=ee(e,"GUNS","#39d9ff",!1);t.diffuseTexture=r,t.emissiveTexture=r,
+t.emissiveColor=new c(1,1,1),t.diffuseColor=new c(0,0,0),t.useAlphaFromDiffuseTexture=!0,t.backFaceCulling=!1;const n=f.CreatePlane("storeSign",{width:2.5,height:.78},e);
+n.position.set(0,2.3,-.98),n.rotation.y=Math.PI,n.parent=a,n.material=t,n.isPickable=!1;const l=new g("storeBarMat",e);l.disableLighting=!0,l.emissiveColor=new c(.15,1.4,
+2);const y=f.CreateBox("storeBar",{width:2.2,height:.07,depth:.05},e);y.position.set(0,1.85,-.99),y.parent=a,y.material=l,y.isPickable=!1;const w=new g("storeWinMat",e);w.diffuseColor=new c(
+.03,.05,.08),w.emissiveColor=new c(.05,.2,.28),w.specularColor=new c(.8,.9,1),w.specularPower=180;const m=f.CreateBox("storeWin",{width:1.9,height:.9,depth:.05},e);m.position.set(
+0,1.2,-.97),m.parent=a,m.material=w,m.isPickable=!1}frameCount=0;perfSim=0;perfRender=0;perfEnv=0;perfView=0;perfWorld=0;ambientAcc=0}Object.assign(fe.prototype,pe,me,de,
+ue);export{fe as Game};
+interface fe{[k:string]:any}

@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Game } from './game/game';
 import { JOBS } from './game/missions';
 import { loadSave } from './game/save';
-import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type Screen } from './game/types';
+import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type Screen, type WeaponId } from './game/types';
+
+/** Weapon wheel layout, clockwise from the top. */
+const WHEEL: WeaponId[] = ['pistol', 'smg', 'rifle', 'fists'];
+const WHEEL_POS = ['up', 'right', 'down', 'left'];
 
 const INITIAL: HudState = {
   screen: 'title',
@@ -51,6 +55,7 @@ const CONTROLS: [string, string][] = [
   ['Left click', 'Shoot · drive-by from a car · punch with fists'],
   ['Right click (hold)', 'Aim: tighter spread, zoomed view'],
   ['1 2 3 4 / Q / Wheel', 'Fists · Pistol · SMG · Rifle / quick-select'],
+  ['Tab (hold)', 'Weapon wheel: flick the mouse toward a weapon, release Tab to equip'],
   ['R', 'Reload'],
   ['C (hold)', 'Crouch behind cover'],
   ['Shift', 'Sprint on foot'],
@@ -70,6 +75,8 @@ export default function App() {
   const jobsFromRef = useRef<'playing' | 'paused'>('playing');
   const prevScreenRef = useRef<Screen>('title');
   const pendingContinue = useRef(false);
+  const [wheel, setWheel] = useState<{ open: boolean; idx: number }>({ open: false, idx: 0 });
+  const wheelRef = useRef({ open: false, dx: 0, dy: 0, idx: 0, lastX: 0, lastY: 0 });
   const [quality, setQuality] = useState<'high' | 'low'>(() => {
     const q = new URLSearchParams(location.search).get('quality');
     if (q === 'low' || q === 'high') return q;
@@ -83,6 +90,78 @@ export default function App() {
       pendingContinue.current = false;
       window.setTimeout(() => gameRef.current?.startGame('continue'), 40);
     }
+  }, []);
+
+  // Hold Tab: radial weapon wheel. Flick the mouse toward a slot, release to equip.
+  const lastMouse = useRef({ x: -1, y: -1 });
+  useEffect(() => {
+    const idFromAngle = (dx: number, dy: number, prev: number): number => {
+      if (Math.hypot(dx, dy) < 16) return prev;
+      const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (ang >= -135 && ang < -45) return 0; // up: pistol
+      if (ang >= -45 && ang < 45) return 1; // right: SMG
+      if (ang >= 45 && ang < 135) return 2; // down: rifle
+      return 3; // left: fists
+    };
+    const close = () => {
+      if (!wheelRef.current.open) return;
+      wheelRef.current.open = false;
+      setWheel((w) => ({ ...w, open: false }));
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Tab') return;
+      const g = gameRef.current;
+      if (!g || !g.ready || g.screen !== 'playing') return;
+      e.preventDefault();
+      if (wheelRef.current.open) return;
+      const cur = WHEEL.indexOf(g.weapon as WeaponId);
+      wheelRef.current = { open: true, dx: 0, dy: 0, idx: cur >= 0 ? cur : 0, lastX: -1, lastY: -1 };
+      wheelRef.current.lastX = lastMouse.current.x;
+      wheelRef.current.lastY = lastMouse.current.y;
+      setWheel({ open: true, idx: wheelRef.current.idx });
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Tab' || !wheelRef.current.open) return;
+      e.preventDefault();
+      const g = gameRef.current;
+      const id = WHEEL[wheelRef.current.idx];
+      close();
+      if (g && g.screen === 'playing') {
+        g.audio.click();
+        g.selectWeapon(id);
+      }
+    };
+    const onMove = (e: MouseEvent) => {
+      // pointer lock reports movementX/Y; without lock (headless, fallback) use the cursor delta
+      let mx = e.movementX || 0;
+      let my = e.movementY || 0;
+      lastMouse.current.x = e.clientX;
+      lastMouse.current.y = e.clientY;
+      if (!mx && !my && wheelRef.current.lastX >= 0) {
+        mx = e.clientX - wheelRef.current.lastX;
+        my = e.clientY - wheelRef.current.lastY;
+      }
+      wheelRef.current.lastX = e.clientX;
+      wheelRef.current.lastY = e.clientY;
+      if (!wheelRef.current.open) return;
+      wheelRef.current.dx += mx;
+      wheelRef.current.dy += my;
+      const idx = idFromAngle(wheelRef.current.dx, wheelRef.current.dy, wheelRef.current.idx);
+      if (idx !== wheelRef.current.idx) {
+        wheelRef.current.idx = idx;
+        setWheel({ open: true, idx });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('blur', close);
+    };
   }, []);
 
   const openJobs = useCallback(() => {
@@ -294,6 +373,28 @@ export default function App() {
           </div>
         </div>
 
+        {wheel.open && screening === 'playing' && (
+          <div className="weapon-wheel" aria-label="Weapon wheel">
+            <div className="wheel-ring" />
+            <div className="wheel-center">
+              <span className="wheel-center-name">{ui.weapons.find((w) => w.id === WHEEL[wheel.idx])?.name ?? WHEEL[wheel.idx]}</span>
+              <span className="wheel-center-hint">release Tab to equip</span>
+            </div>
+            {WHEEL.map((id, i) => {
+              const w = ui.weapons.find((x) => x.id === id);
+              const on = wheel.idx === i;
+              const locked = !!w && !w.owned;
+              return (
+                <div key={id} className={`wheel-slot dir-${WHEEL_POS[i]} ${on ? 'on' : ''} ${locked ? 'locked' : ''}`}>
+                  <span className="wheel-num">{w?.slot ?? i + 1}</span>
+                  <span className="wheel-name">{w?.name ?? id}</span>
+                  {id !== 'fists' && <span className="wheel-ammo">{w && w.owned ? w.clip + w.reserve : 'LOCKED'}</span>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {ui.prompt && <div className="prompt">{ui.prompt}</div>}
 
         <div className="toasts">
@@ -311,7 +412,7 @@ export default function App() {
           </div>
         )}
 
-        {screening === 'playing' && <div className="hint">Esc pause · M jobs · 1-4 weapons · R reload · C cover · Click to capture mouse</div>}
+        {screening === 'playing' && <div className="hint">Esc pause · M jobs · 1-4 weapons · Tab wheel · R reload · C cover · Click to capture mouse</div>}
       </div>
 
       {/* ------------------------------ Loading ------------------------------ */}
@@ -369,7 +470,7 @@ export default function App() {
               <span>Day / night cycle</span>
             </div>
             <div className="title-foot">
-              Babylon.js · Havok physics · WebGL in your browser. Fan-made game: no assets, names, music or logos from any commercial title.
+              Needle Engine (three.js) · WebGL in your browser. Fan-made game: no assets, names, music or logos from any commercial title.
             </div>
           </div>
         </div>

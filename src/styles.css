@@ -643,13 +643,21 @@ button {
 }
 
 .overlay.title-overlay {
-  background: linear-gradient(
-    180deg,
-    rgba(7, 4, 15, 0.42) 0%,
-    rgba(7, 4, 15, 0.1) 32%,
-    rgba(7, 4, 15, 0.66) 72%,
-    rgba(7, 4, 15, 0.95) 100%
-  );
+  background:
+    linear-gradient(
+      90deg,
+      rgba(7, 4, 15, 0.84) 0%,
+      rgba(7, 4, 15, 0.62) 34%,
+      rgba(7, 4, 15, 0.18) 62%,
+      rgba(7, 4, 15, 0) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(7, 4, 15, 0.42) 0%,
+      rgba(7, 4, 15, 0.1) 32%,
+      rgba(7, 4, 15, 0.66) 72%,
+      rgba(7, 4, 15, 0.95) 100%
+    );
   z-index: 25;
   align-items: flex-end;
   justify-content: flex-start;
@@ -1438,4 +1446,162 @@ button {
     transform: scale(0.85);
     transform-origin: bottom right;
   }
+}
+
+/* ------------------------------ Weapon wheel (hold Tab) ------------------------------ */
+
+.weapon-wheel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 420px;
+  height: 420px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 6;
+  animation: wheel-in 0.14s ease-out;
+}
+
+@keyframes wheel-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.wheel-ring {
+  position: absolute;
+  inset: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, rgba(10, 6, 24, 0.78) 0%, rgba(10, 6, 24, 0.66) 54%, rgba(10, 6, 24, 0.2) 72%, rgba(10, 6, 24, 0) 74%);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 0 44px rgba(6, 3, 16, 0.6), inset 0 0 36px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+.wheel-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 168px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wheel-center-name {
+  font-family: var(--display);
+  font-size: 15px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 0 14px rgba(57, 217, 255, 0.7);
+  line-height: 1.15;
+}
+
+.wheel-center-hint {
+  font-size: 9px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: rgba(245, 241, 255, 0.55);
+}
+
+.wheel-slot {
+  position: absolute;
+  width: 132px;
+  padding: 7px 9px 7px 10px;
+  border-radius: 12px;
+  background: rgba(14, 9, 30, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 6px;
+  align-items: center;
+  transition: transform 0.08s ease, border-color 0.08s ease, background 0.08s ease;
+}
+
+.wheel-slot.dir-up {
+  left: 50%;
+  top: -6px;
+  transform: translateX(-50%);
+}
+
+.wheel-slot.dir-right {
+  right: -30px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.wheel-slot.dir-down {
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+}
+
+.wheel-slot.dir-left {
+  left: -30px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.wheel-slot.dir-up.on {
+  transform: translateX(-50%) scale(1.08);
+}
+.wheel-slot.dir-right.on {
+  transform: translateY(-50%) translateX(6px) scale(1.08);
+}
+.wheel-slot.dir-down.on {
+  transform: translateX(-50%) scale(1.08);
+}
+.wheel-slot.dir-left.on {
+  transform: translateY(-50%) translateX(-6px) scale(1.08);
+}
+
+.wheel-slot.on {
+  background: linear-gradient(135deg, rgba(255, 61, 139, 0.9), rgba(143, 77, 255, 0.9));
+  border-color: rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 22px rgba(255, 61, 139, 0.55);
+}
+
+.wheel-slot.locked {
+  opacity: 0.5;
+}
+
+.wheel-num {
+  grid-row: 1 / span 2;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.wheel-name {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wheel-ammo {
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: rgba(245, 241, 255, 0.72);
+  font-weight: 700;
+}
+
+.wheel-slot.on .wheel-ammo {
+  color: #fff;
 }
