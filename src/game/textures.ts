@@ -5,7 +5,8 @@ export type RGB = [number, number, number];
 export interface FacadeStyle { [k: string]: any; }
 export interface FacadeTextures { [k: string]: any; }
 export interface RoadTextures { [k: string]: any; }
-export interface SignTextures { [k: string]: any; }
+export interface SignTextures {
+ [k: string]: any; }
 import{CubeTexture as N,Texture as $}from"./needle";import{makeRng as A}from"./rng";function k(t,r){const l=document.createElement("canvas");l.width=t,
 l.height=r;const e=l.getContext("2d");return{c:l,g:e}}function b(t,r=1){return`rgba(${Math.round(t[0])},${Math.round(t[1])},${Math.round(t[2])},${r})`}function C(t,r){return[Math.min(
 255,t[0]*r),Math.min(255,t[1]*r),Math.min(255,t[2]*r)]}function v(t,r,l){return[t[0]+(r[0]-t[0])*l,t[1]+(r[1]-t[1])*l,t[2]+(r[2]-t[2])*l]}function T(t,r){return`rgba(0,0,0,${r})`}
@@ -33,7 +34,7 @@ for(let c=0;c<26;c++){const a=l.next()*r,o=2+l.next()*7,u=80+l.next()*320,n=l.ne
 .55,b(C(c,.8*o))),d.addColorStop(1,b(n)),s.fillStyle=d,s.fillRect(l,e,i,f)};S(t),S(r);const R=[l+i*.18,e+4,i*.64,Math.max(4,f*.07)];if(t.fillStyle="rgba(255,246,226,0.85)",
 t.fillRect(R[0],R[1],R[2],R[3]),r.fillStyle="rgba(255,246,226,0.95)",r.fillRect(R[0],R[1],R[2],R[3]),a.chance(.55)){const s=i*(.2+a.next()*.3),d=l+a.next()*(i-s),p=f*(.18+a.next(
 )*.22),m=C(c,.32);t.fillStyle=b(m,.72),t.fillRect(d,e+f-p,s,p),r.fillStyle=T(c,.7),r.fillRect(d,e+f-p,s,p)}if(a.chance(.45)){const s=f*(.22+a.next()*.42),d=C(c,.86);t.fillStyle=b(
-d,.88),t.fillRect(l,e,i,s),t.fillStyle=T(c,.2);for(let p=e+5;p<e+s;p+=7)t.fillRect(l,p,i,1.5);r.fillStyle=T(c,.42),r.fillRect(l,e,i,s)}else if(a.chance(.4)){const s=i*(.14+a.next()
+d,.88),t.fillRect(l,e,i,s),t.fillStyle=T(c,.2);for(let p=e+5;p<e+s;p+=7)t.fillRect(l,p,i,1.5);r.fillStyle=T(c,.42),r.fillRect(l,e,i,s)}else if(a.chance(.4)){const s=i*(.14+a.next(
 )*.1),d=C(c,.78);t.fillStyle=b(d,.9),t.fillRect(l,e,s,f),t.fillRect(l+i-s,e,s,f),r.fillStyle=T(c,.35),r.fillRect(l,e,s,f),r.fillRect(l+i-s,e,s,f)}}function V(t,r,l,e,i,f,
 c){const a=v(f,[118,142,180],.52+c.next()*.16),o=v(f,[64,84,112],.3),u=C(f,.82),n=t.createLinearGradient(0,l,0,l+i);n.addColorStop(0,b(a)),n.addColorStop(.55,b(o)),n.addColorStop(
 1,b(u)),t.fillStyle=n,t.fillRect(r,l,e,i),t.save(),t.beginPath(),t.rect(r,l,e,i),t.clip(),t.fillStyle="rgba(255,255,255,0.055)",t.beginPath(),t.moveTo(r+e*(.05+c.next()*.2)
@@ -59,8 +60,8 @@ s,d,p,m,c,a,7,c.litRatio),t.fillStyle=B(n,.15),t.fillRect(s-14,d+m+2,p+28,11),t.
 ;x.addColorStop(0,"rgba(0,0,0,0.26)"),x.addColorStop(1,"rgba(0,0,0,0)"),t.fillStyle=x,t.fillRect(s-10,d+m+14,p+20,76)}function z(t,r,l){const i=k(1024,1024),f=k(1024,1024)
 ,c=A(l);f.g.fillStyle="#000",f.g.fillRect(0,0,1024,1024);const a=r.mat??"concrete";a==="glass"?(i.g.fillStyle=b(r.wall),i.g.fillRect(0,0,1024,1024)):Y(i.g,1024,c,r.wall,a)
 ;const o=4,u=1024/o,n=1024/o;for(let S=0;S<o;S++)for(let R=0;R<o;R++){const s=R*u,d=S*n;a==="glass"?q(i.g,f.g,s,d,u,n,r,c):J(i.g,f.g,s,d,u,n,r,c)}return O(i.g,1024,1024,c,
-1500,.055),{diffuse:M(t,i.c,!1,8),emissive:M(t,f.c,!1,4)}}function g(t,r,l,e){t.fillStyle=b(e),t.fillRect(0,0,r,r);for(let i=0;i<18;i++){const f=l.next()*r,c=l.next()*r,a=30+l.next(
-)*110,o=24+l.next()*90,u=t.createRadialGradient(f,c,1,f,c,Math.max(a,o)),n=l.chance(.55)?T(e,.16):B(e,.12);u.addColorStop(0,n),u.addColorStop(1,"rgba(0,0,0,0)"),t.fillStyle=u,
+1500,.055),{diffuse:M(t,i.c,!1,8),emissive:M(t,f.c,!1,4)}}function g(t,r,l,e){t.fillStyle=b(e),t.fillRect(0,0,r,r);for(let i=0;i<18;i++){const f=l.next()*r,c=l.next()*r,a=30+l.next()
+*110,o=24+l.next()*90,u=t.createRadialGradient(f,c,1,f,c,Math.max(a,o)),n=l.chance(.55)?T(e,.16):B(e,.12);u.addColorStop(0,n),u.addColorStop(1,"rgba(0,0,0,0)"),t.fillStyle=u,
 t.beginPath(),t.ellipse(f,c,a,o,l.next()*3,0,Math.PI*2),t.fill()}for(let i=0;i<5200;i++){const c=l.next()>.55?190:20;t.fillStyle=`rgba(${c},${c},${c},${.04+l.next()*.09})`,
 t.fillRect(l.next()*r,l.next()*r,1+l.next()*1.6,1+l.next()*1.6)}t.strokeStyle="rgba(8,8,10,0.55)";for(let i=0;i<9;i++){let f=l.next()*r,c=l.next()*r;t.lineWidth=.8+l.next(
 )*1.2,t.beginPath(),t.moveTo(f,c);const a=6+Math.floor(l.next()*8);for(let o=0;o<a;o++)f+=(l.next()-.5)*34,c+=(l.next()-.5)*34,t.lineTo(f,c);t.stroke()}for(let i=0;i<7;i++)
