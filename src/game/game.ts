@@ -237,13 +237,14 @@ export class Game implements MissionHost {
 
     await step(0.08);
     this.env = new Environment(this.scene, null);
+    // Real cast shadows in both modes: 2048 map on high, 1024 on low (cheap and still grounds cars and people)
+    this.shadowGen = new ShadowGenerator(quality === 'high' ? 2048 : 1024, this.env.sun);
+    this.shadowGen.usePercentageCloserFiltering = true;
+    this.shadowGen.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
+    this.shadowGen.bias = 0.0015;
+    this.shadowGen.normalBias = 0.02;
+    this.shadowGen.setDarkness(0.35);
     if (quality === 'high') {
-      this.shadowGen = new ShadowGenerator(2048, this.env.sun);
-      this.shadowGen.usePercentageCloserFiltering = true;
-      this.shadowGen.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
-      this.shadowGen.bias = 0.0015;
-      this.shadowGen.normalBias = 0.02;
-      this.shadowGen.setDarkness(0.35);
       try {
         this.glow = new GlowLayer('glow', this.scene, { blurKernelSize: 40 });
         this.glow.intensity = 0.62;
