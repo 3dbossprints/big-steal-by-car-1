@@ -63,7 +63,7 @@ c(e.color,t.fogColor),e.density=t.fogDensity,this.context.scene.fog!==e&&(this.c
 this.context.renderer?.setAnimationLoop(null),this.context.domElement=document.createElement("div"),this.context.dispose()}catch(t){console.warn("[GVH] engine dispose",t)
 }}}}const y=new a.Color;class U{constructor(t,e=t.dom){this.engine=t;this.dom=e;t.attachScene(this),this.root=new a.Group,this.root.name="GVHWorld",this.root.scale.x=-1,this.fog=new a.FogExp2(
 8421529,.001)}engine;dom;static FOGMODE_NONE=0;static FOGMODE_EXP=1;static FOGMODE_EXP2=3;static FOGMODE_LINEAR=2;root;nodes=new Set;materials=new Set;lights=[];cameras=[];
-activeCamera=null;fogMode=0;fogDensity=.001;fogColor=new p(.5,.5,.6);ambientColor=new p(0,0,0);clearColor=new w(.1,.08,.16,1);fog;time=0;render(){this.engine.renderer&&(this.time+=1/60,
+activeCamera:any=null;fogMode=0;fogDensity=.001;fogColor=new p(.5,.5,.6);ambientColor=new p(0,0,0);clearColor=new w(.1,.08,.16,1);fog;time=0;render(){this.engine.renderer&&(this.time+=1/60,
 this.engine.physics?.step(1/60),this.engine.syncAll(this))}getTransformMatrix(){const t=this.activeCamera;return{project:(e,i)=>t?t.project(e,i):e.clone()}}dispose(){for(
 const t of this.nodes){const e=t._obj;e&&e.parent&&e.parent.remove(e)}this.nodes.clear(),this.materials.clear(),this.lights=[],this.cameras=[]}}class q{constructor(t,e,i)
 {this.name=t;this.scene=i;this.position.copyFrom(e),this.three=new a.PerspectiveCamera(60,16/9,this.minZ,this.maxZ),this.three.name="gvhCamera",i.activeCamera=this,i.cameras.push(
