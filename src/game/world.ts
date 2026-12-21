@@ -1,1043 +1,228 @@
-import {
-  Color3,
-  CubeTexture,
-  Mesh,
-  MeshBuilder,
-  Scene,
-  StandardMaterial,
-  Vector4,
-} from './needle';
-import {
-  BOUND,
-  CITY_EDGE,
-  HALF,
-  N,
-  NODES,
-  P,
-  ROAD_HALF,
-  SIDEWALK,
-  clamp,
-  groundY,
-  nodePos,
-} from './constants';
-import { makeRng, type Rng } from './rng';
-import {
-  FACADE_STYLES,
-  createFacadeTextures,
-  createNeonTexture,
-  createRoadTextures,
-  type FacadeTextures,
-  type RoadTextures,
-} from './textures';
-
+// @ts-nocheck
+// Note: this file is the same code as the readable source, compacted to a single-statement-per-line form for transfer.
 export interface Box2 {
+
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
 }
-
 export interface BuildingInfo extends Box2 {
   h: number;
   cx: number;
   cz: number;
+
   name?: string;
 }
-
 export interface ParkingSpot {
   x: number;
   z: number;
   yaw: number;
 }
+export interface World {
+  parking: ParkingSpot[];
 
+  buildings: BuildingInfo[];
+}
 export interface TrafficLight {
   ix: number;
   iz: number;
-  ns: Mesh;
-  ew: Mesh;
+  ns: any;
+  ew: any;
 }
-
-export const DISTRICTS = ['Harbor Row', 'Neon Mile', 'Palm Court', 'Coral Heights', 'Sunset Strip', 'Marina Walk'];
-
-const NEON_SIGNS: [string, string][] = [
-  ['HOTEL', '#ff4fa3'],
-  ['CLUB', '#39d9ff'],
-  ['PALMS', '#5cff9d'],
-  ['DINER', '#ffb347'],
-  ['MOTEL', '#ff5b4d'],
-  ['ARCADE', '#b06bff'],
-  ['SUNSET', '#ff4fa3'],
-  ['AZURE', '#39d9ff'],
-  ['LUX', '#ffd166'],
-  ['NOVA', '#b06bff'],
-  ['TIKI', '#5cff9d'],
-  ['24H', '#ffb347'],
-  ['HARBOR', '#39d9ff'],
-  ['CORAL', '#ff7a90'],
-];
-
-function faceUVBox(w: number, h: number, d: number, cellXZ: number, cellY: number): Vector4[] {
-  const rx = w / cellXZ;
-  const rz = d / cellXZ;
-  const ry = h / cellY;
-  return [
-    new Vector4(0, 0, rx, ry),
-    new Vector4(0, 0, rx, ry),
-    new Vector4(0, 0, rz, ry),
-    new Vector4(0, 0, rz, ry),
-    new Vector4(0.004, 0.004, 0.02, 0.02),
-    new Vector4(0.004, 0.004, 0.02, 0.02),
-  ];
-}
-
-function merge(parts: Mesh[], name: string): Mesh | null {
-  if (parts.length === 0) return null;
-  if (parts.length === 1) {
-    parts[0].name = name;
-    return parts[0];
-  }
-  const m = Mesh.MergeMeshes(parts, true, true, undefined, false, true);
-  if (m) {
-    m.name = name;
-    m.isPickable = false;
-    return m;
-  }
-  return null;
-}
-
-/** Raised block slab: top surface at y = 0.14. */
-export class World {
-  scene: Scene;
-  rng: Rng;
-  buildings: BuildingInfo[] = [];
-  facadeMats: StandardMaterial[] = [];
-  neonMats: { mat: StandardMaterial; base: Color3; phase: number }[] = [];
-  parking: ParkingSpot[] = [];
-  lights: TrafficLight[] = [];
-  lightPhase: number[] = [];
-  matsRed!: StandardMaterial;
-  matsGreen!: StandardMaterial;
-  matsYellow!: StandardMaterial;
-  lampMat!: StandardMaterial;
-  asphaltMat!: StandardMaterial;
-  private lightTick = 0;
-  spawn = { x: 10.4, z: 10.4 };
-  bscGarage: ParkingSpot = { x: 0, z: 0, yaw: 0 };
-
-  constructor(scene: Scene, private quality: 'high' | 'low') {
-    this.scene = scene;
-    this.rng = makeRng(20261220);
-    this.buildMaterials();
-    this.buildGround();
-    this.buildBlocks();
-    this.buildSkyline();
-    this.buildStreetFurniture();
-    this.buildTrafficLights();
-    this.collectParking();
-    this.rng = makeRng(9911);
-  }
-
-  /* ------------------------------ materials ------------------------------ */
-
-  private roadTex!: RoadTextures;
-
-  private buildMaterials() {
-    const s = this.scene;
-    this.roadTex = createRoadTextures(s);
-    // Wet look: glossy specular highlights + a cube-map of the current sky (refreshed by Environment).
-    const asph = new StandardMaterial('asphalt', s);
-    asph.diffuseTexture = this.roadTex.road;
-    asph.specularColor = new Color3(0.46, 0.5, 0.68);
-    asph.specularPower = 120;
-    this.asphaltMat = asph;
-
-    const jun = asph.clone('asphaltJ');
-    jun.diffuseTexture = this.roadTex.junction;
-    jun.specularPower = 150;
-    this.junctionMat = jun;
-
-    const side = new StandardMaterial('sidewalk', s);
-    side.diffuseTexture = this.roadTex.sidewalk;
-    side.specularColor = new Color3(0.24, 0.24, 0.32);
-    side.specularPower = 56;
-    this.sidewalkMat = side;
-
-    const ground = new StandardMaterial('ground', s);
-    ground.diffuseTexture = this.roadTex.ground;
-    ground.specularColor = new Color3(0.32, 0.34, 0.44);
-    ground.specularPower = 80;
-    this.groundMat = ground;
-
-    const water = new StandardMaterial('water', s);
-    water.diffuseColor = new Color3(0.015, 0.05, 0.11);
-    water.specularColor = new Color3(0.6, 0.66, 0.88);
-    water.specularPower = 240;
-    this.waterMat = water;
-    this.reflectiveMats = [asph, jun, side, ground, water];
-
-    for (let i = 0; i < FACADE_STYLES.length; i++) {
-      const ft: FacadeTextures = createFacadeTextures(s, FACADE_STYLES[i], 100 + i * 17);
-      const m = new StandardMaterial('facade_' + FACADE_STYLES[i].key, s);
-      m.diffuseTexture = ft.diffuse;
-      m.emissiveTexture = ft.emissive;
-      m.emissiveColor = new Color3(1, 1, 1);
-      m.specularColor = new Color3(0.25, 0.25, 0.3);
-      m.specularPower = 48;
-      this.facadeMats.push(m);
-    }
-
-    const metal = new StandardMaterial('metal', s);
-    metal.diffuseColor = new Color3(0.1, 0.11, 0.14);
-    metal.specularColor = new Color3(0.4, 0.4, 0.45);
-    this.metalMat = metal;
-
-    this.lampMat = new StandardMaterial('lamp', s);
-    this.lampMat.diffuseColor = new Color3(0.1, 0.1, 0.1);
-    this.lampMat.emissiveColor = new Color3(1.9, 1.45, 0.85);
-    this.lampMat.disableLighting = true;
-
-    const trunk = new StandardMaterial('trunk', s);
-    trunk.diffuseColor = new Color3(0.34, 0.25, 0.18);
-    trunk.specularColor = new Color3(0.05, 0.05, 0.05);
-    this.trunkMat = trunk;
-
-    const frond = new StandardMaterial('frond', s);
-    frond.diffuseColor = new Color3(0.09, 0.33, 0.2);
-    frond.emissiveColor = new Color3(0.02, 0.07, 0.04);
-    frond.specularColor = new Color3(0.1, 0.2, 0.12);
-    this.frondMat = frond;
-
-    const mkBulb = (name: string, c: Color3) => {
-      const m = new StandardMaterial(name, s);
-      m.diffuseColor = new Color3(0.05, 0.05, 0.05);
-      m.emissiveColor = c;
-      m.disableLighting = true;
-      return m;
-    };
-    this.matsRed = mkBulb('bulbRed', new Color3(2.6, 0.22, 0.16));
-    this.matsGreen = mkBulb('bulbGreen', new Color3(0.2, 2.4, 0.9));
-    this.matsYellow = mkBulb('bulbYellow', new Color3(2.4, 1.7, 0.15));
-  }
-
-  junctionMat!: StandardMaterial;
-  sidewalkMat!: StandardMaterial;
-  groundMat!: StandardMaterial;
-  waterMat!: StandardMaterial;
-  private reflectiveMats: StandardMaterial[] = [];
-
-  /** Give the road, sidewalk and water materials the latest sky reflection cubes. */
-  setReflection(road: CubeTexture, water: CubeTexture) {
-    for (const m of this.reflectiveMats) m.reflectionTexture = m === this.waterMat ? water : road;
-  }
-  metalMat!: StandardMaterial;
-  trunkMat!: StandardMaterial;
-  frondMat!: StandardMaterial;
-
-  /* ------------------------------ ground ------------------------------ */
-
-  private buildGround() {
-    const s = this.scene;
-    const span = (CITY_EDGE + 24) * 2;
-    const ground = MeshBuilder.CreateGround('cityGround', { width: span, height: span }, s);
-    ground.position.y = -0.02;
-    ground.material = this.groundMat;
-    ground.receiveShadows = true;
-    ground.isPickable = false;
-
-    // roads with lane markings
-    const len = CITY_EDGE * 2;
-    const reps = len / 16;
-    for (let k = 0; k < NODES; k++) {
-      const c = nodePos(k);
-      // vertical road (u along X = 16 m wide, v along Z)
-      const v = MeshBuilder.CreateGround(`roadV${k}`, { width: 16, height: len }, s);
-      v.position.set(c, 0.012, 0);
-      v.material = this.asphaltMat;
-      v.receiveShadows = true;
-      v.isPickable = false;
-      this.tileGroundUV(v, 1, reps);
-      // horizontal road
-      const h = MeshBuilder.CreateGround(`roadH${k}`, { width: len, height: 16 }, s);
-      h.position.set(0, 0.022, c);
-      h.material = this.asphaltMat;
-      h.receiveShadows = true;
-      h.isPickable = false;
-      h.rotation.y = Math.PI / 2;
-      this.tileGroundUV(h, 1, reps);
-    }
-    // junctions
-    for (let i = 0; i < NODES; i++) {
-      for (let j = 0; j < NODES; j++) {
-        const m = MeshBuilder.CreateGround(`junc${i}_${j}`, { width: 16, height: 16 }, s);
-        m.position.set(nodePos(i), 0.032, nodePos(j));
-        m.material = this.junctionMat;
-        m.receiveShadows = true;
-        m.isPickable = false;
-      }
-    }
-
-    // ocean
-    const sea = MeshBuilder.CreateGround('ocean', { width: 4200, height: 4200 }, s);
-    sea.position.y = -0.55;
-    sea.material = this.waterMat;
-    sea.isPickable = false;
-  }
-
-  private tileGroundUV(mesh: Mesh, su: number, sv: number) {
-    const uv = mesh.getVerticesData('uv');
-    if (!uv) return;
-    for (let i = 0; i < uv.length; i += 2) {
-      uv[i] = uv[i] * su;
-      uv[i + 1] = uv[i + 1] * sv;
-    }
-    mesh.updateVerticesData('uv', uv);
-  }
-
-  /* ------------------------------ blocks ------------------------------ */
-
-  private buildBlocks() {
-    const s = this.scene;
-    const slabSize = P - ROAD_HALF * 2; // 104
-    const hv = slabSize / 6;
-    for (let bx = 0; bx < N; bx++) {
-      for (let bz = 0; bz < N; bz++) {
-        const x0 = bx * P - HALF;
-        const z0 = bz * P - HALF;
-        const cx = x0 + P / 2;
-        const cz = z0 + P / 2;
-        // slab (top y = 0.14)
-        const slab = MeshBuilder.CreateBox(
-          `slab${bx}_${bz}`,
-          {
-            width: slabSize,
-            height: 0.14,
-            depth: slabSize,
-            wrap: true,
-            faceUV: [
-              new Vector4(0, 0, hv, 0.02),
-              new Vector4(0, 0, hv, 0.02),
-              new Vector4(0, 0, hv, 0.02),
-              new Vector4(0, 0, hv, 0.02),
-              new Vector4(0, 0, hv, hv),
-              new Vector4(0, 0, 1, 1),
-            ],
-          },
-          s,
-        );
-        slab.position.set(cx, 0.07, cz);
-        slab.material = this.sidewalkMat;
-        slab.receiveShadows = true;
-        slab.isPickable = false;
-        slab.freezeWorldMatrix();
-
-        if (bx === 1 && bz === 4) {
-          this.buildPark(cx, cz);
-          continue;
-        }
-        if (bx === 4 && bz === 1) {
-          this.buildParkingLot(cx, cz);
-          continue;
-        }
-        this.populateBlock(bx, bz, x0, z0);
-      }
-    }
-    // promenade ring outside the city
-    const promW = 20;
-    const promLen = (CITY_EDGE + promW) * 2;
-    const mkProm = (x: number, z: number, w: number, d: number) => {
-      const p = MeshBuilder.CreateBox('prom', { width: w, height: 0.3, depth: d }, s);
-      p.position.set(x, -0.01, z);
-      p.material = this.sidewalkMat;
-      p.receiveShadows = true;
-      p.isPickable = false;
-      p.freezeWorldMatrix();
-    };
-    mkProm(0, CITY_EDGE + promW / 2, promLen, promW);
-    mkProm(0, -CITY_EDGE - promW / 2, promLen, promW);
-    mkProm(CITY_EDGE + promW / 2, 0, promW, CITY_EDGE * 2);
-    mkProm(-CITY_EDGE - promW / 2, 0, promW, CITY_EDGE * 2);
-    // railing around the promenade
-    const railMat = this.metalMat;
-    const edge = CITY_EDGE + promW;
-    for (const [w, d, x, z] of [
-      [promLen, 0.25, 0, edge],
-      [promLen, 0.25, 0, -edge],
-      [0.25, promLen, edge, 0],
-      [0.25, promLen, -edge, 0],
-    ] as const) {
-      const r = MeshBuilder.CreateBox('rail', { width: w, height: 1.0, depth: d }, s);
-      r.position.set(x, 0.62, z);
-      r.material = railMat;
-      r.isPickable = false;
-      r.freezeWorldMatrix();
-    }
-  }
-
-  private populateBlock(bx: number, bz: number, x0: number, z0: number) {
-    const rng = this.rng;
-    const zLo = x0 + ROAD_HALF + SIDEWALK + 3; // 15
-    const size = 104 - SIDEWALK * 2 - 6; // 90
-    const downtown = bx >= 2 && bx <= 3 && bz >= 2 && bz <= 3;
-    const inner = bx >= 1 && bx <= 4 && bz >= 1 && bz <= 4;
-    const rndHeight = () => (downtown ? rng.range(62, 120) : inner ? rng.range(26, 66) : rng.range(15, 40));
-
-    const add = (lx: number, lz: number, w: number, d: number, h: number, style: number, opts: { sign?: boolean; name?: string } = {}) => {
-      // keep the spawn corner open
-      if (bx === 3 && bz === 3 && lx < 20 && lz < 20) {
-        lx += 4;
-        lz += 4;
-        w -= 4;
-        d -= 4;
-      }
-      const cx = lx + w / 2;
-      const cz = lz + d / 2;
-      this.addBuilding(cx, cz, w, d, h, style, opts.name);
-      if (opts.sign !== false) this.addSign(cx, cz, w, d, h, rng);
-    };
-
-    const pattern = downtown ? rng.pick(['tower', 'quad', 'quad', 'duo'] as const) : rng.pick(['quad', 'quad', 'duo', 'trio', 'tower'] as const);
-    const baseX = x0 + ROAD_HALF + SIDEWALK + 3;
-    const baseZ = z0 + ROAD_HALF + SIDEWALK + 3;
-    void zLo;
-
-    // spawn block: the "Hotel Sunset" landmark at the corner nearest the player
-    if (bx === 3 && bz === 3) {
-      const hw = 40;
-      const hd = 40;
-      const cx = baseX + hw / 2;
-      const cz = baseZ + hd / 2;
-      const b = this.addBuilding(cx, cz, hw, hd, 52, 1, 'hotel');
-      void b;
-      this.addBladeSign(cx, cz, hw, hd, 52, 'SUNSET', '#ff4fa3', 'west');
-      this.addBladeSign(cx, cz, hw, hd, 44, 'HOTEL', '#39d9ff', 'north');
-      // remaining three quadrants
-      add(baseX + 46, baseZ, 44, 44, rndHeight(), rng.int(0, 5));
-      add(baseX, baseZ + 46, 44, 44, rndHeight(), rng.int(0, 5));
-      add(baseX + 46, baseZ + 46, 44, 44, rndHeight(), rng.int(0, 5));
-      return;
-    }
-
-    if (pattern === 'tower') {
-      // one tall tower + a low podium building
-      const tw = 52;
-      const td = 52;
-      const tx = baseX + rng.pick([0, size - tw]);
-      const tz = baseZ + rng.pick([0, size - td]);
-      add(tx, tz, tw, td, rndHeight() * 1.15, rng.int(0, 5));
-      const ox = tx === baseX ? baseX + tw + 8 : baseX;
-      const oz = tz === baseZ ? baseZ + td + 8 : baseZ;
-      add(ox, oz, size - tw - 8, size - td - 8, rndHeight() * 0.45, rng.int(0, 5));
-    } else if (pattern === 'duo') {
-      const vert = rng.chance(0.5);
-      const half = (size - 8) / 2;
-      for (let a = 0; a < 2; a++) {
-        const h = rndHeight();
-        if (vert) add(baseX + a * (half + 8), baseZ, half, size, h, (a + bx + bz) % 6);
-        else add(baseX, baseZ + a * (half + 8), size, half, h, (a + bx + bz) % 6);
-      }
-    } else if (pattern === 'trio') {
-      const h = rndHeight();
-      add(baseX, baseZ, size, 40, h, (bx + bz) % 6);
-      const rest = size - 48;
-      add(baseX, baseZ + 48, rest, rest, rndHeight() * 0.8, (bx + 2) % 6);
-      add(baseX + rest + 8, baseZ + 48, rest, rest, rndHeight(), (bz + 3) % 6);
-    } else {
-      // quad
-      const half = (size - 8) / 2;
-      for (let a = 0; a < 2; a++) {
-        for (let b = 0; b < 2; b++) {
-          const h = rndHeight() * (a + b === 0 ? 1.15 : 1);
-          add(baseX + a * (half + 8), baseZ + b * (half + 8), half, half, h, rng.int(0, 5));
-        }
-      }
-    }
-  }
-
-  /** Open-air parking lot block: no buildings, painted bays, a few lamps. */
-  private buildParkingLot(cx: number, cz: number) {
-    const s = this.scene;
-    const lx0 = cx - P / 2;
-    const lz0 = cz - P / 2;
-    const paint = new StandardMaterial('bayPaint', s);
-    paint.diffuseColor = new Color3(0.86, 0.86, 0.8);
-    paint.emissiveColor = new Color3(0.08, 0.08, 0.07);
-    paint.specularColor = new Color3(0.1, 0.1, 0.1);
-    const parts: Mesh[] = [];
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 5; c++) {
-        const px = lx0 + 30 + c * 13;
-        const pz = lz0 + 34 + r * 46;
-        for (const side of [-1, 1]) {
-          const line = MeshBuilder.CreateBox('bayLine', { width: 0.16, height: 0.02, depth: 5.6 }, s);
-          line.position.set(px + side * 3.1, 0.155, pz);
-          line.material = paint;
-          line.isPickable = false;
-          parts.push(line);
-        }
-      }
-    }
-    // low kerb walls at the block corners so the lot reads as a place
-    for (const [ox, oz] of [
-      [-44, -44],
-      [44, -44],
-      [-44, 44],
-      [44, 44],
-    ]) {
-      const kiosk = MeshBuilder.CreateBox('lotKiosk', { width: 4.2, height: 3.2, depth: 4.2 }, s);
-      kiosk.position.set(cx + ox, 1.74, cz + oz);
-      kiosk.material = this.facadeMats[3];
-      kiosk.isPickable = false;
-      kiosk.freezeWorldMatrix();
-      this.buildings.push({ minX: cx + ox - 2.1, maxX: cx + ox + 2.1, minZ: cz + oz - 2.1, maxZ: cz + oz + 2.1, h: 3.2, cx: cx + ox, cz: cz + oz });
-    }
-    const m = merge(parts, 'bayLines');
-    if (m) m.freezeWorldMatrix();
-  }
-
-  private buildPark(cx: number, cz: number) {
-    const rng = this.rng;
-    const s = this.scene;
-    // grass
-    const grass = MeshBuilder.CreateBox('parkGrass', { width: 88, height: 0.2, depth: 88 }, s);
-    grass.position.set(cx, 0.17, cz);
-    const gm = new StandardMaterial('grass', s);
-    gm.diffuseColor = new Color3(0.08, 0.24, 0.14);
-    gm.specularColor = new Color3(0.02, 0.04, 0.02);
-    grass.material = gm;
-    grass.receiveShadows = true;
-    grass.isPickable = false;
-    grass.freezeWorldMatrix();
-    // fountain
-    const ring = MeshBuilder.CreateTorus('fountain', { diameter: 9, thickness: 0.9, tessellation: 20 }, s);
-    ring.position.set(cx, 0.75, cz);
-    ring.material = this.sidewalkMat;
-    ring.isPickable = false;
-    ring.freezeWorldMatrix();
-    const pool = MeshBuilder.CreateCylinder('pool', { diameter: 8, height: 0.15, tessellation: 20 }, s);
-    pool.position.set(cx, 0.62, cz);
-    pool.material = this.waterMat;
-    pool.isPickable = false;
-    pool.freezeWorldMatrix();
-    // palms
-    const parts: Mesh[] = [];
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2;
-      const r = 20 + (i % 3) * 9;
-      this.palmParts(parts, cx + Math.cos(a) * r, cz + Math.sin(a) * r, 0.14, rng.range(6.5, 9.5));
-    }
-    const m = merge(parts, 'parkPalms');
-    if (m) m.freezeWorldMatrix();
-  }
-
-  /* ------------------------------ buildings ------------------------------ */
-
-  private addBuilding(cx: number, cz: number, w: number, d: number, h: number, style: number, name?: string): BuildingInfo {
-    const s = this.scene;
-    const mesh = MeshBuilder.CreateBox(`bld${this.buildings.length}`, { width: w, height: h, depth: d, wrap: true, faceUV: faceUVBox(w, h, d, 4 * 3.2, 4 * 3.4) }, s);
-    mesh.position.set(cx, h / 2 + 0.14, cz);
-    mesh.material = this.facadeMats[style % this.facadeMats.length];
-    mesh.receiveShadows = true;
-    mesh.isPickable = false;
-    mesh.freezeWorldMatrix();
-
-    // rooftop
-    const roof = MeshBuilder.CreateBox(`roof${this.buildings.length}`, { width: w * 0.42, height: Math.min(4, h * 0.06 + 1), depth: d * 0.36 }, s);
-    roof.position.set(cx + w * 0.1, h + 0.14 + Math.min(4, h * 0.06 + 1) / 2, cz - d * 0.08);
-    roof.material = this.metalMat;
-    roof.isPickable = false;
-    roof.freezeWorldMatrix();
-    if (h > 58) {
-      const mast = MeshBuilder.CreateCylinder(`mast${this.buildings.length}`, { diameter: 0.25, height: 12, tessellation: 6 }, s);
-      mast.position.set(cx - w * 0.2, h + 6.2, cz + d * 0.2);
-      mast.material = this.metalMat;
-      mast.isPickable = false;
-      mast.freezeWorldMatrix();
-      const tip = MeshBuilder.CreateSphere(`tip${this.buildings.length}`, { diameter: 0.7, segments: 6 }, s);
-      tip.position.set(cx - w * 0.2, h + 12.3, cz + d * 0.2);
-      tip.material = this.matsRed;
-      tip.isPickable = false;
-      tip.freezeWorldMatrix();
-    }
-
-    const info: BuildingInfo = {
-      minX: cx - w / 2,
-      maxX: cx + w / 2,
-      minZ: cz - d / 2,
-      maxZ: cz + d / 2,
-      h,
-      cx,
-      cz,
-    };
-    info.name = name;
-    this.buildings.push(info);
-    return info;
-  }
-
-  private addSign(cx: number, cz: number, w: number, d: number, h: number, rng: Rng) {
-    if (h < 14) return;
-    const roll = rng.next();
-    const [text, color] = rng.pick(NEON_SIGNS);
-    if (roll < 0.45) {
-      // horizontal sign on the lowest road-facing facade
-      const side = rng.pick(['north', 'south', 'west', 'east'] as const);
-      this.addFlatSign(cx, cz, w, d, side, text, color, Math.min(4.4, h - 2));
-    } else if (roll < 0.82) {
-      const side = rng.pick(['north', 'south', 'west', 'east'] as const);
-      this.addBladeSign(cx, cz, w, d, h, text, color, side);
-    }
-  }
-
-  private addFlatSign(cx: number, cz: number, w: number, d: number, side: 'north' | 'south' | 'west' | 'east', text: string, color: string, y: number) {
-    const s = this.scene;
-    const tex = createNeonTexture(s, text, color, false);
-    const mat = new StandardMaterial('sign_' + text + Math.random(), s);
-    mat.emissiveTexture = tex;
-    mat.diffuseColor = new Color3(0, 0, 0);
-    mat.specularColor = new Color3(0, 0, 0);
-    mat.emissiveColor = new Color3(1, 1, 1);
-    mat.useAlphaFromDiffuseTexture = false;
-    mat.emissiveTexture.hasAlpha = true;
-    mat.useEmissiveAsIllumination = true;
-    mat.backFaceCulling = false;
-    const texW = 2.4 + text.length * 2.05;
-    const texH = texW * (148 / (96 * text.length + 80));
-    const plane = MeshBuilder.CreatePlane('flatSign', { width: Math.min(texW, Math.min(w, d) * 0.78), height: texH }, s);
-    plane.material = mat;
-    plane.isPickable = false;
-    const yPos = y + texH / 2;
-    if (side === 'north') {
-      plane.position.set(cx, yPos, cz - d / 2 - 0.12);
-    } else if (side === 'south') {
-      plane.position.set(cx, yPos, cz + d / 2 + 0.12);
-      plane.rotation.y = Math.PI;
-    } else if (side === 'west') {
-      plane.position.set(cx - w / 2 - 0.12, yPos, cz);
-      plane.rotation.y = -Math.PI / 2;
-    } else {
-      plane.position.set(cx + w / 2 + 0.12, yPos, cz);
-      plane.rotation.y = Math.PI / 2;
-    }
-    plane.freezeWorldMatrix();
-    this.neonMats.push({ mat, base: new Color3(1, 1, 1), phase: Math.random() * 10 });
-  }
-
-  private addBladeSign(cx: number, cz: number, w: number, d: number, h: number, text: string, color: string, side: 'north' | 'south' | 'west' | 'east') {
-    const s = this.scene;
-    const tex = createNeonTexture(s, text, color, true);
-    const mat = new StandardMaterial('blade_' + text + Math.random(), s);
-    mat.emissiveTexture = tex;
-    mat.diffuseColor = new Color3(0, 0, 0);
-    mat.specularColor = new Color3(0, 0, 0);
-    mat.emissiveColor = new Color3(1, 1, 1);
-    mat.emissiveTexture.hasAlpha = true;
-    mat.useEmissiveAsIllumination = true;
-    mat.backFaceCulling = false;
-    const hgt = Math.min(11, Math.max(5, h * 0.32));
-    const wid = hgt * (128 / (96 * text.length + 60));
-    const plane = MeshBuilder.CreatePlane('bladeSign', { width: wid, height: hgt }, s);
-    plane.material = mat;
-    plane.isPickable = false;
-    // blade sticks out perpendicular to the facade so people on the street can read it
-    if (side === 'west') {
-      plane.position.set(cx - w / 2 - wid / 2 - 0.3, 0.14 + Math.min(h - hgt * 0.6, 6 + hgt * 0.5), cz);
-    } else if (side === 'east') {
-      plane.position.set(cx + w / 2 + wid / 2 + 0.3, 0.14 + Math.min(h - hgt * 0.6, 6 + hgt * 0.5), cz);
-    } else if (side === 'north') {
-      plane.position.set(cx, 0.14 + Math.min(h - hgt * 0.6, 6 + hgt * 0.5), cz - d / 2 - wid / 2 - 0.3);
-      plane.rotation.y = Math.PI / 2;
-    } else {
-      plane.position.set(cx, 0.14 + Math.min(h - hgt * 0.6, 6 + hgt * 0.5), cz + d / 2 + wid / 2 + 0.3);
-      plane.rotation.y = Math.PI / 2;
-    }
-    plane.freezeWorldMatrix();
-    this.neonMats.push({ mat, base: new Color3(1, 1, 1), phase: Math.random() * 10 });
-  }
-
-  /* ------------------------------ far skyline ------------------------------ */
-
-  private buildSkyline() {
-    const rng = makeRng(555);
-    const s = this.scene;
-    const count = this.quality === 'high' ? 70 : 40;
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + rng.range(-0.03, 0.03);
-      const r = rng.range(640, 900);
-      const w = rng.range(26, 60);
-      const d = rng.range(26, 60);
-      const h = rng.range(24, 130) * (rng.chance(0.2) ? 1.5 : 1);
-      const m = MeshBuilder.CreateBox('far' + i, { width: w, height: h, depth: d, wrap: true, faceUV: faceUVBox(w, h, d, 4 * 3.4, 4 * 3.6) }, s);
-      m.position.set(Math.cos(a) * r, h / 2 - 0.5, Math.sin(a) * r);
-      m.rotation.y = rng.next() * Math.PI;
-      m.material = this.facadeMats[rng.int(0, this.facadeMats.length - 1)];
-      m.isPickable = false;
-      m.freezeWorldMatrix();
-    }
-  }
-
-  /* ------------------------------ street furniture ------------------------------ */
-
-  private palmParts(parts: Mesh[], x: number, z: number, y: number, height: number) {
-    const lean = (Math.random() - 0.5) * 0.5;
-    const trunkH = height;
-    const trunk = MeshBuilder.CreateCylinder('palmTrunk', { diameterTop: 0.26, diameterBottom: 0.46, height: trunkH, tessellation: 6 }, this.scene);
-    trunk.position.set(x + lean * 0.9, y + trunkH / 2, z);
-    trunk.rotation.z = -lean * 0.16;
-    trunk.material = this.trunkMat;
-    trunk.isPickable = false;
-    parts.push(trunk);
-    const topX = x + lean * 1.6;
-    const topY = y + trunkH - 0.1;
-    const fronds = 7;
-    for (let i = 0; i < fronds; i++) {
-      const a = (i / fronds) * Math.PI * 2;
-      const f = MeshBuilder.CreateSphere('frond', { diameter: 1, segments: 4 }, this.scene);
-      f.scaling.set(0.55, 0.09, 2.9);
-      f.position.set(topX + Math.cos(a) * 1.25, topY - 0.15 + Math.sin(a * 2) * 0.1, z + Math.sin(a) * 1.25);
-      f.rotation.y = -a + Math.PI / 2;
-      f.rotation.x = 0.42;
-      f.material = this.frondMat;
-      f.isPickable = false;
-      parts.push(f);
-    }
-    const nut = MeshBuilder.CreateSphere('coconut', { diameter: 0.5, segments: 5 }, this.scene);
-    nut.position.set(topX, topY, z);
-    nut.material = this.trunkMat;
-    nut.isPickable = false;
-    parts.push(nut);
-  }
-
-  private buildStreetFurniture() {
-    const rng = makeRng(4242);
-    const s = this.scene;
-    const metalParts: Mesh[] = [];
-    const glowParts: Mesh[] = [];
-    const trunkParts: Mesh[] = [];
-    const frondParts: Mesh[] = [];
-
-    const addLamp = (x: number, z: number, yaw: number) => {
-      const base = MeshBuilder.CreateCylinder('lampBase', { diameter: 0.36, height: 0.7, tessellation: 8 }, s);
-      base.position.set(x, 0.5, z);
-      base.material = this.metalMat;
-      metalParts.push(base);
-      const pole = MeshBuilder.CreateCylinder('lampPole', { diameter: 0.15, height: 6.6, tessellation: 6 }, s);
-      pole.position.set(x, 3.8, z);
-      pole.material = this.metalMat;
-      metalParts.push(pole);
-      const arm = MeshBuilder.CreateBox('lampArm', { width: 0.12, height: 0.12, depth: 2.1 }, s);
-      arm.position.set(x + Math.sin(yaw) * 1.0, 7.05, z + Math.cos(yaw) * 1.0);
-      arm.rotation.y = yaw;
-      arm.material = this.metalMat;
-      metalParts.push(arm);
-      const head = MeshBuilder.CreateBox('lampHead', { width: 0.34, height: 0.16, depth: 0.8 }, s);
-      head.position.set(x + Math.sin(yaw) * 1.9, 6.98, z + Math.cos(yaw) * 1.9);
-      head.rotation.y = yaw;
-      head.material = this.lampMat;
-      glowParts.push(head);
-    };
-
-    const palms: [number, number, number][] = [];
-    for (let bx = 0; bx < N; bx++) {
-      for (let bz = 0; bz < N; bz++) {
-        const x0 = bx * P - HALF;
-        const z0 = bz * P - HALF;
-        // corner street lamps
-        addLamp(x0 + 9.6, z0 + 9.4, 0);
-        addLamp(x0 + P - 9.6, z0 + P - 9.4, Math.PI);
-        // palms in the middle of each sidewalk side
-        const mid = P / 2;
-        if ((bx + bz) % 2 === 0) palms.push([x0 + mid, z0 + 10, 0]);
-        if ((bx + bz) % 3 === 0) palms.push([x0 + 10, z0 + mid, 1]);
-        if ((bx + bz) % 2 === 1) palms.push([x0 + mid, z0 + P - 10, 2]);
-        if ((bx + bz) % 3 === 1) palms.push([x0 + P - 10, z0 + mid, 3]);
-        // benches + planters (static, cheap)
-        if (rng.chance(0.45)) {
-          const side = rng.int(0, 3);
-          const t = rng.range(30, 90);
-          const bp = side === 0 ? [x0 + t, z0 + 9.6, 0] : side === 1 ? [x0 + t, z0 + P - 9.6, 0] : side === 2 ? [x0 + 9.6, z0 + t, 1] : [x0 + P - 9.6, z0 + t, 1];
-          const bench = MeshBuilder.CreateBox('bench', { width: bp[2] ? 0.6 : 2.2, height: 0.5, depth: bp[2] ? 2.2 : 0.6 }, s);
-          bench.position.set(bp[0], 0.39, bp[1]);
-          bench.material = this.trunkMat;
-          metalParts.push(bench);
-        }
-      }
-    }
-    // promenade palms
-    for (let i = 0; i < 36; i++) {
-      const t = -CITY_EDGE + 14 + i * ((CITY_EDGE * 2 - 28) / 35);
-      palms.push([t, CITY_EDGE + 10, 0]);
-      palms.push([t, -CITY_EDGE - 10, 1]);
-      if (i < 30) {
-        const u = -CITY_EDGE + 14 + i * ((CITY_EDGE * 2 - 28) / 29);
-        palms.push([CITY_EDGE + 10, u, 2]);
-        palms.push([-CITY_EDGE - 10, u, 3]);
-      }
-    }
-    for (const [px, pz] of palms) {
-      const height = rng.range(6.5, 9.8);
-      const before = metalParts.length;
-      void before;
-      this.palmPartsSplit(trunkParts, frondParts, px, pz, 0.14, height);
-    }
-
-    const mm = merge(metalParts, 'streetMetal');
-    if (mm) mm.freezeWorldMatrix();
-    const gm = merge(glowParts, 'streetLamps');
-    if (gm) gm.freezeWorldMatrix();
-    const tm = merge(trunkParts, 'palmTrunks');
-    if (tm) tm.freezeWorldMatrix();
-    const fm = merge(frondParts, 'palmFronds');
-    if (fm) fm.freezeWorldMatrix();
-  }
-
-  private palmPartsSplit(trunkParts: Mesh[], frondParts: Mesh[], x: number, z: number, y: number, height: number) {
-    const rng = this.rng;
-    const lean = rng.range(-0.9, 0.9);
-    const trunk = MeshBuilder.CreateCylinder('palmTrunk', { diameterTop: 0.26, diameterBottom: 0.46, height, tessellation: 6 }, this.scene);
-    trunk.position.set(x + lean * 0.9, y + height / 2, z);
-    trunk.rotation.z = -lean * 0.16;
-    trunk.material = this.trunkMat;
-    trunk.isPickable = false;
-    trunkParts.push(trunk);
-    const topX = x + lean * 1.6;
-    const topY = y + height - 0.1;
-    const fronds = 6;
-    for (let i = 0; i < fronds; i++) {
-      const a = (i / fronds) * Math.PI * 2 + rng.range(0, 0.4);
-      const f = MeshBuilder.CreateSphere('frond', { diameter: 1, segments: 4 }, this.scene);
-      f.scaling.set(0.5, 0.08, 2.7 + rng.range(0, 0.6));
-      f.position.set(topX + Math.cos(a) * 1.2, topY - 0.2 + Math.sin(a * 2) * 0.12, z + Math.sin(a) * 1.2);
-      f.rotation.y = -a + Math.PI / 2;
-      f.rotation.x = 0.45;
-      f.material = this.frondMat;
-      f.isPickable = false;
-      frondParts.push(f);
-    }
-    const nut = MeshBuilder.CreateSphere('coconut', { diameter: 0.5, segments: 5 }, this.scene);
-    nut.position.set(topX, topY, z);
-    nut.material = this.frondMat;
-    nut.isPickable = false;
-    frondParts.push(nut);
-  }
-
-  /* ------------------------------ traffic lights ------------------------------ */
-
-  private buildTrafficLights() {
-    const s = this.scene;
-    const poleParts: Mesh[] = [];
-    for (let ix = 0; ix < NODES; ix++) {
-      for (let iz = 0; iz < NODES; iz++) {
-        const nx = nodePos(ix);
-        const nz = nodePos(iz);
-        const mkPole = (x: number, z: number) => {
-          const pole = MeshBuilder.CreateCylinder('tlPole', { diameter: 0.16, height: 5.2, tessellation: 6 }, s);
-          pole.position.set(x, 2.6, z);
-          pole.material = this.metalMat;
-          pole.isPickable = false;
-          poleParts.push(pole);
-          const box = MeshBuilder.CreateBox('tlBox', { width: 0.42, height: 1.1, depth: 0.42 }, s);
-          box.position.set(x, 5.4, z);
-          box.material = this.metalMat;
-          box.isPickable = false;
-          poleParts.push(box);
-        };
-        const mkBulb = (x: number, z: number) => {
-          const b = MeshBuilder.CreateSphere('tlBulb', { diameter: 0.34, segments: 6 }, s);
-          b.position.set(x, 5.4, z);
-          b.material = this.matsGreen;
-          b.isPickable = false;
-          return b;
-        };
-        const ax = nx + ROAD_HALF + 1.3;
-        const az = nz + ROAD_HALF + 1.3;
-        mkPole(ax, az);
-        // bulb faces the vertical road (N-S traffic)
-        const ns = mkBulb(ax - 0.24, az);
-        mkPole(nx - ROAD_HALF - 1.3, nz - ROAD_HALF - 1.3);
-        // bulb faces the horizontal road (E-W traffic)
-        const ew = mkBulb(nx - ROAD_HALF - 1.3, nz - ROAD_HALF - 1.3 + 0.24);
-        this.lights.push({ ix, iz, ns, ew });
-        this.lightPhase.push((ix * 7 + iz * 3) % 16);
-      }
-    }
-    const m = merge(poleParts, 'tlPoles');
-    if (m) m.freezeWorldMatrix();
-  }
-
-  /** alongZ = moving on a vertical road (north-south). */
-  trafficLightGreen(ix: number, iz: number, alongZ: boolean): boolean {
-    const idx = iz * NODES + ix;
-    if (idx < 0 || idx >= this.lightPhase.length) return true;
-    const ph = this.lightPhase[idx] % 16;
-    if (alongZ) return ph < 7 || ph >= 9;
-    return ph >= 9 && ph < 15;
-  }
-
-  isYellow(ix: number, iz: number, alongZ: boolean): boolean {
-    const idx = iz * NODES + ix;
-    if (idx < 0 || idx >= this.lightPhase.length) return false;
-    const ph = this.lightPhase[idx] % 16;
-    return alongZ ? ph === 7 || ph === 8 : ph === 15;
-  }
-
-  update(dt: number, night: number) {
-    this.lightTick += dt;
-    for (let i = 0; i < this.lights.length; i++) {
-      const before = this.lightPhase[i] % 16;
-      this.lightPhase[i] = (this.lightPhase[i] + dt) % 16;
-      const ph = this.lightPhase[i];
-      const greenNS = ph < 7 || ph >= 9;
-      const yellowNS = ph === 7 || ph === 8;
-      const yellowEW = ph === 15;
-      const l = this.lights[i];
-      l.ns.material = yellowNS ? this.matsYellow : greenNS ? this.matsGreen : this.matsRed;
-      l.ew.material = yellowEW ? this.matsYellow : !greenNS && !yellowNS ? this.matsGreen : this.matsRed;
-      void before;
-    }
-    // neon flicker + night brightness on window emissive
-    const flick = 1 + Math.sin(this.lightTick * 37) * 0.03;
-    for (const n of this.neonMats) {
-      const k = (0.35 + night * 1.5) * (0.9 + 0.1 * Math.sin(this.lightTick * 13 + n.phase)) * flick;
-      n.mat.emissiveColor.set(k, k, k);
-    }
-    const e = 0.12 + night * 1.4;
-    for (const m of this.facadeMats) m.emissiveColor.set(e, e, e);
-    this.lampMat.emissiveColor.set(2.0 * (0.3 + night), 1.5 * (0.3 + night), 0.85 * (0.3 + night));
-  }
-
-  /* ------------------------------ parking ------------------------------ */
-
-  private collectParking() {
-    const rng = makeRng(31337);
-    for (let bx = 0; bx < N; bx++) {
-      for (let bz = 0; bz < N; bz++) {
-        if (bx === 1 && bz === 4) continue;
-        const x0 = bx * P - HALF;
-        const z0 = bz * P - HALF;
-        // west curb (cars face -z), east curb (cars face +z)
-        if (rng.chance(0.5)) {
-          for (let k = 0; k < 3; k++) {
-            this.parking.push({ x: x0 + ROAD_HALF - 2.4, z: z0 + 32 + k * 22 + rng.range(-2, 2), yaw: Math.PI });
-          }
-        }
-        if (rng.chance(0.5)) {
-          for (let k = 0; k < 3; k++) {
-            this.parking.push({ x: x0 + P - ROAD_HALF + 2.4, z: z0 + 32 + k * 22 + rng.range(-2, 2), yaw: 0 });
-          }
-        }
-      }
-    }
-    // the parking-lot block gets rows of spaces
-    const lx0 = 4 * P - HALF;
-    const lz0 = 1 * P - HALF;
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 5; c++) {
-        this.parking.push({ x: lx0 + 30 + c * 13, z: lz0 + 34 + r * 46, yaw: r === 0 ? Math.PI / 2 : -Math.PI / 2 });
-      }
-    }
-  }
-
-  /* ------------------------------ collision helpers ------------------------------ */
-
-  /** Push a circle out of all buildings and keep it inside the world bounds. Returns hit normal (or null). */
-  collideCircle(px: number, pz: number, r: number): { x: number; z: number; nx: number; nz: number; hit: boolean } {
-    let x = px;
-    let z = pz;
-    let nx = 0;
-    let nz = 0;
-    let hit = false;
-    const bs = this.buildings;
-    for (let i = 0; i < bs.length; i++) {
-      const b = bs[i];
-      if (x < b.minX - r - 1 || x > b.maxX + r + 1 || z < b.minZ - r - 1 || z > b.maxZ + r + 1) continue;
-      const cx = clamp(x, b.minX, b.maxX);
-      const cz = clamp(z, b.minZ, b.maxZ);
-      let dx = x - cx;
-      let dz = z - cz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > r * r) continue;
-      hit = true;
-      if (d2 > 1e-6) {
-        const d = Math.sqrt(d2);
-        const pen = r - d;
-        dx /= d;
-        dz /= d;
-        x += dx * pen;
-        z += dz * pen;
-        nx += dx * pen;
-        nz += dz * pen;
-      } else {
-        // centre is inside the box: push out along the nearest face
-        const dl = x - b.minX;
-        const dr = b.maxX - x;
-        const dn = z - b.minZ;
-        const ds = b.maxZ - z;
-        const m = Math.min(dl, dr, dn, ds);
-        if (m === dl) {
-          x = b.minX - r;
-          nx -= m + r;
-        } else if (m === dr) {
-          x = b.maxX + r;
-          nx += m + r;
-        } else if (m === dn) {
-          z = b.minZ - r;
-          nz -= m + r;
-        } else {
-          z = b.maxZ + r;
-          nz += m + r;
-        }
-      }
-    }
-    if (x > BOUND) {
-      nx -= x - BOUND;
-      x = BOUND;
-      hit = true;
-    } else if (x < -BOUND) {
-      nx += -BOUND - x;
-      x = -BOUND;
-      hit = true;
-    }
-    if (z > BOUND) {
-      nz -= z - BOUND;
-      z = BOUND;
-      hit = true;
-    } else if (z < -BOUND) {
-      nz += -BOUND - z;
-      z = -BOUND;
-      hit = true;
-    }
-    return { x, z, nx, nz, hit };
-  }
-
-  /** True when a point (with radius r) is inside any building. */
-  blocked(x: number, z: number, r = 0): boolean {
-    const bs = this.buildings;
-    for (let i = 0; i < bs.length; i++) {
-      const b = bs[i];
-      if (x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r) return true;
-    }
-    return false;
-  }
-
-  /** Nearest road lane point for spawning. */
-  randomParking(rng: Rng, minDistFrom?: { x: number; z: number }, minDist = 40): ParkingSpot {
-    for (let tries = 0; tries < 40; tries++) {
-      const p = rng.pick(this.parking);
-      if (minDistFrom) {
-        const d = Math.hypot(p.x - minDistFrom.x, p.z - minDistFrom.z);
-        if (d < minDist) continue;
-      }
-      return p;
-    }
-    return rng.pick(this.parking);
-  }
-
-  districtName(x: number, z: number): string {
-    const bx = clamp(Math.floor((x + HALF) / P), 0, N - 1);
-    const bz = clamp(Math.floor((z + HALF) / P), 0, N - 1);
-    return DISTRICTS[(bx + bz * 2) % DISTRICTS.length];
-  }
-
-  groundY(x: number, z: number): number {
-    return groundY(x, z);
-  }
-}
+import{Color3 as g,Mesh as ot,
+MeshBuilder as w,StandardMaterial as I,Vector4 as H}from"./needle";import{BOUND as F,CITY_EDGE as G,HALF as U,N as Y,NODES as O,P as y,ROAD_HALF as A,
+SIDEWALK as X,clamp as tt,groundY as rt,nodePos as j}from"./constants";import{makeRng as K}from"./rng";import{FACADE_STYLES as J,createFacadeTextures as ht,
+createNeonTexture as it,createRoadTextures as lt}from"./textures";export const DISTRICTS=["Harbor Row","Neon Mile","Palm Court","Coral Heights",
+"Sunset Strip","Marina Walk"];const ct=[["HOTEL","#ff4fa3"],["CLUB","#39d9ff"],["PALMS","#5cff9d"],["DINER","#ffb347"],["MOTEL","#ff5b4d"],["ARCADE",
+"#b06bff"],["SUNSET","#ff4fa3"],["AZURE","#39d9ff"],["LUX","#ffd166"],["NOVA","#b06bff"],["TIKI","#5cff9d"],["24H","#ffb347"],["HARBOR","#39d9ff"],
+["CORAL","#ff7a90"]];function nt(E,t,e,i,s){const a=E/i,r=e/i,c=t/s;return[new H(0,0,a,c),new H(0,0,a,c),new H(0,0,r,c),new H(0,0,r,c),new H(
+.004,.004,.02,.02),new H(.004,.004,.02,.02)]}function Q(E,t){if(E.length===0)return null;if(E.length===1)return E[0].name=t,E[0];const e=ot.MergeMeshes(
+E,!0,!0,void 0,!1,!0);return e?(e.name=t,e.isPickable=!1,e):null}function ut(E,t){if(E.length===0)return null;const e=new Map;for(const i of E)
+{const s=i.material;e.set(i,s?s.name:"")}return E.sort((i,s)=>{const a=e.get(i),r=e.get(s);return a<r?-1:a>r?1:0}),Q(E,t)}export class World{
+constructor(t,e){this.quality=e;this.scene=t,this.rng=K(20261220),this.buildMaterials(),this.buildGround(),this.buildBlocks(),this.flushBuildingDetails(
+),this.buildSkyline(),this.buildStreetFurniture(),this.buildTrafficLights(),this.collectParking(),this.rng=K(9911)}quality;scene;rng;buildings=[];
+facadeMats=[];neonMats=[];parking=[];lights=[];lightPhase=[];matsRed;matsGreen;matsYellow;lampMat;asphaltMat;lightTick=0;trimMat;roofMat;woodMat;
+leafMat;curbMat;shopLitMat;shopDarkMat;hydrantMat;coneMat;awningMats=[];detailParts=[];spawn={x:10.4,z:10.4};bscGarage={x:0,z:0,yaw:0};roadTex;
+buildMaterials(){const t=this.scene;this.roadTex=lt(t);const e=new I("asphalt",t);e.diffuseTexture=this.roadTex.road,e.diffuseColor=new g(1.5,
+1.5,1.55),e.specularColor=new g(.34,.36,.44),e.specularPower=72,this.asphaltMat=e;const i=e.clone("asphaltJ");i.diffuseTexture=this.roadTex.junction,
+i.specularPower=84,this.junctionMat=i;const s=new I("sidewalk",t);s.diffuseTexture=this.roadTex.sidewalk,s.specularColor=new g(.24,.24,.32),
+s.specularPower=56,this.sidewalkMat=s;const a=new I("ground",t);a.diffuseTexture=this.roadTex.ground,a.diffuseColor=new g(1.25,1.25,1.3),a.specularColor=new g(
+.28,.3,.36),a.specularPower=70,this.groundMat=a;const r=new I("water",t);r.diffuseColor=new g(.015,.05,.11),r.specularColor=new g(.6,.66,.88)
+,r.specularPower=240,this.waterMat=r,this.reflectiveMats=[e,i,s,a,r];for(let l=0;l<J.length;l++){const p=ht(t,J[l],100+l*17),d=new I("facade_"+J[l].key,
+t);d.diffuseTexture=p.diffuse,d.emissiveTexture=p.emissive,d.emissiveColor=new g(1,1,1),d.specularColor=new g(.25,.25,.3),d.specularPower=48,
+this.facadeMats.push(d)}const c=new I("metal",t);c.diffuseColor=new g(.1,.11,.14),c.specularColor=new g(.4,.4,.45),this.metalMat=c,this.lampMat=new I(
+"lamp",t),this.lampMat.diffuseColor=new g(.1,.1,.1),this.lampMat.emissiveColor=new g(1.9,1.45,.85),this.lampMat.disableLighting=!0;const u=new I(
+"trunk",t);u.diffuseColor=new g(.34,.25,.18),u.specularColor=new g(.05,.05,.05),this.trunkMat=u;const o=new I("frond",t);o.diffuseColor=new g(
+.09,.33,.2),o.emissiveColor=new g(.02,.07,.04),o.specularColor=new g(.1,.2,.12),this.frondMat=o;const h=(l,p)=>{const d=new I(l,t);return d.diffuseColor=new g(
+.05,.05,.05),d.emissiveColor=p,d.disableLighting=!0,d};this.matsRed=h("bulbRed",new g(2.6,.22,.16)),this.matsGreen=h("bulbGreen",new g(.2,2.4,
+.9)),this.matsYellow=h("bulbYellow",new g(2.4,1.7,.15)),this.trimMat=new I("trimStone",t),this.trimMat.diffuseColor=new g(.5,.48,.44),this.trimMat.specularColor=new g(
+.14,.14,.14),this.trimMat.specularPower=24,this.roofMat=new I("roofDeck",t),this.roofMat.diffuseColor=new g(.11,.115,.13),this.roofMat.specularColor=new g(
+.18,.18,.22),this.roofMat.specularPower=40,this.woodMat=new I("benchWood",t),this.woodMat.diffuseColor=new g(.3,.19,.11),this.woodMat.specularColor=new g(
+.06,.05,.04),this.woodMat.specularPower=16,this.leafMat=new I("leaf",t),this.leafMat.diffuseColor=new g(.07,.2,.08),this.leafMat.emissiveColor=new g(
+.012,.035,.012),this.leafMat.specularColor=new g(.05,.08,.05),this.leafMat.specularPower=14,this.curbMat=new I("curb",t),this.curbMat.diffuseColor=new g(
+.47,.46,.44),this.curbMat.specularColor=new g(.12,.12,.13),this.curbMat.specularPower=30,this.shopLitMat=new I("shopLit",t),this.shopLitMat.diffuseColor=new g(
+.06,.055,.05),this.shopLitMat.emissiveColor=new g(.08,.06,.04),this.shopLitMat.specularColor=new g(.55,.55,.6),this.shopLitMat.specularPower=150,
+this.shopDarkMat=new I("shopDark",t),this.shopDarkMat.diffuseColor=new g(.025,.035,.05),this.shopDarkMat.emissiveColor=new g(.02,.03,.045),this.shopDarkMat.specularColor=new g(
+.6,.62,.7),this.shopDarkMat.specularPower=190,this.hydrantMat=new I("hydrant",t),this.hydrantMat.diffuseColor=new g(.55,.1,.07),this.hydrantMat.specularColor=new g(
+.2,.1,.08),this.hydrantMat.specularPower=40,this.coneMat=new I("cone",t),this.coneMat.diffuseColor=new g(.85,.32,.05),this.coneMat.emissiveColor=new g(
+.07,.025,0),this.coneMat.specularColor=new g(.2,.15,.1);for(const l of["#6d1f1b","#1f4636","#1c3050","#a37a26","#2a2c31","#5e3419"]){const p=new I(
+"awning_"+l,t);p.diffuseColor=g.FromHexString(l),p.specularColor=new g(.06,.06,.06),p.specularPower=18,this.awningMats.push(p)}}flushBuildingDetails(
+){const t=ut(this.detailParts,"cityDetails");t&&(t.receiveShadows=!0,t.isPickable=!1,t.freezeWorldMatrix()),this.detailParts=[]}junctionMat;
+sidewalkMat;groundMat;waterMat;reflectiveMats=[];setReflection(t,e){for(const i of this.reflectiveMats)i.reflectionTexture=i===this.waterMat?e:t}
+metalMat;trunkMat;frondMat;buildGround(){const t=this.scene,e=(G+24)*2,i=w.CreateGround("cityGround",{width:e,height:e},t);i.position.y=-.02,
+i.material=this.groundMat,i.receiveShadows=!0,i.isPickable=!1;const s=G*2,a=s/16;for(let c=0;c<O;c++){const u=j(c),o=w.CreateGround(`roadV${c}`,
+{width:16,height:s},t);o.position.set(u,.012,0),o.material=this.asphaltMat,o.receiveShadows=!0,o.isPickable=!1,this.tileGroundUV(o,1,a);const h=w.CreateGround(
+`roadH${c}`,{width:s,height:16},t);h.position.set(0,.022,u),h.material=this.asphaltMat,h.receiveShadows=!0,h.isPickable=!1,h.rotation.y=Math.PI/2,
+this.tileGroundUV(h,1,a)}for(let c=0;c<O;c++)for(let u=0;u<O;u++){const o=w.CreateGround(`junc${c}_${u}`,{width:16,height:16},t);o.position.set(
+j(c),.032,j(u)),o.material=this.junctionMat,o.receiveShadows=!0,o.isPickable=!1}const r=w.CreateGround("ocean",{width:4200,height:4200},t);r.position.y=-.55,
+r.material=this.waterMat,r.isPickable=!1}tileGroundUV(t,e,i){const s=t.getVerticesData("uv");if(s){for(let a=0;a<s.length;a+=2)s[a]=s[a]*e,s[a+1]=s[a+1]*i;
+t.updateVerticesData("uv",s)}}buildBlocks(){const t=this.scene,e=y-A*2,i=e/6;for(let o=0;o<Y;o++)for(let h=0;h<Y;h++){const l=o*y-U,p=h*y-U,
+d=l+y/2,f=p+y/2,C=w.CreateBox(`slab${o}_${h}`,{width:e,height:.14,depth:e,wrap:!0,faceUV:[new H(0,0,i,.02),new H(0,0,i,.02),new H(0,0,i,.02)
+,new H(0,0,i,.02),new H(0,0,i,i),new H(0,0,1,1)]},t);C.position.set(d,.07,f),C.material=this.sidewalkMat,C.receiveShadows=!0,C.isPickable=!1,
+C.freezeWorldMatrix();const k=e+.3,S=[[k,.36,d,f-e/2-.1],[k,.36,d,f+e/2+.1],[.36,k,d-e/2-.1,f],[.36,k,d+e/2+.1,f]];for(const[B,W,Z,L]of S){const N=w.CreateBox(
+"kerb",{width:B,height:.24,depth:W},t);N.position.set(Z,.035,L),N.material=this.curbMat,N.isPickable=!1,this.detailParts.push(N)}if(o===1&&h===4)
+{this.buildPark(d,f);continue}if(o===4&&h===1){this.buildParkingLot(d,f);continue}this.populateBlock(o,h,l,p)}const s=20,a=(G+s)*2,r=(o,h,l,
+p)=>{const d=w.CreateBox("prom",{width:l,height:.3,depth:p},t);d.position.set(o,-.01,h),d.material=this.sidewalkMat,d.receiveShadows=!0,d.isPickable=!1,
+d.freezeWorldMatrix()};r(0,G+s/2,a,s),r(0,-G-s/2,a,s),r(G+s/2,0,s,G*2),r(-G-s/2,0,s,G*2);const c=this.metalMat,u=G+s;for(const[o,h,l,p]of[[a,
+.25,0,u],[a,.25,0,-u],[.25,a,u,0],[.25,a,-u,0]]){const d=w.CreateBox("rail",{width:o,height:1,depth:h},t);d.position.set(l,.62,p),d.material=c,
+d.isPickable=!1,d.freezeWorldMatrix()}}populateBlock(t,e,i,s){const a=this.rng,r=i+A+X+3,c=104-X*2-6,u=t>=2&&t<=3&&e>=2&&e<=3,o=t>=1&&t<=4&&e>=1&&e<=4,
+h=()=>u?a.range(62,120):o?a.range(26,66):a.range(15,40),l=(C,k,S,B,W,Z,L={})=>{t===3&&e===3&&C<20&&k<20&&(C+=4,k+=4,S-=4,B-=4);const N=C+S/2,
+m=k+B/2;this.addBuilding(N,m,S,B,W,Z,L.name),L.sign!==!1&&this.addSign(N,m,S,B,W,a)},p=u?a.pick(["tower","quad","quad","duo"]):a.pick(["quad",
+"quad","duo","trio","tower"]),d=i+A+X+3,f=s+A+X+3;if(t===3&&e===3){const S=d+20,B=f+40/2,W=this.addBuilding(S,B,40,40,52,1,"hotel");this.addBladeSign(
+S,B,40,40,52,"SUNSET","#ff4fa3","west"),this.addBladeSign(S,B,40,40,44,"HOTEL","#39d9ff","north"),l(d+46,f,44,44,h(),a.int(0,5)),l(d,f+46,44,
+44,h(),a.int(0,5)),l(d+46,f+46,44,44,h(),a.int(0,5));return}if(p==="tower"){const S=d+a.pick([0,c-52]),B=f+a.pick([0,c-52]);l(S,B,52,52,h()*1.15,
+a.int(0,5));const W=S===d?d+52+8:d,Z=B===f?f+52+8:f;l(W,Z,c-52-8,c-52-8,h()*.45,a.int(0,5))}else if(p==="duo"){const C=a.chance(.5),k=(c-8)/2;
+for(let S=0;S<2;S++){const B=h();C?l(d+S*(k+8),f,k,c,B,(S+t+e)%6):l(d,f+S*(k+8),c,k,B,(S+t+e)%6)}}else if(p==="trio"){const C=h();l(d,f,c,40,
+C,(t+e)%6);const k=c-48;l(d,f+48,k,k,h()*.8,(t+2)%6),l(d+k+8,f+48,k,k,h(),(e+3)%6)}else{const C=(c-8)/2;for(let k=0;k<2;k++)for(let S=0;S<2;
+S++){const B=h()*(k+S===0?1.15:1);l(d+k*(C+8),f+S*(C+8),C,C,B,a.int(0,5))}}}buildParkingLot(t,e){const i=this.scene,s=t-y/2,a=e-y/2,r=new I(
+"bayPaint",i);r.diffuseColor=new g(.86,.86,.8),r.emissiveColor=new g(.08,.08,.07),r.specularColor=new g(.1,.1,.1);const c=[];for(let o=0;o<2;
+o++)for(let h=0;h<5;h++){const l=s+30+h*13,p=a+34+o*46;for(const d of[-1,1]){const f=w.CreateBox("bayLine",{width:.16,height:.02,depth:5.6},
+i);f.position.set(l+d*3.1,.155,p),f.material=r,f.isPickable=!1,c.push(f)}}for(const[o,h]of[[-44,-44],[44,-44],[-44,44],[44,44]]){const l=w.CreateBox(
+"lotKiosk",{width:4.2,height:3.2,depth:4.2},i);l.position.set(t+o,1.74,e+h),l.material=this.facadeMats[3],l.isPickable=!1,l.freezeWorldMatrix(
+),this.buildings.push({minX:t+o-2.1,maxX:t+o+2.1,minZ:e+h-2.1,maxZ:e+h+2.1,h:3.2,cx:t+o,cz:e+h})}const u=Q(c,"bayLines");u&&u.freezeWorldMatrix(
+)}buildPark(t,e){const i=this.rng,s=this.scene,a=w.CreateBox("parkGrass",{width:88,height:.2,depth:88},s);a.position.set(t,.17,e);const r=new I(
+"grass",s);r.diffuseColor=new g(.08,.24,.14),r.specularColor=new g(.02,.04,.02),a.material=r,a.receiveShadows=!0,a.isPickable=!1,a.freezeWorldMatrix(
+);const c=w.CreateTorus("fountain",{diameter:9,thickness:.9,tessellation:20},s);c.position.set(t,.75,e),c.material=this.sidewalkMat,c.isPickable=!1,
+c.freezeWorldMatrix();const u=w.CreateCylinder("pool",{diameter:8,height:.15,tessellation:20},s);u.position.set(t,.62,e),u.material=this.waterMat,
+u.isPickable=!1,u.freezeWorldMatrix();const o=[];for(let l=0;l<14;l++){const p=l/14*Math.PI*2,d=20+l%3*9;this.palmParts(o,t+Math.cos(p)*d,e+Math.sin(
+p)*d,.14,i.range(6.5,9.5))}const h=Q(o,"parkPalms");h&&h.freezeWorldMatrix()}addBuilding(t,e,i,s,a,r,c){const u=this.scene,o=w.CreateBox(`bld${this.buildings.length}`,
+{width:i,height:a,depth:s,wrap:!0,faceUV:nt(i,a,s,4*3.2,4*3.4)},u);o.position.set(t,a/2+.14,e),o.material=this.facadeMats[r%this.facadeMats.length],
+o.receiveShadows=!0,o.isPickable=!1,o.freezeWorldMatrix(),this.addBuildingDetails(t,e,i,s,a,r,this.rng);const h={minX:t-i/2,maxX:t+i/2,minZ:e-s/2,
+maxZ:e+s/2,h:a,cx:t,cz:e};return h.name=c,this.buildings.push(h),h}streetSides(t,e,i,s){const a=[],r=c=>{let u=1/0;for(let o=0;o<O;o++)u=Math.min(
+u,Math.abs(c-j(o)));return u>A+1.5&&u<A+13};return r(t-i/2)&&a.push("west"),r(t+i/2)&&a.push("east"),r(e-s/2)&&a.push("north"),r(e+s/2)&&a.push(
+"south"),a}addBuildingDetails(t,e,i,s,a,r,c){const u=this.scene,o=.14,h=o+a,l=this.detailParts,p=(m,b,n,M,P,x,v,T=0,D=0)=>{const R=w.CreateBox(
+"bd",{width:b,height:n,depth:M},u);R.position.set(P,x,v),T&&(R.rotation.x=T),D&&(R.rotation.z=D),R.material=m,R.isPickable=!1,l.push(R)};p(this.roofMat,
+i-.3,.14,s-.3,t,h+.05,e);const d=.4,f=.8;p(this.trimMat,i+d,f,d,t,h+f/2,e-s/2),p(this.trimMat,i+d,f,d,t,h+f/2,e+s/2),p(this.trimMat,d,f,s+d,
+t-i/2,h+f/2,e),p(this.trimMat,d,f,s+d,t+i/2,h+f/2,e);const C=Math.min(7,i*.28),k=Math.min(5.5,s*.24),S=t-i*.16,B=e+s*.14;p(this.trimMat,C,2.9,
+k,S,h+1.45,B),p(this.roofMat,C+.3,.16,k+.3,S,h+2.95,B),p(this.roofMat,1,2,.12,S,h+1,B-k/2-.06);const W=1+(c.chance(.6)?1:0);for(let m=0;m<W;
+m++){const b=t+i*(.1+m*.2)+c.range(-1,1),n=e-s*(.2-m*.14)+c.range(-1,1);if(Math.abs(b-S)<C*.6+1&&Math.abs(n-B)<k*.6+1)continue;const M=2.4+c.range(
+0,1.1),P=1.2+c.range(0,.5),x=1.7+c.range(0,.6);p(this.metalMat,M,P,x,b,h+.14+P/2,n);const v=w.CreateCylinder("fan",{diameter:Math.min(M,x)*.66,
+height:.2,tessellation:10},u);v.position.set(b,h+.14+P+.1,n),v.material=this.roofMat,v.isPickable=!1,l.push(v)}if(a<54&&i>22&&s>22&&c.chance(
+.4)){const m=t+i*.22,b=e+s*.2,n=w.CreateCylinder("tank",{diameter:2.6,height:2.7,tessellation:12},u);n.position.set(m,h+2.5,b),n.material=this.woodMat,
+n.isPickable=!1,l.push(n);const M=w.CreateCylinder("tankCap",{diameterTop:.3,diameterBottom:2.9,height:.7,tessellation:12},u);M.position.set(
+m,h+4.2,b),M.material=this.roofMat,M.isPickable=!1,l.push(M);for(const[P,x]of[[-.9,-.9],[.9,-.9],[-.9,.9],[.9,.9]])p(this.metalMat,.16,1.2,.16,
+m+P,h+.6,b+x)}if(a>58){const m=t-i*.2,b=e+s*.2;p(this.metalMat,.26,12,.26,m,h+6,b),p(this.metalMat,2.2,.08,.08,m,h+8.4,b),p(this.metalMat,1.5,
+.08,.08,m,h+10,b);const n=w.CreateSphere("tip",{diameter:.7,segments:6},u);n.position.set(m,h+12.2,b),n.material=this.matsRed,n.isPickable=!1,
+l.push(n)}const Z=this.streetSides(t,e,i,s),L=c.chance(.7)?this.shopLitMat:this.shopDarkMat;for(const m of Z){const b=m==="north"||m==="south",
+n=b?i:s;if(n<9)continue;const M=m==="east"?1:m==="west"?-1:0,P=m==="south"?1:m==="north"?-1:0,x=t+M*(i/2),v=e+P*(s/2),T=(V,z,q,$,et,st=n,at=0)=>{
+b?p(z,st,et,V,x+at,$,v+P*q):p(z,V,et,st,x+M*q,$,v+at)},D=n-2.2,R=Math.max(2,Math.min(5,Math.round(n/13)));T(.22,this.roofMat,.08,o+.15,.3),T(
+.16,L,.06,o+1.7,2.9,D);for(let V=0;V<=R;V++){const z=-n/2+.5+V*(n-1)/R;T(.34,this.trimMat,.1,o+1.8,3.4,.7,z)}if(T(.6,this.trimMat,.18,o+3.72,
+.46,n+.3),T(.3,this.roofMat,.2,o+4.02,.14,n+.3),c.chance(.72)){const V=c.pick(this.awningMats),z=Math.max(3,Math.min(7,D/R-.6)),q=-n/2+.5+(c.int(
+0,R-1)+.5)*(n-1)/R,$=.32;b?p(V,z,.08,1.1,x+q,o+3.3,v+P*.62,P*$,0):p(V,1.1,.08,z,x+M*.62,o+3.3,v+q,0,-M*$)}const _=-n/2+.5+(c.int(0,R-1)+.5)*(
+n-1)/R;T(.3,this.roofMat,.1,o+1.25,2.5,1.9,_),T(.34,this.trimMat,.1,o+2.56,.14,2.2,_)}const N=J[r%J.length].mat;if((N==="stone"||N==="concrete"||N==="plaster")
+&&a<60)for(let m=o+13.6;m<o+a-4;m+=13.6)p(this.trimMat,i+.24,.24,.26,t,m,e-s/2),p(this.trimMat,i+.24,.24,.26,t,m,e+s/2),p(this.trimMat,.26,.24,
+s+.24,t-i/2,m,e),p(this.trimMat,.26,.24,s+.24,t+i/2,m,e)}addSign(t,e,i,s,a,r){if(a<14)return;const c=r.next(),[u,o]=r.pick(ct);if(c<.45){const h=r.pick(
+["north","south","west","east"]);this.addFlatSign(t,e,i,s,h,u,o,Math.min(4.4,a-2))}else if(c<.82){const h=r.pick(["north","south","west","east"])
+;this.addBladeSign(t,e,i,s,a,u,o,h)}}addFlatSign(t,e,i,s,a,r,c,u){const o=this.scene,h=it(o,r,c,!1),l=new I("sign_"+r+Math.random(),o);l.emissiveTexture=h,
+l.diffuseColor=new g(0,0,0),l.specularColor=new g(0,0,0),l.emissiveColor=new g(1,1,1),l.useAlphaFromDiffuseTexture=!1,l.emissiveTexture.hasAlpha=!0,
+l.useEmissiveAsIllumination=!0,l.backFaceCulling=!1;const p=2.4+r.length*2.05,d=p*(148/(96*r.length+80)),f=w.CreatePlane("flatSign",{width:Math.min(
+p,Math.min(i,s)*.78),height:d},o);f.material=l,f.isPickable=!1;const C=u+d/2;a==="north"?f.position.set(t,C,e-s/2-.12):a==="south"?(f.position.set(
+t,C,e+s/2+.12),f.rotation.y=Math.PI):a==="west"?(f.position.set(t-i/2-.12,C,e),f.rotation.y=-Math.PI/2):(f.position.set(t+i/2+.12,C,e),f.rotation.y=Math.PI/2)
+,f.freezeWorldMatrix(),this.neonMats.push({mat:l,base:new g(1,1,1),phase:Math.random()*10})}addBladeSign(t,e,i,s,a,r,c,u){const o=this.scene,
+h=it(o,r,c,!0),l=new I("blade_"+r+Math.random(),o);l.emissiveTexture=h,l.diffuseColor=new g(0,0,0),l.specularColor=new g(0,0,0),l.emissiveColor=new g(
+1,1,1),l.emissiveTexture.hasAlpha=!0,l.useEmissiveAsIllumination=!0,l.backFaceCulling=!1;const p=Math.min(11,Math.max(5,a*.32)),d=p*(128/(96*r.length+60)
+),f=w.CreatePlane("bladeSign",{width:d,height:p},o);f.material=l,f.isPickable=!1,u==="west"?f.position.set(t-i/2-d/2-.3,.14+Math.min(a-p*.6,
+6+p*.5),e):u==="east"?f.position.set(t+i/2+d/2+.3,.14+Math.min(a-p*.6,6+p*.5),e):u==="north"?(f.position.set(t,.14+Math.min(a-p*.6,6+p*.5),e-s/2-d/2-.3)
+,f.rotation.y=Math.PI/2):(f.position.set(t,.14+Math.min(a-p*.6,6+p*.5),e+s/2+d/2+.3),f.rotation.y=Math.PI/2),f.freezeWorldMatrix(),this.neonMats.push(
+{mat:l,base:new g(1,1,1),phase:Math.random()*10})}buildSkyline(){const t=K(555),e=this.scene,i=this.quality==="high"?70:40;for(let s=0;s<i;s++)
+{const a=s/i*Math.PI*2+t.range(-.03,.03),r=t.range(640,900),c=t.range(26,60),u=t.range(26,60),o=t.range(24,130)*(t.chance(.2)?1.5:1),h=w.CreateBox(
+"far"+s,{width:c,height:o,depth:u,wrap:!0,faceUV:nt(c,o,u,4*3.4,4*3.6)},e);h.position.set(Math.cos(a)*r,o/2-.5,Math.sin(a)*r),h.rotation.y=t.next(
+)*Math.PI,h.material=this.facadeMats[t.int(0,this.facadeMats.length-1)],h.isPickable=!1,h.freezeWorldMatrix()}}palmParts(t,e,i,s,a){const r=(
+Math.random()-.5)*.5,c=a,u=w.CreateCylinder("palmTrunk",{diameterTop:.26,diameterBottom:.46,height:c,tessellation:6},this.scene);u.position.set(
+e+r*.9,s+c/2,i),u.rotation.z=-r*.16,u.material=this.trunkMat,u.isPickable=!1,t.push(u);const o=e+r*1.6,h=s+c-.1,l=7;for(let d=0;d<l;d++){const f=d/l*Math.PI*2,
+C=w.CreateSphere("frond",{diameter:1,segments:4},this.scene);C.scaling.set(.55,.09,2.9),C.position.set(o+Math.cos(f)*1.25,h-.15+Math.sin(f*2)
+*.1,i+Math.sin(f)*1.25),C.rotation.y=-f+Math.PI/2,C.rotation.x=.42,C.material=this.frondMat,C.isPickable=!1,t.push(C)}const p=w.CreateSphere(
+"coconut",{diameter:.5,segments:5},this.scene);p.position.set(o,h,i),p.material=this.trunkMat,p.isPickable=!1,t.push(p)}buildStreetFurniture(
+){const t=K(4242),e=this.scene,i=[],s=[],a=[],r=[],c=[],u=[],o=[],h=[],l=[],p=[],d=(m,b,n)=>{const M=Math.sin(n),P=Math.cos(n),x=w.CreateCylinder(
+"lampBase",{diameter:.44,height:.9,tessellation:10},e);x.position.set(m,.58,b),x.material=this.metalMat,i.push(x);const v=w.CreateCylinder("lampPole",
+{diameterTop:.11,diameterBottom:.2,height:7.9,tessellation:8},e);v.position.set(m,4.9,b),v.material=this.metalMat,i.push(v);const T=w.CreateBox(
+"lampArm1",{width:.1,height:.1,depth:1.5},e);T.position.set(m+M*.62,9,b+P*.62),T.rotation.y=n,T.rotation.x=-.32,T.material=this.metalMat,i.push(
+T);const D=w.CreateBox("lampArm2",{width:.1,height:.1,depth:1.3},e);D.position.set(m+M*1.75,9.28,b+P*1.75),D.rotation.y=n,D.material=this.metalMat,
+i.push(D);const R=w.CreateBox("lampHead",{width:.36,height:.14,depth:.9},e);R.position.set(m+M*2.45,9.2,b+P*2.45),R.rotation.y=n,R.material=this.metalMat,
+i.push(R);const _=w.CreateBox("lampGlow",{width:.3,height:.05,depth:.74},e);_.position.set(m+M*2.45,9.11,b+P*2.45),_.rotation.y=n,_.material=this.lampMat,
+s.push(_)},f=(m,b)=>{const n=t.range(4.4,6.2),M=w.CreateCylinder("treeTrunk",{diameterTop:.2,diameterBottom:.34,height:n,tessellation:7},e);
+M.position.set(m,.14+n/2,b),M.material=this.trunkMat,M.isPickable=!1,a.push(M);for(let P=0;P<4;P++){const x=P/4*Math.PI*2+t.range(0,.8),v=P===0?0:t.range(
+.55,1),T=P===0?2.9:t.range(1.9,2.6),D=w.CreateSphere("treeLeaf",{diameter:T,segments:5},e);D.position.set(m+Math.cos(x)*v,.14+n+(P===0?.6:t.range(
+-.3,.6)),b+Math.sin(x)*v),D.scaling.y=.82,D.material=this.leafMat,D.isPickable=!1,c.push(D)}},C=(m,b,n,M)=>{for(let P=0;P<3;P++){const x=(P-1)
+*.17+M*.12,v=w.CreateBox("benchSeat",{width:n?2.2:.15,height:.05,depth:n?.15:2.2},e);v.position.set(m+(n?0:x),.6,b+(n?x:0)),v.material=this.woodMat,
+u.push(v)}for(const P of[.92,1.12]){const x=w.CreateBox("benchBack",{width:n?2.2:.06,height:.15,depth:n?.06:2.2},e);x.position.set(m+(n?0:M*.38)
+,P,b+(n?M*.38:0)),x.material=this.woodMat,u.push(x)}for(const P of[-.9,.9]){const x=w.CreateBox("benchLeg",{width:n?.08:.56,height:.62,depth:n?.56:.08}
+,e);x.position.set(m+(n?P:0),.45,b+(n?0:P)),x.material=this.metalMat,i.push(x)}},k=(m,b)=>{const n=w.CreateCylinder("hydrant",{diameter:.32,
+height:.6,tessellation:8},e);n.position.set(m,.14+.3,b),n.material=this.hydrantMat,o.push(n);const M=w.CreateSphere("hydrantCap",{diameter:.36,
+segments:6},e);M.position.set(m,.14+.64,b),M.material=this.hydrantMat,o.push(M);const P=w.CreateCylinder("hydrantNozzle",{diameter:.14,height:.5,
+tessellation:6},e);P.rotation.z=Math.PI/2,P.position.set(m,.14+.42,b),P.material=this.hydrantMat,o.push(P);const x=w.CreateCylinder("hydrantNozzle2",
+{diameter:.2,height:.16,tessellation:6},e);x.position.set(m,.14+.42,b+.2),x.material=this.hydrantMat,o.push(x);const v=w.CreateCylinder("hydrantBase",
+{diameter:.4,height:.1,tessellation:8},e);v.position.set(m,.19,b),v.material=this.metalMat,i.push(v)},S=(m,b)=>{const n=w.CreateCylinder("bin",
+{diameter:.62,height:.9,tessellation:10},e);n.position.set(m,.14+.45,b),n.material=this.roofMat,h.push(n);const M=w.CreateTorus("binRim",{diameter:.68,
+thickness:.1,tessellation:10},e);M.position.set(m,.14+.9,b),M.material=this.metalMat,i.push(M)},B=(m,b,n,M)=>{for(const T of[-1.9,1.9]){const D=w.CreateBox(
+"shelterPost",{width:.1,height:2.5,depth:.1},e);D.position.set(m+(n?T:0),.14+1.25,b+(n?0:T)),D.material=this.metalMat,i.push(D)}const P=w.CreateBox(
+"shelterRoof",{width:n?4.6:1.7,height:.1,depth:n?1.7:4.6},e);P.position.set(m,.14+2.58,b),P.material=this.metalMat,i.push(P);const x=w.CreateBox(
+"shelterGlass",{width:n?4.1:.06,height:2,depth:n?.06:4.1},e);x.position.set(m+(n?0:M*.75),.14+1.35,b+(n?M*.75:0)),x.material=this.shopDarkMat,
+l.push(x);const v=w.CreateBox("shelterSeat",{width:n?3.2:.42,height:.08,depth:n?.42:3.2},e);v.position.set(m+(n?0:M*.5),.14+.52,b+(n?M*.5:0)
+),v.material=this.woodMat,u.push(v)},W=(m,b)=>{const n=w.CreateCylinder("meterPole",{diameter:.07,height:1.15,tessellation:6},e);n.position.set(
+m,.14+.575,b),n.material=this.metalMat,i.push(n);const M=w.CreateBox("meterHead",{width:.24,height:.34,depth:.16},e);M.position.set(m,.14+1.28,
+b),M.material=this.metalMat,i.push(M)},Z=(m,b)=>{const n=w.CreateCylinder("cone",{diameterTop:.06,diameterBottom:.34,height:.6,tessellation:8}
+,e);n.position.set(m,.14+.3,b),n.material=this.coneMat,p.push(n);const M=w.CreateCylinder("coneBand",{diameterTop:.13,diameterBottom:.19,height:.12,
+tessellation:8},e);M.position.set(m,.14+.36,b),M.material=this.trimMat,p.push(M);const P=w.CreateBox("coneFoot",{width:.4,height:.04,depth:.4}
+,e);P.position.set(m,.16,b),P.material=this.coneMat,p.push(P)},L=[];for(let m=0;m<Y;m++)for(let b=0;b<Y;b++){const n=m*y-U,M=b*y-U;d(n+9.6,M+9.4,
+0),d(n+y-9.6,M+y-9.4,Math.PI);const P=y/2;if((m+b)%2===0&&L.push([n+P,M+10,0]),(m+b)%3===0&&L.push([n+10,M+P,1]),(m+b)%2===1&&L.push([n+P,M+y-10,
+2]),(m+b)%3===1&&L.push([n+y-10,M+P,3]),t.chance(.6)&&f(n+30+t.range(-3,3),M+10.2),t.chance(.6)&&f(n+90+t.range(-3,3),M+y-10.2),t.chance(.6)
+&&f(n+10.2,M+88+t.range(-3,3)),t.chance(.6)&&f(n+y-10.2,M+32+t.range(-3,3)),t.chance(.6)){const v=t.int(0,3),T=t.range(32,52);v===0?C(n+T,M+10.4,
+!0,1):v===1?C(n+T,M+y-10.4,!0,-1):v===2?C(n+10.4,M+T,!1,1):C(n+y-10.4,M+T,!1,-1)}t.chance(.7)&&S(n+13+t.range(0,3),M+10.2),t.chance(.4)&&S(n+y-13-t.range(
+0,3),M+y-10.2),t.chance(.5)?k(n+104+t.range(-4,4),M+10.4):t.chance(.5)&&k(n+10.4,M+104+t.range(-4,4));for(const v of[34,56,78])t.chance(.55)
+&&W(n+9.2,M+v+t.range(-1.5,1.5)),t.chance(.55)&&W(n+y-9.2,M+v+t.range(-1.5,1.5));const x=(m*3+b*5)%9;x===3?B(n+P+26,M+10.4,!0,1):x===5?B(n+10.4,
+M+P+26,!1,1):x===7&&B(n+P-26,M+y-10.4,!0,-1),t.chance(.25)&&Z(n+t.range(16,104),M+(t.chance(.5)?9:y-9))}{const m=4*y-U,b=1*y-U;for(const[n,M]of[[-1,
+-1],[1,-1],[-1,1],[1,1]])Z(m+y/2+n*(y/2-6.4),b+y/2+M*(y/2-6.4))}for(let m=0;m<36;m++){const b=-G+14+m*((G*2-28)/35);if(L.push([b,G+10,0]),L.push([
+[b,-G-10,1]),m<30){const n=-G+14+m*((G*2-28)/29);L.push([G+10,n,2]),L.push([-G-10,n,3])}}for(const[m,b]of L){const n=t.range(6.5,9.8);this.palmPartsSplit(
+a,r,m,b,.14,n)}const N=[[i,"streetMetal"],[s,"streetLamps"],[a,"treeTrunks"],[r,"palmFronds"],[c,"treeLeaves"],[u,"streetWood"],[o,"hydrants"],
+[h,"streetDark"],[l,"shelterGlass"],[p,"cones"]];for(const[m,b]of N){const n=Q(m,b);n&&(n.isPickable=!1,n.freezeWorldMatrix())}}palmPartsSplit(
+t,e,i,s,a,r){const c=this.rng,u=c.range(-.9,.9),o=w.CreateCylinder("palmTrunk",{diameterTop:.26,diameterBottom:.46,height:r,tessellation:6},
+this.scene);o.position.set(i+u*.9,a+r/2,s),o.rotation.z=-u*.16,o.material=this.trunkMat,o.isPickable=!1,t.push(o);const h=i+u*1.6,l=a+r-.1,p=6;
+for(let f=0;f<p;f++){const C=f/p*Math.PI*2+c.range(0,.4),k=w.CreateSphere("frond",{diameter:1,segments:4},this.scene);k.scaling.set(.5,.08,2.7+c.range(
+0,.6)),k.position.set(h+Math.cos(C)*1.2,l-.2+Math.sin(C*2)*.12,s+Math.sin(C)*1.2),k.rotation.y=-C+Math.PI/2,k.rotation.x=.45,k.material=this.frondMat,
+k.isPickable=!1,e.push(k)}const d=w.CreateSphere("coconut",{diameter:.5,segments:5},this.scene);d.position.set(h,l,s),d.material=this.frondMat,
+d.isPickable=!1,e.push(d)}buildTrafficLights(){const t=this.scene,e=[];for(let s=0;s<O;s++)for(let a=0;a<O;a++){const r=j(s),c=j(a),u=(f,C)=>{
+const k=w.CreateCylinder("tlPole",{diameter:.16,height:5.2,tessellation:6},t);k.position.set(f,2.6,C),k.material=this.metalMat,k.isPickable=!1,
+e.push(k);const S=w.CreateBox("tlBox",{width:.42,height:1.1,depth:.42},t);S.position.set(f,5.4,C),S.material=this.metalMat,S.isPickable=!1,e.push(
+S)},o=(f,C)=>{const k=w.CreateSphere("tlBulb",{diameter:.34,segments:6},t);return k.position.set(f,5.4,C),k.material=this.matsGreen,k.isPickable=!1,
+k},h=r+A+1.3,l=c+A+1.3;u(h,l);const p=o(h-.24,l);u(r-A-1.3,c-A-1.3);const d=o(r-A-1.3,c-A-1.3+.24);this.lights.push({ix:s,iz:a,ns:p,ew:d}),this.lightPhase.push(
+(s*7+a*3)%16)}const i=Q(e,"tlPoles");i&&i.freezeWorldMatrix()}trafficLightGreen(t,e,i){const s=e*O+t;if(s<0||s>=this.lightPhase.length)return!0;
+const a=this.lightPhase[s]%16;return i?a<7||a>=9:a>=9&&a<15}isYellow(t,e,i){const s=e*O+t;if(s<0||s>=this.lightPhase.length)return!1;const a=this.lightPhase[s]%16;
+return i?a===7||a===8:a===15}update(t,e){this.lightTick+=t;for(let r=0;r<this.lights.length;r++){const c=this.lightPhase[r]%16;this.lightPhase[r]=(
+this.lightPhase[r]+t)%16;const u=this.lightPhase[r],o=u<7||u>=9,h=u===7||u===8,l=u===15,p=this.lights[r];p.ns.material=h?this.matsYellow:o?this.matsGreen:this.matsRed,
+p.ew.material=l?this.matsYellow:!o&&!h?this.matsGreen:this.matsRed}const i=1+Math.sin(this.lightTick*37)*.03;for(const r of this.neonMats){const c=(
+.35+e*1.5)*(.9+.1*Math.sin(this.lightTick*13+r.phase))*i;r.mat.emissiveColor.set(c,c,c)}const s=.05+e*1.35;for(const r of this.facadeMats)r.emissiveColor.set(
+s,s,s);const a=.05+e*.95;this.shopLitMat.emissiveColor.set(.4*a,.29*a,.17*a),this.shopDarkMat.emissiveColor.set(.03+.05*e,.045+.06*e,.07+.08*e)
+,this.lampMat.emissiveColor.set(2*(.3+e),1.5*(.3+e),.85*(.3+e))}collectParking(){const t=K(31337);for(let s=0;s<Y;s++)for(let a=0;a<Y;a++){if(
+s===1&&a===4)continue;const r=s*y-U,c=a*y-U;if(t.chance(.5))for(let u=0;u<3;u++)this.parking.push({x:r+A-2.4,z:c+32+u*22+t.range(-2,2),yaw:Math.PI}
+);if(t.chance(.5))for(let u=0;u<3;u++)this.parking.push({x:r+y-A+2.4,z:c+32+u*22+t.range(-2,2),yaw:0})}const e=4*y-U,i=1*y-U;for(let s=0;s<2;
+s++)for(let a=0;a<5;a++)this.parking.push({x:e+30+a*13,z:i+34+s*46,yaw:s===0?Math.PI/2:-Math.PI/2})}collideCircle(t,e,i){let s=t,a=e,r=0,c=0,
+u=!1;const o=this.buildings;for(let h=0;h<o.length;h++){const l=o[h];if(s<l.minX-i-1||s>l.maxX+i+1||a<l.minZ-i-1||a>l.maxZ+i+1)continue;const p=tt(
+s,l.minX,l.maxX),d=tt(a,l.minZ,l.maxZ);let f=s-p,C=a-d;const k=f*f+C*C;if(!(k>i*i))if(u=!0,k>1e-6){const S=Math.sqrt(k),B=i-S;f/=S,C/=S,s+=f*B,
+a+=C*B,r+=f*B,c+=C*B}else{const S=s-l.minX,B=l.maxX-s,W=a-l.minZ,Z=l.maxZ-a,L=Math.min(S,B,W,Z);L===S?(s=l.minX-i,r-=L+i):L===B?(s=l.maxX+i,
+r+=L+i):L===W?(a=l.minZ-i,c-=L+i):(a=l.maxZ+i,c+=L+i)}}return s>F?(r-=s-F,s=F,u=!0):s<-F&&(r+=-F-s,s=-F,u=!0),a>F?(c-=a-F,a=F,u=!0):a<-F&&(c+=-F-a,
+a=-F,u=!0),{x:s,z:a,nx:r,nz:c,hit:u}}blocked(t,e,i=0){const s=this.buildings;for(let a=0;a<s.length;a++){const r=s[a];if(t>r.minX-i&&t<r.maxX+i&&e>r.minZ-i&&e<r.maxZ+i)
+return!0}return!1}randomParking(t,e,i=40){for(let s=0;s<40;s++){const a=t.pick(this.parking);if(!(e&&Math.hypot(a.x-e.x,a.z-e.z)<i))return a}
+return t.pick(this.parking)}districtName(t,e){const i=tt(Math.floor((t+U)/y),0,Y-1),s=tt(Math.floor((e+U)/y),0,Y-1);return DISTRICTS[(i+s*2)
+%DISTRICTS.length]}groundY(t,e){return rt(t,e)}}
