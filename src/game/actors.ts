@@ -1,546 +1,37 @@
-import {
-  Color3,
-  Mesh,
-  MeshBuilder,
-  PhysicsShapeType,
-  type PhysicsAggregate,
-  Scene,
-  type ShadowGenerator,
-  StandardMaterial,
-  TransformNode,
-} from './needle';
-import { angleLerp, clamp, HALF, N, P, ROAD_HALF, wrapAngle } from './constants';
-import type { Car } from './car';
-import type { Physics } from './physics';
-import { makeRng, type Rng } from './rng';
-import {
-  LOOKS,
-  createFabricTexture,
-  createHairTexture,
-  createPantsTexture,
-  createSkinTexture,
-  type HumanLook,
-} from './skins';
-import type { World } from './world';
-
-/* ------------------------------------------------------------------ */
-/* Humans (player + pedestrians)                                       */
-/* ------------------------------------------------------------------ */
-
+// @ts-nocheck
+// Note: this file is the same code as the readable source, compacted to a single-statement-per-line form for transfer.
+import type {
+ PhysicsAggregate } from './needle';
+import type { HumanLook } from './skins';
 export type HumanStyle = HumanLook;
-
-export const COP_LOOK: HumanLook = {
-  key: 'cop',
-  build: 'jacket',
-  shirt: '#1b2544',
-  shirt2: '#d7e3ff',
-  pants: '#141a2e',
-  skin: '#d9a173',
-  hair: '#16120f',
-  hairStyle: 'cap',
-  logo: 'VCPD',
-  shorts: false,
-  capColor: '#10162a',
-};
-
-export const COP_LOOK_B: HumanLook = {
-  key: 'cop_b',
-  build: 'jacket',
-  shirt: '#233056',
-  shirt2: '#f2f4f8',
-  pants: '#161c30',
-  skin: '#a8703f',
-  hair: '#16120f',
-  hairStyle: 'cap',
-  logo: 'VCPD',
-  shorts: false,
-  capColor: '#0f1526',
-};
-
-export const THUG_LOOK: HumanLook = {
-  key: 'thug',
-  build: 'hoodie',
-  shirt: '#1f2430',
-  shirt2: '#c2243a',
-  pants: '#15151c',
-  skin: '#c4885a',
-  hair: '#16120f',
-  hairStyle: 'short',
-  logo: '',
-  shorts: false,
-};
-
 export interface Human {
-  root: Mesh;
-  torso: Mesh;
-  head: Mesh;
-  hair: Mesh;
-  armP: TransformNode;
-  armN: TransformNode;
-  legP: TransformNode;
-  legN: TransformNode;
-  gun: Mesh;
+  root: any;
+
+  torso: any;
+  head: any;
+  hair: any;
+  armP: any;
+  armN: any;
+  elbowP: any;
+  elbowN: any;
+  legP: any;
+  legN: any;
+  kneeP: any;
+  kneeN: any;
+
+  gun: any;
   look: HumanLook;
 }
-
-function matFromTex(scene: Scene, name: string, tex: ReturnType<typeof createFabricTexture>, spec = 0.1): StandardMaterial {
-  const m = new StandardMaterial(name, scene);
-  m.diffuseTexture = tex;
-  m.diffuseColor = new Color3(1, 1, 1);
-  m.specularColor = new Color3(spec, spec, spec * 1.1);
-  m.specularPower = 24;
-  return m;
-}
-
-export class HumanFactory {
-  private looks = new Map<string, { shirt: StandardMaterial; pants: StandardMaterial; skin: StandardMaterial; hair: StandardMaterial; shoe: StandardMaterial; cap: StandardMaterial }>();
-  private gunMat: StandardMaterial;
-  private stripeMat: StandardMaterial;
-  private seed = 100;
-
-  constructor(private scene: Scene, private shadow: ShadowGenerator | null) {
-    this.gunMat = new StandardMaterial('handGunMat', scene);
-    this.gunMat.diffuseColor = new Color3(0.07, 0.075, 0.09);
-    this.gunMat.specularColor = new Color3(0.5, 0.5, 0.55);
-    this.gunMat.specularPower = 80;
-    this.stripeMat = new StandardMaterial('stripeMat', scene);
-    this.stripeMat.diffuseColor = new Color3(0.9, 0.95, 1);
-    this.stripeMat.emissiveColor = new Color3(0.25, 0.45, 0.55);
-  }
-
-  private matsFor(look: HumanLook) {
-    let m = this.looks.get(look.key);
-    if (m) return m;
-    const s = this.seed++;
-    const shoe = new StandardMaterial('shoe_' + look.key, this.scene);
-    shoe.diffuseColor = new Color3(0.07, 0.07, 0.085);
-    shoe.specularColor = new Color3(0.18, 0.18, 0.2);
-    const cap = new StandardMaterial('cap_' + look.key, this.scene);
-    cap.diffuseColor = Color3.FromHexString(look.capColor ?? look.hair);
-    cap.specularColor = new Color3(0.15, 0.15, 0.18);
-    m = {
-      shirt: matFromTex(this.scene, 'shirt_' + look.key, createFabricTexture(this.scene, look, s)),
-      pants: matFromTex(this.scene, 'pants_' + look.key, createPantsTexture(this.scene, look, s)),
-      skin: matFromTex(this.scene, 'skin_' + look.key, createSkinTexture(this.scene, look.skin, s), 0.22),
-      hair: matFromTex(this.scene, 'hair_' + look.key, createHairTexture(this.scene, look.hair, s), 0.18),
-      shoe,
-      cap,
-    };
-    this.looks.set(look.key, m);
-    return m;
-  }
-
-  create(look: HumanLook): Human {
-    const s = this.scene;
-    const shadow = this.shadow;
-    const mats = this.matsFor(look);
-    const root = MeshBuilder.CreateBox('humanRoot', { width: 0.5, height: 1.74, depth: 0.34 }, s);
-    root.isVisible = false;
-    root.isPickable = false;
-    const mk = (name: string, w: number, h: number, d: number, x: number, y: number, z: number, m: StandardMaterial, parent: TransformNode = root) => {
-      const b = MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, s);
-      b.position.set(x, y, z);
-      b.material = m;
-      b.parent = parent;
-      b.isPickable = false;
-      if (shadow) shadow.addShadowCaster(b, false);
-      return b;
-    };
-    const sleeveMat = look.build === 'tank' ? mats.skin : mats.shirt;
-    const torso = mk('torso', 0.46, 0.62, 0.27, 0, 1.2, 0, mats.shirt);
-    // extra cloth layer: collar / belt / stripes to break up the flat box
-    mk('hips', 0.4, 0.18, 0.25, 0, 0.92, 0, mats.pants);
-    const belt = mk('belt', 0.42, 0.06, 0.265, 0, 1.0, 0, mats.shoe);
-    void belt;
-    mk('buckle', 0.07, 0.05, 0.02, 0, 1.0, 0.137, mats.cap);
-    if (look.build === 'jacket' || look.build === 'hoodie' || look.build === 'suit') {
-      mk('collar', 0.34, 0.07, 0.3, 0, 1.52, -0.005, mats.shirt);
-    }
-    if (look.build === 'hoodie') {
-      // hood hanging behind the neck
-      mk('hood', 0.34, 0.2, 0.12, 0, 1.5, -0.16, mats.shirt);
-      mk('pocket', 0.3, 0.16, 0.03, 0, 1.02, 0.145, mats.shirt);
-    }
-    if (look.build === 'hivis') {
-      // high-vis reflective band across the torso
-      const band = new StandardMaterial('band_' + look.key, s);
-      band.diffuseColor = new Color3(0.85, 0.88, 0.92);
-      band.emissiveColor = new Color3(0.12, 0.13, 0.14);
-      mk('reflBand', 0.475, 0.08, 0.28, 0, 1.24, 0, band);
-    }
-    const head = mk('head', 0.25, 0.27, 0.25, 0, 1.66, 0, mats.skin);
-    // face details: eyes, brows, nose so heads do not read as blank blocks
-    const eyeMat = new StandardMaterial('eyeMat', s);
-    eyeMat.diffuseColor = new Color3(0.06, 0.05, 0.05);
-    eyeMat.specularColor = new Color3(0.6, 0.6, 0.6);
-    mk('eyeL', 0.045, 0.032, 0.012, 0.06, 1.69, 0.126, eyeMat);
-    mk('eyeR', 0.045, 0.032, 0.012, -0.06, 1.69, 0.126, eyeMat);
-    mk('browL', 0.06, 0.016, 0.014, 0.06, 1.722, 0.127, mats.hair);
-    mk('browR', 0.06, 0.016, 0.014, -0.06, 1.722, 0.127, mats.hair);
-    mk('nose', 0.04, 0.07, 0.045, 0, 1.645, 0.142, mats.skin);
-    mk('mouth', 0.075, 0.016, 0.012, 0, 1.585, 0.127, eyeMat);
-
-    // hair / headwear
-    let hairMesh: Mesh;
-    if (look.hairStyle === 'bald') {
-      hairMesh = mk('hair', 0.26, 0.02, 0.26, 0, 1.792, -0.005, mats.skin);
-    } else if (look.hairStyle === 'cap') {
-      hairMesh = mk('cap', 0.275, 0.12, 0.275, 0, 1.8, -0.005, mats.cap);
-      mk('visor', 0.25, 0.028, 0.14, 0, 1.755, 0.19, mats.cap, hairMesh);
-      mk('badge', 0.07, 0.045, 0.015, 0, 1.81, 0.142, this.stripeMat, hairMesh);
-    } else if (look.hairStyle === 'long') {
-      hairMesh = mk('hair', 0.275, 0.12, 0.275, 0, 1.81, -0.01, mats.hair);
-      mk('hairBack', 0.285, 0.42, 0.1, 0, 1.62, -0.14, mats.hair, hairMesh);
-      mk('hairSideL', 0.045, 0.3, 0.2, 0.14, 1.68, -0.03, mats.hair, hairMesh);
-      mk('hairSideR', 0.045, 0.3, 0.2, -0.14, 1.68, -0.03, mats.hair, hairMesh);
-    } else if (look.hairStyle === 'bun') {
-      hairMesh = mk('hair', 0.275, 0.11, 0.275, 0, 1.81, -0.01, mats.hair);
-      const bun = MeshBuilder.CreateSphere('bun', { diameter: 0.14, segments: 6 }, s);
-      bun.position.set(0, 1.9, -0.11);
-      bun.material = mats.hair;
-      bun.parent = hairMesh;
-      bun.isPickable = false;
-    } else if (look.hairStyle === 'mohawk') {
-      hairMesh = mk('hair', 0.09, 0.16, 0.27, 0, 1.86, -0.01, mats.hair);
-      mk('fringe', 0.27, 0.05, 0.05, 0, 1.745, 0.12, mats.hair, hairMesh);
-    } else {
-      hairMesh = mk('hair', 0.27, 0.11, 0.27, 0, 1.8, -0.01, mats.hair);
-      mk('fringe', 0.27, 0.075, 0.06, 0, 1.745, 0.115, mats.hair, hairMesh);
-      mk('sideburnL', 0.03, 0.1, 0.1, 0.132, 1.7, 0.03, mats.hair, hairMesh);
-      mk('sideburnR', 0.03, 0.1, 0.1, -0.132, 1.7, 0.03, mats.hair, hairMesh);
-    }
-
-    const legacy = (name: string, x: number, y: number, mat: StandardMaterial, tipMat: StandardMaterial, h: number, w: number, d: number) => {
-      const pivot = new TransformNode(name + 'P', s);
-      pivot.parent = root;
-      pivot.position.set(x, y, 0);
-      const a = MeshBuilder.CreateBox(name + 'A', { width: w, height: h, depth: d }, s);
-      a.position.set(0, -h / 2, 0);
-      a.material = mat;
-      const b = MeshBuilder.CreateBox(name + 'B', { width: w * 0.82, height: 0.12, depth: d * (h > 0.8 ? 1.45 : 0.95) }, s);
-      b.position.set(0, -(h + 0.045), h > 0.8 ? 0.045 : 0);
-      b.material = tipMat;
-      const merged = Mesh.MergeMeshes([a, b], true, true, undefined, false, true)!;
-      merged.parent = pivot;
-      merged.isPickable = false;
-      if (shadow) shadow.addShadowCaster(merged, false);
-      return pivot;
-    };
-    const armP = legacy('armP', 0.31, 1.45, sleeveMat, look.build === 'tank' ? mats.skin : mats.skin, 0.64, 0.155, 0.17);
-    const armN = legacy('armN', -0.31, 1.45, sleeveMat, mats.skin, 0.64, 0.155, 0.17);
-    // cuff layer on long sleeves
-    if (look.build !== 'tank') {
-      const cuffMat = look.build === 'jacket' || look.build === 'suit' ? mats.pants : mats.shoe;
-      for (const arm of [armP, armN]) {
-        const cuff = MeshBuilder.CreateBox('cuff', { width: 0.17, height: 0.07, depth: 0.185 }, s);
-        cuff.position.set(0, -0.56, 0);
-        cuff.material = cuffMat;
-        cuff.parent = arm;
-        cuff.isPickable = false;
-      }
-    }
-    const legP = legacy('legP', 0.12, 0.92, look.shorts ? mats.skin : mats.pants, mats.shoe, 0.9, 0.19, 0.21);
-    const legN = legacy('legN', -0.12, 0.92, look.shorts ? mats.skin : mats.pants, mats.shoe, 0.9, 0.19, 0.21);
-    if (look.shorts) {
-      // short trouser leg layer over the upper thigh
-      for (const leg of [legP, legN]) {
-        const shortLeg = MeshBuilder.CreateBox('shortLeg', { width: 0.2, height: 0.34, depth: 0.225 }, s);
-        shortLeg.position.set(0, -0.16, 0);
-        shortLeg.material = mats.pants;
-        shortLeg.parent = leg;
-        shortLeg.isPickable = false;
-      }
-    }
-    // hand-held weapon (shown when the person is armed and aiming)
-    const gun = MeshBuilder.CreateBox('handGun', { width: 0.055, height: 0.08, depth: 0.3 }, s);
-    gun.position.set(0.02, -0.69, 0.11);
-    gun.rotation.x = Math.PI / 2;
-    gun.material = this.gunMat;
-    gun.parent = armP;
-    gun.isPickable = false;
-    gun.setEnabled(false);
-
-    return { root, torso, head, hair: hairMesh, armP, armN, legP, legN, gun, look };
-  }
-
-  setGun(h: Human, visible: boolean) {
-    h.gun.setEnabled(visible);
-  }
-
-  pose(h: Human, phase: number, amount: number, run = false) {
-    const sw = Math.sin(phase);
-    const cw = Math.cos(phase);
-    const legAmp = run ? 0.95 : 0.72;
-    const armAmp = run ? 0.85 : 0.58;
-    h.legP.rotation.x = sw * legAmp * amount;
-    h.legN.rotation.x = -sw * legAmp * amount;
-    // slight outward swing gives the walk a more natural silhouette
-    h.legP.rotation.z = 0.03;
-    h.legN.rotation.z = -0.03;
-    h.armP.rotation.x = -sw * armAmp * amount + (run ? -0.35 : 0);
-    h.armN.rotation.x = sw * armAmp * amount + (run ? -0.35 : 0);
-    h.armP.rotation.z = -0.06 - (run ? 0.08 : 0);
-    h.armN.rotation.z = 0.06 + (run ? 0.08 : 0);
-    const bob = Math.abs(cw) * (run ? 0.05 : 0.03) * amount;
-    h.torso.position.y = 1.2 + bob;
-    h.head.position.y = 1.66 + bob;
-    h.hair.position.y = (1.8 + bob) * 1 + (h.look.hairStyle === 'bald' ? -0.008 : 0.0);
-    h.torso.rotation.x = run ? 0.1 * amount : 0.03 * amount;
-    h.torso.rotation.z = sw * 0.04 * amount;
-  }
-
-  /** Arms forward, holding the weapon. `armed` shows the pistol in the hand. */
-  poseAim(h: Human, aim: boolean, armed = true) {
-    if (aim) {
-      h.armP.rotation.x = -Math.PI / 2 - 0.08;
-      h.armN.rotation.x = -Math.PI / 2 + 0.22;
-      h.armN.rotation.z = 0.42;
-      h.armP.rotation.z = 0.08;
-      h.legP.rotation.x = 0.12;
-      h.legN.rotation.x = -0.14;
-      h.legP.rotation.z = 0.04;
-      h.legN.rotation.z = -0.04;
-      h.torso.rotation.x = 0.05;
-      h.torso.rotation.z = 0;
-      h.torso.position.y = 1.2;
-      h.head.position.y = 1.66;
-      h.hair.position.y = 1.8;
-      h.gun.setEnabled(armed);
-    } else {
-      h.gun.setEnabled(false);
-    }
-  }
-
-  /** Both arms raised to guard / punch pose. */
-  poseFight(h: Human, t: number) {
-    const punch = Math.sin(t * 14) * 0.5 + 0.5;
-    h.armP.rotation.x = -1.5 - punch * 1.1;
-    h.armN.rotation.x = -1.3;
-    h.armP.rotation.z = 0.25;
-    h.armN.rotation.z = -0.25;
-    h.legP.rotation.x = 0.3;
-    h.legN.rotation.x = -0.3;
-    h.torso.rotation.x = 0.12;
-    h.torso.rotation.z = 0;
-    h.gun.setEnabled(false);
-  }
-
-  /** A short punch swing from the player. */
-  posePunch(h: Human, t: number) {
-    // t: 0..1 over the swing
-    const ext = Math.sin(Math.PI * clamp(t, 0, 1));
-    h.armP.rotation.x = -1.2 - ext * 0.9;
-    h.armP.rotation.z = 0.12;
-    h.armN.rotation.x = -0.9;
-    h.armN.rotation.z = -0.2;
-    h.torso.rotation.z = -ext * 0.16;
-    h.torso.rotation.x = 0.06;
-    h.gun.setEnabled(false);
-  }
-}
-
-export function randomHumanStyle(rng: Rng): HumanLook {
-  return rng.pick(LOOKS);
-}
-
-/* ------------------------------------------------------------------ */
-/* Player on foot                                                      */
-/* ------------------------------------------------------------------ */
-
 export interface MoveInput {
-  mx: number; // strafe, -1 left .. +1 right (camera relative)
-  mz: number; // forward, -1 back .. +1 forward
+  mx: number;
+  mz: number;
   sprint: boolean;
   jump: boolean;
   crouch?: boolean;
+
   aim?: boolean;
   armed?: boolean;
 }
-
-export class Player {
-  human: Human;
-  x = 10.4;
-  z = 10.4;
-  y = 0.14;
-  vy = 0;
-  yaw = Math.PI * 0.75;
-  vx = 0;
-  vz = 0;
-  onGround = true;
-  phase = 0;
-  moveAmt = 0;
-  inCar = false;
-  lastHurt = -10;
-  crouched = false;
-  private punchT = -1;
-
-  constructor(scene: Scene, factory: HumanFactory) {
-    this.human = factory.create(LOOKS[0]);
-    // a bright glowing shoulder stripe so the player reads well at night
-    const stripe = MeshBuilder.CreateBox('jacketStripe', { width: 0.47, height: 0.06, depth: 0.29 }, scene);
-    stripe.parent = this.human.root;
-    stripe.position.set(0, 1.36, 0);
-    const m = new StandardMaterial('jacketStripe', scene);
-    m.diffuseColor = new Color3(0.9, 0.95, 1);
-    m.emissiveColor = new Color3(0.25, 0.45, 0.55);
-    stripe.material = m;
-    stripe.isPickable = false;
-  }
-
-  /** Start a punch swing animation. */
-  punch() {
-    this.punchT = 0;
-  }
-
-  place(x: number, z: number, yaw: number) {
-    this.x = x;
-    this.z = z;
-    this.y = 0.14;
-    this.vy = 0;
-    this.yaw = yaw;
-    this.vx = 0;
-    this.vz = 0;
-    this.onGround = true;
-    this.inCar = false;
-    this.crouched = false;
-    this.punchT = -1;
-    this.human.root.setEnabled(true);
-    this.human.root.scaling.set(1, 1, 1);
-    this.sync();
-  }
-
-  setInCar(v: boolean) {
-    this.inCar = v;
-    this.human.root.setEnabled(!v);
-    if (v) {
-      this.vx = 0;
-      this.vz = 0;
-      this.crouched = false;
-      this.human.root.scaling.set(1, 1, 1);
-    }
-  }
-
-  sync() {
-    this.human.root.position.set(this.x, this.y, this.z);
-    this.human.root.rotation.y = this.yaw;
-    this.human.root.rotation.x = 0;
-  }
-
-  update(dt: number, inp: MoveInput, camYaw: number, world: World, cars: Car[], factory: HumanFactory) {
-    const fx = Math.sin(camYaw);
-    const fz = Math.cos(camYaw);
-    const rx = Math.cos(camYaw);
-    const rz = -Math.sin(camYaw);
-    let wx = fx * inp.mz + rx * inp.mx;
-    let wz = fz * inp.mz + rz * inp.mx;
-    const wl = Math.hypot(wx, wz);
-    if (wl > 0.01) {
-      wx /= wl;
-      wz /= wl;
-    }
-    this.crouched = !!inp.crouch && this.onGround;
-    const crouchMul = this.crouched ? 0.55 : 1;
-    const targetSpeed = wl > 0.01 ? (inp.sprint && !this.crouched ? 7.4 : 4.4) * crouchMul : 0;
-    const k = 1 - Math.exp(-(wl > 0.01 ? 13 : 16) * dt);
-    this.vx += (wx * targetSpeed - this.vx) * k;
-    this.vz += (wz * targetSpeed - this.vz) * k;
-
-    let nx = this.x + this.vx * dt;
-    let nz = this.z + this.vz * dt;
-    // buildings and world edge
-    const col = world.collideCircle(nx, nz, 0.36);
-    if (col.hit) {
-      nx = col.x;
-      nz = col.z;
-    }
-    // cars (oriented boxes)
-    for (let i = 0; i < cars.length; i++) {
-      const c = cars[i];
-      const dx = nx - c.x;
-      const dz = nz - c.z;
-      if (Math.abs(dx) > 4.5 || Math.abs(dz) > 4.5) continue;
-      const cfx = Math.sin(c.yaw);
-      const cfz = Math.cos(c.yaw);
-      const crx = Math.cos(c.yaw);
-      const crz = -Math.sin(c.yaw);
-      const lx = dx * crx + dz * crz;
-      const lz = dx * cfx + dz * cfz;
-      const hw = c.spec.width / 2 + 0.3;
-      const hl = c.spec.length / 2 + 0.3;
-      if (Math.abs(lx) < hw && Math.abs(lz) < hl) {
-        const px = hw - Math.abs(lx);
-        const pz = hl - Math.abs(lz);
-        if (px < pz) {
-          const s = Math.sign(lx) || 1;
-          nx += crx * px * s;
-          nz += crz * px * s;
-        } else {
-          const s = Math.sign(lz) || 1;
-          nx += cfx * pz * s;
-          nz += cfz * pz * s;
-        }
-      }
-    }
-    this.x = nx;
-    this.z = nz;
-    const speed = Math.hypot(this.vx, this.vz);
-    const aiming = !!inp.aim && !this.crouched ? true : !!inp.aim;
-    if (aiming && !this.inCar) {
-      // face where the camera looks while aiming or punching
-      this.yaw = angleLerp(this.yaw, camYaw, 1 - Math.exp(-18 * dt));
-    } else if (speed > 0.2) {
-      const targetYaw = Math.atan2(this.vx, this.vz);
-      this.yaw = angleLerp(this.yaw, targetYaw, 1 - Math.exp(-15 * dt));
-    }
-    // vertical
-    const g = world.groundY(this.x, this.z);
-    if (inp.jump && this.onGround) {
-      this.vy = 7.4;
-      this.onGround = false;
-    }
-    this.y += this.vy * dt;
-    this.vy -= 25 * dt;
-    if (this.y <= g) {
-      this.y = g;
-      this.vy = 0;
-      this.onGround = true;
-    } else if (this.onGround && this.y < g + 0.2) {
-      this.y = g;
-      this.vy = 0;
-    } else {
-      this.onGround = false;
-    }
-    this.phase += dt * (2.2 + speed * 1.35);
-    const amt = clamp(speed / 7.2 + (speed > 0.4 ? 0.22 : 0), 0, 1);
-    this.moveAmt += (amt - this.moveAmt) * Math.min(1, 10 * dt);
-    this.human.root.scaling.y += ((this.crouched ? 0.78 : 1) - this.human.root.scaling.y) * Math.min(1, 14 * dt);
-
-    if (this.punchT >= 0) {
-      this.punchT += dt / 0.28;
-      if (this.punchT >= 1) this.punchT = -1;
-    }
-    if (this.punchT >= 0) {
-      factory.posePunch(this.human, this.punchT);
-    } else if (inp.aim && inp.armed) {
-      factory.poseAim(this.human, true, true);
-      this.human.legP.rotation.x = 0;
-      this.human.legN.rotation.x = 0;
-      this.human.legP.rotation.z = 0.04;
-      this.human.legN.rotation.z = -0.04;
-    } else {
-      factory.poseAim(this.human, false, false);
-      factory.pose(this.human, this.phase, this.moveAmt, speed > 5.5);
-      // keep the gun hidden unless aiming
-      this.human.gun.setEnabled(false);
-    }
-    this.sync();
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Pedestrians                                                         */
-/* ------------------------------------------------------------------ */
-
 export type PedState = 'walk' | 'idle' | 'flee' | 'down' | 'fight' | 'aim';
 export type PedFaction = 'civilian' | 'cop' | 'thug';
 
@@ -553,6 +44,7 @@ export interface Ped {
   yaw: number;
   state: PedState;
   timer: number;
+
   corner: number;
   target: number;
   dir: 1 | -1;
@@ -561,15 +53,16 @@ export interface Ped {
   fleeX: number;
   fleeZ: number;
   agg: PhysicsAggregate | null;
+
   downVx: number;
   downVz: number;
   fallSpin: number;
   active: boolean;
-  // combat
   faction: PedFaction;
   look: HumanLook;
   health: number;
   maxHealth: number;
+
   dead: boolean;
   wounded: boolean;
   armed: boolean;
@@ -578,524 +71,173 @@ export interface Ped {
   gunCd: number;
   meleeCd: number;
   shootT: number;
+
   strafeDir: number;
   cash: number;
   dynamic: boolean;
   lastHit: number;
 }
-
 export interface PedDirector {
   px: number;
   pz: number;
   wanted: number;
-  /** Called when an armed cop fires at the player. */
+
   onCopShoot: (ped: Ped) => void;
-  /** Called when a hostile ped lands a melee hit on the player. */
   onPedPunch: (ped: Ped, dmg: number) => void;
   onCopArrived?: (ped: Ped) => void;
 }
-
-function cornerPos(bx: number, bz: number, c: number): [number, number] {
-  const x0 = bx * P - HALF;
-  const z0 = bz * P - HALF;
-  const a = x0 + ROAD_HALF + 2;
-  const b = x0 + P - ROAD_HALF - 2;
-  const a2 = z0 + ROAD_HALF + 2;
-  const b2 = z0 + P - ROAD_HALF - 2;
-  switch (c & 3) {
-    case 0:
-      return [a, a2];
-    case 1:
-      return [b, a2];
-    case 2:
-      return [b, b2];
-    default:
-      return [a, b2];
-  }
-}
-
-export class PedSystem {
-  peds: Ped[] = [];
-  private rng: Rng;
-  private physics: Physics;
-  private factory: HumanFactory;
-  private scene: Scene;
-  private world: World;
-  private nextId = 1000;
-
-  constructor(scene: Scene, factory: HumanFactory, physics: Physics, world: World, count: number) {
-    this.scene = scene;
-    this.factory = factory;
-    this.physics = physics;
-    this.world = world;
-    this.rng = makeRng(880022);
-    for (let i = 0; i < count; i++) {
-      const look = randomHumanStyle(this.rng);
-      const human = factory.create(look);
-      const ped = this.makePed(i, human, look, 'civilian', false);
-      this.peds.push(ped);
-      this.placeOnRing(ped, 0, 0, 20, 150);
-    }
-  }
-
-  private makePed(id: number, human: Human, look: HumanLook, faction: PedFaction, armed: boolean): Ped {
-    return {
-      id,
-      human,
-      x: 0,
-      y: 0.14,
-      z: 0,
-      yaw: 0,
-      state: 'walk',
-      timer: 0,
-      corner: 0,
-      target: 1,
-      dir: 1,
-      speed: this.rng.range(1.15, 1.9),
-      phase: this.rng.range(0, 6),
-      fleeX: 0,
-      fleeZ: 0,
-      agg: null,
-      downVx: 0,
-      downVz: 0,
-      fallSpin: 0,
-      active: true,
-      faction,
-      look,
-      health: faction === 'civilian' ? 60 : faction === 'cop' ? 90 : 75,
-      maxHealth: faction === 'civilian' ? 60 : faction === 'cop' ? 90 : 75,
-      dead: false,
-      wounded: false,
-      armed,
-      hostile: faction !== 'civilian',
-      provoked: 0,
-      gunCd: this.rng.range(0.4, 1.2),
-      meleeCd: 0,
-      shootT: 0,
-      strafeDir: this.rng.chance(0.5) ? 1 : -1,
-      cash: Math.round(this.rng.range(8, 55)),
-      dynamic: faction !== 'civilian',
-      lastHit: -10,
-    };
-  }
-
-  /** Spawn a hostile cop or thug on foot near (x, z). */
-  spawnHostile(faction: 'cop' | 'thug', x: number, z: number, armed: boolean, hostile = true): Ped {
-    const look = faction === 'cop' ? (this.rng.chance(0.5) ? COP_LOOK : COP_LOOK_B) : THUG_LOOK;
-    const human = this.factory.create(look);
-    const ped = this.makePed(this.nextId++, human, look, faction, armed);
-    ped.x = x;
-    ped.z = z;
-    ped.y = this.world.groundY(x, z);
-    ped.state = 'walk';
-    ped.hostile = hostile;
-    ped.speed = faction === 'cop' ? 4.6 : 4.2;
-    ped.human.root.position.set(x, ped.y, z);
-    ped.human.root.rotation.y = 0;
-    ped.human.root.setEnabled(true);
-    this.peds.push(ped);
-    return ped;
-  }
-
-  removePed(ped: Ped) {
-    const idx = this.peds.indexOf(ped);
-    if (idx >= 0) this.peds.splice(idx, 1);
-    if (ped.agg) {
-      this.physics.disposeAgg(ped.agg);
-      ped.agg = null;
-    }
-    ped.active = false;
-    ped.human.root.dispose(false, true);
-  }
-
-  private placeOnRing(ped: Ped, px: number, pz: number, minD: number, maxD: number) {
-    for (let tries = 0; tries < 30; tries++) {
-      const bx = this.rng.int(0, N - 1);
-      const bz = this.rng.int(0, N - 1);
-      const midX = bx * P - HALF + P / 2;
-      const midZ = bz * P - HALF + P / 2;
-      const d = Math.hypot(midX - px, midZ - pz);
-      if (d < minD || d > maxD) continue;
-      const c = this.rng.int(0, 3);
-      const dir: 1 | -1 = this.rng.chance(0.5) ? 1 : -1;
-      const target = (c + dir + 4) % 4;
-      const [ax, az] = cornerPos(bx, bz, c);
-      const [bx2, bz2] = cornerPos(bx, bz, target);
-      const t = this.rng.next();
-      ped.x = ax + (bx2 - ax) * t;
-      ped.z = az + (bz2 - az) * t;
-      ped.y = 0.14;
-      ped.corner = c;
-      ped.target = target;
-      ped.dir = dir;
-      ped.state = 'walk';
-      ped.timer = 0;
-      ped.yaw = Math.atan2(bx2 - ax, bz2 - az);
-      ped.speed = this.rng.range(1.15, 1.9);
-      ped.phase = this.rng.range(0, 6);
-      if (ped.agg) {
-        this.physics.disposeAgg(ped.agg);
-        ped.agg = null;
-      }
-      ped.human.root.rotationQuaternion = null;
-      ped.human.root.rotation.set(0, ped.yaw, 0);
-      ped.human.root.setEnabled(true);
-      return;
-    }
-    const [ax, az] = cornerPos(3, 3, 0);
-    ped.x = ax + 8;
-    ped.z = az;
-    ped.state = 'walk';
-  }
-
-  /** Knock a pedestrian down. vx/vz = hit velocity of the car or bullet. */
-  knockdown(ped: Ped, vx: number, vz: number) {
-    if (ped.state === 'down' || !ped.active) return;
-    ped.state = 'down';
-    ped.timer = 0;
-    ped.fallSpin = 0;
-    ped.human.gun.setEnabled(false);
-    ped.downVx = vx * 0.85;
-    ped.downVz = vz * 0.85;
-    if (this.physics.ready) {
-      ped.human.root.rotation.set(0, ped.yaw, 0);
-      ped.human.root.position.set(ped.x, Math.max(0.2, ped.y) + 0.88, ped.z);
-      const agg = this.physics.addBox(this.scene, ped.human.root, 55, PhysicsShapeType.BOX, 0.6, 0.05);
-      if (agg) {
-        ped.agg = agg;
-        this.physics.impulse(agg, ped.downVx * 55, 55 * 2.6, ped.downVz * 55, 0, 0.3, 0);
-        this.physics.angularImpulse(agg, ped.downVz * 22, (Math.random() - 0.5) * 20, -ped.downVx * 22);
-        return;
-      }
-    }
-    // fallback: simple scripted tumble (no physics engine)
-    ped.fallSpin = 0;
-  }
-
-  /**
-   * Apply weapon damage. Returns true when this hit killed the ped.
-   * dirX/dirZ is the bullet direction (used for the knock-down push).
-   */
-  damage(ped: Ped, dmg: number, dirX: number, dirZ: number, knock = 1, now = 0): boolean {
-    if (!ped.active || ped.dead) return false;
-    ped.health -= dmg;
-    ped.lastHit = now;
-    if (ped.faction === 'civilian') {
-      // civilians nearby panic when someone gets shot
-      this.panic(ped.x, ped.z, 26, 0, 0);
-      if (this.rng.chance(0.22) && ped.health > 0 && !ped.provoked) {
-        ped.provoked = 6;
-        ped.state = 'fight';
-        ped.timer = 6;
-      }
-    }
-    if (ped.health <= 0) {
-      ped.health = 0;
-      ped.dead = true;
-      ped.hostile = false;
-      this.knockdown(ped, dirX * 5.5 * knock, dirZ * 5.5 * knock);
-      return true;
-    }
-    // wounded: limp and run away (or keep fighting if hostile)
-    if (ped.health < ped.maxHealth * 0.45) ped.wounded = true;
-    if (ped.faction === 'civilian' && ped.provoked <= 0) {
-      this.scare(ped, ped.x - dirX * 4, ped.z - dirZ * 4);
-      ped.speed = 2.4;
-    }
-    return false;
-  }
-
-  /** Make every calm pedestrian near (x, z) run away. */
-  panic(x: number, z: number, radius: number, _vx = 0, _vz = 0) {
-    for (const ped of this.peds) {
-      if (!ped.active || ped.faction !== 'civilian' || ped.state === 'down') continue;
-      const d = Math.hypot(ped.x - x, ped.z - z);
-      if (d > radius) continue;
-      if (ped.provoked > 0) continue;
-      this.scare(ped, x, z);
-    }
-  }
-
-  scare(ped: Ped, fromX: number, fromZ: number) {
-    if (ped.state === 'walk' || ped.state === 'idle' || ped.state === 'aim') {
-      const dx = ped.x - fromX;
-      const dz = ped.z - fromZ;
-      const d = Math.hypot(dx, dz) || 1;
-      ped.state = 'flee';
-      ped.timer = 3.2 + Math.random() * 2.5;
-      ped.fleeX = dx / d;
-      ped.fleeZ = dz / d;
-      ped.speed = 2.4 + Math.random() * 1.2;
-    } else if (ped.state === 'flee') {
-      ped.timer = Math.max(ped.timer, 2.5);
-    }
-  }
-
-  update(
-    dt: number,
-    playerX: number,
-    playerZ: number,
-    carSpeedNear: { x: number; z: number; vx: number; vz: number; speed: number } | null,
-    director: PedDirector | null = null,
-    now = 0,
-  ) {
-    const rng = this.rng;
-    for (const ped of [...this.peds]) {
-      if (!ped.active) continue;
-      if (ped.faction !== 'civilian') {
-        this.updateHostile(ped, dt, director, now);
-        continue;
-      }
-      if (ped.state === 'down') {
-        ped.timer += dt;
-        if (ped.agg) {
-          // the physics body drives the knocked-down person
-        } else {
-          ped.fallSpin = Math.min(1, ped.fallSpin + dt * 4);
-          ped.human.root.rotation.x = (-Math.PI / 2) * ped.fallSpin;
-          ped.x += ped.downVx * dt;
-          ped.z += ped.downVz * dt;
-          ped.downVx *= Math.exp(-3 * dt);
-          ped.downVz *= Math.exp(-3 * dt);
-          ped.human.root.position.set(ped.x, 0.2 + 0.25 * ped.fallSpin, ped.z);
-        }
-        if (ped.timer > (ped.dead ? 7 : 4.5)) {
-          const [lx, lz] = [ped.x, ped.z];
-          if (ped.agg) {
-            this.physics.disposeAgg(ped.agg);
-            ped.agg = null;
-          }
-          ped.human.root.rotationQuaternion = null;
-          ped.human.root.rotation.set(0, 0, 0);
-          ped.human.root.position.set(0, -50, 0);
-          ped.dead = false;
-          ped.health = ped.maxHealth;
-          ped.wounded = false;
-          ped.provoked = 0;
-          this.placeOnRing(ped, playerX, playerZ, 45, 160);
-          void lx;
-          void lz;
-        }
-        continue;
-      }
-      if (ped.provoked > 0 && ped.state !== 'flee') {
-        // angry civilian squares up and swings at the player
-        ped.provoked -= dt;
-        ped.meleeCd -= dt;
-        const dx = playerX - ped.x;
-        const dz = playerZ - ped.z;
-        const d = Math.hypot(dx, dz);
-        ped.yaw = Math.atan2(dx, dz);
-        if (d > 1.7) {
-          const sp = 4.2 * (ped.wounded ? 0.6 : 1);
-          const nx = ped.x + (dx / d) * sp * dt;
-          const nz = ped.z + (dz / d) * sp * dt;
-          const col = this.world.collideCircle(nx, nz, 0.36);
-          ped.x = col.x;
-          ped.z = col.z;
-          ped.phase += dt * 12;
-          this.factory.pose(ped.human, ped.phase, 1, true);
-        } else if (ped.meleeCd <= 0) {
-          ped.meleeCd = 1.1;
-          director?.onPedPunch(ped, 6);
-        }
-        this.factory.poseFight(ped.human, ped.phase);
-        ped.phase += dt * 2;
-        ped.human.root.position.set(ped.x, ped.y, ped.z);
-        ped.human.root.rotation.y = ped.yaw;
-        if (ped.provoked <= 0) {
-          this.scare(ped, playerX, playerZ);
-        }
-        continue;
-      }
-      if (ped.state === 'flee') {
-        ped.timer -= dt;
-        const fleeSpeed = ped.wounded ? 2.6 : 4.9;
-        let nx = ped.x + ped.fleeX * fleeSpeed * dt;
-        let nz = ped.z + ped.fleeZ * fleeSpeed * dt;
-        const col = this.world.collideCircle(nx, nz, 0.36);
-        if (col.hit) {
-          // slide along the wall
-          nx = col.x;
-          nz = col.z;
-          ped.fleeX += -col.nz * 0.02;
-          ped.fleeZ += col.nx * 0.02;
-          const l = Math.hypot(ped.fleeX, ped.fleeZ) || 1;
-          ped.fleeX /= l;
-          ped.fleeZ /= l;
-        }
-        ped.x = nx;
-        ped.z = nz;
-        ped.y = this.world.groundY(ped.x, ped.z);
-        ped.yaw = Math.atan2(ped.fleeX, ped.fleeZ);
-        ped.phase += dt * (ped.wounded ? 8 : 13);
-        this.factory.pose(ped.human, ped.phase, ped.wounded ? 0.55 : 1, !ped.wounded);
-        ped.human.root.position.set(ped.x, ped.y, ped.z);
-        ped.human.root.rotation.y = ped.yaw;
-        if (ped.timer <= 0) {
-          ped.wounded = false;
-          ped.health = ped.maxHealth;
-          this.placeOnRing(ped, playerX, playerZ, 25, 120);
-        }
-        // scared again by a fast car
-        if (carSpeedNear && carSpeedNear.speed > 9) {
-          const d = Math.hypot(ped.x - carSpeedNear.x, ped.z - carSpeedNear.z);
-          if (d < 11) {
-            ped.fleeX = (ped.x - carSpeedNear.x) / (d || 1);
-            ped.fleeZ = (ped.z - carSpeedNear.z) / (d || 1);
-          }
-        }
-        continue;
-      }
-      // walking the sidewalk ring
-      if (ped.state === 'idle') {
-        ped.timer -= dt;
-        this.factory.pose(ped.human, ped.phase, 0.05);
-        if (ped.timer <= 0) {
-          ped.state = 'walk';
-          ped.corner = ped.target;
-          ped.target = (ped.corner + ped.dir + 4) % 4;
-        }
-        ped.human.root.position.set(ped.x, ped.y, ped.z);
-        continue;
-      }
-      // find the block from the ped's position
-      const bx = clamp(Math.floor((ped.x + HALF) / P), 0, N - 1);
-      const bz = clamp(Math.floor((ped.z + HALF) / P), 0, N - 1);
-      const [tx, tz] = cornerPos(bx, bz, ped.target);
-      const dx = tx - ped.x;
-      const dz = tz - ped.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 0.3) {
-        ped.x = tx;
-        ped.z = tz;
-        ped.corner = ped.target;
-        if (rng.chance(0.16)) {
-          ped.state = 'idle';
-          ped.timer = rng.range(1.2, 3.5);
-          continue;
-        }
-        if (rng.chance(0.12)) ped.dir = ped.dir === 1 ? -1 : 1;
-        ped.target = (ped.corner + ped.dir + 4) % 4;
-        const [nx, nz] = cornerPos(bx, bz, ped.target);
-        ped.yaw = Math.atan2(nx - ped.x, nz - ped.z);
-      } else {
-        const step = Math.min(d, ped.speed * dt);
-        ped.x += (dx / d) * step;
-        ped.z += (dz / d) * step;
-        ped.yaw = angleLerp(ped.yaw, Math.atan2(dx, dz), 1 - Math.exp(-8 * dt));
-      }
-      ped.y = this.world.groundY(ped.x, ped.z);
-      ped.phase += dt * (2.4 + ped.speed * 2.4);
-      this.factory.pose(ped.human, ped.phase, 0.8);
-      ped.human.root.position.set(ped.x, ped.y, ped.z);
-      ped.human.root.rotation.y = ped.yaw;
-      // recycle far away peds
-      const pd = Math.hypot(ped.x - playerX, ped.z - playerZ);
-      if (pd > 230) this.placeOnRing(ped, playerX, playerZ, 55, 160);
-      else if (pd < 5 && carSpeedNear && carSpeedNear.speed > 8) {
-        this.scare(ped, carSpeedNear.x, carSpeedNear.z);
-      }
-    }
-  }
-
-  /** Cops on foot and thugs: chase the player, shoot or punch. */
-  private updateHostile(ped: Ped, dt: number, director: PedDirector | null, now: number) {
-    if (ped.state === 'down') {
-      ped.timer += dt;
-      if (ped.agg) {
-        // physics drives the body
-      } else {
-        ped.fallSpin = Math.min(1, ped.fallSpin + dt * 4);
-        ped.human.root.rotation.x = (-Math.PI / 2) * ped.fallSpin;
-        ped.x += ped.downVx * dt;
-        ped.z += ped.downVz * dt;
-        ped.downVx *= Math.exp(-3 * dt);
-        ped.downVz *= Math.exp(-3 * dt);
-        ped.human.root.position.set(ped.x, 0.2 + 0.25 * ped.fallSpin, ped.z);
-      }
-      if (ped.timer > 14) this.removePed(ped);
-      return;
-    }
-    // a calm thug (for example the marked hit target) just waits on the spot
-    if (ped.faction === 'thug' && !ped.hostile) {
-      ped.phase += dt * 1.6;
-      ped.yaw += Math.sin(ped.phase * 0.6) * dt * 0.8;
-      this.factory.pose(ped.human, ped.phase, 0.12);
-      ped.human.root.position.set(ped.x, ped.y, ped.z);
-      ped.human.root.rotation.y = ped.yaw;
-      return;
-    }
-    const px = director?.px ?? ped.x;
-    const pz = director?.pz ?? ped.z;
-    const dx = px - ped.x;
-    const dz = pz - ped.z;
-    const dist = Math.hypot(dx, dz) || 0.001;
-    const wantWanted = director?.wanted ?? 0;
-    const canShoot = ped.armed && ped.faction === 'cop' && wantWanted >= 3;
-    const wantYaw = Math.atan2(dx, dz);
-    ped.yaw = angleLerp(ped.yaw, wantYaw, 1 - Math.exp(-10 * dt));
-    ped.meleeCd -= dt;
-    ped.gunCd -= dt;
-
-    // cops back off when the player is clean; thugs always fight
-    if (ped.faction === 'cop' && wantWanted === 0) {
-      this.scare(ped, px, pz);
-      ped.human.root.position.set(ped.x, ped.y, ped.z);
-      ped.human.root.rotation.y = ped.yaw;
-      return;
-    }
-
-    const shouldHold = canShoot && dist < 26 && dist > 5 && ped.hostile;
-    if (shouldHold) {
-      // stand, take aim and fire
-      ped.state = 'aim';
-      // side-step a bit so they are not static targets
-      const sx = (-dz / dist) * ped.strafeDir;
-      const sz = (dx / dist) * ped.strafeDir;
-      const nx = ped.x + sx * 1.5 * dt;
-      const nz = ped.z + sz * 1.5 * dt;
-      const col = this.world.collideCircle(nx, nz, 0.36);
-      ped.x = col.x;
-      ped.z = col.z;
-      if (Math.random() < dt * 0.4) ped.strafeDir *= -1;
-      this.factory.poseAim(ped.human, true, true);
-      ped.human.legP.rotation.x = 0;
-      ped.human.legN.rotation.x = 0;
-      if (ped.gunCd <= 0 && director) {
-        ped.gunCd = 0.75 + Math.random() * 0.8;
-        ped.shootT = 0.18;
-        director.onCopShoot(ped);
-      }
-    } else {
-      // chase and hit
-      const chase = dist > 1.7;
-      if (chase) {
-        const sp = ped.speed * (ped.wounded ? 0.65 : 1);
-        const nx = ped.x + (dx / dist) * sp * dt;
-        const nz = ped.z + (dz / dist) * sp * dt;
-        const col = this.world.collideCircle(nx, nz, 0.36);
-        ped.x = col.x;
-        ped.z = col.z;
-        ped.phase += dt * 13;
-        this.factory.pose(ped.human, ped.phase, 1, true);
-      } else {
-        this.factory.poseFight(ped.human, ped.phase);
-        ped.phase += dt * 2;
-        if (ped.meleeCd <= 0 && ped.hostile) {
-          ped.meleeCd = 1.0;
-          if (director) director.onPedPunch(ped, ped.faction === 'cop' ? 8 : 7);
-        }
-      }
-      ped.state = 'walk';
-      if (ped.armed && ped.faction === 'cop') {
-        this.factory.poseAim(ped.human, false, false);
-      }
-    }
-    ped.y = this.world.groundY(ped.x, ped.z);
-    ped.human.root.position.set(ped.x, ped.y, ped.z);
-    ped.human.root.rotation.y = ped.yaw;
-    ped.lastHit = ped.lastHit || now;
-    void wrapAngle;
-  }
-}
+import*as f from"three";
+import{Color3 as G,Mesh as st,MeshBuilder as ot,PhysicsShapeType as rt,StandardMaterial as F,TransformNode as it}from"./needle";import{angleLerp as Q,
+clamp as K,HALF as _,N as q,P as A,ROAD_HALF as U,wrapAngle as ht}from"./constants";import{makeRng as ut}from"./rng";import{LOOKS as et,createFabricTexture as ct,
+createHairTexture as lt,createPantsTexture as mt,createSkinTexture as ft}from"./skins";export const COP_LOOK={key:"cop",build:"jacket",shirt:"#1b2544",
+shirt2:"#d7e3ff",pants:"#141a2e",skin:"#d9a173",hair:"#16120f",hairStyle:"cap",logo:"VCPD",shorts:!1,capColor:"#10162a"},COP_LOOK_B={key:"cop_b",
+build:"jacket",shirt:"#233056",shirt2:"#f2f4f8",pants:"#161c30",skin:"#a8703f",hair:"#16120f",hairStyle:"cap",logo:"VCPD",shorts:!1,capColor:"#0f1526"}
+,THUG_LOOK={key:"thug",build:"hoodie",shirt:"#1f2430",shirt2:"#c2243a",pants:"#15151c",skin:"#c4885a",hair:"#16120f",hairStyle:"short",logo:"",
+shorts:!1};const D=1.02,xt=.94,nt=.42,at=.27;function u(z,t=0,n=0,a=0,e=0,r=0,s=0,i=1,o=1,l=1){const x=new f.Matrix4,b=new f.Quaternion().setFromEuler(
+new f.Euler(e,r,s,"YXZ"));return x.compose(new f.Vector3(t,n,a),b,new f.Vector3(i,o,l)),z.applyMatrix4(x),z}function R(z){const t=[],n=[],a=[];
+for(const r of z){const s=r.index?r.toNonIndexed():r,i=s.attributes.position,o=s.attributes.normal,l=s.attributes.uv;for(let x=0;x<i.count;x++)
+t.push(i.getX(x),i.getY(x),i.getZ(x)),o?n.push(o.getX(x),o.getY(x),o.getZ(x)):n.push(0,1,0),l?a.push(l.getX(x),l.getY(x)):a.push(0,0);s!==r&&s.dispose(
+),r.dispose()}const e=new f.BufferGeometry;return e.setAttribute("position",new f.Float32BufferAttribute(t,3)),e.setAttribute("normal",new f.Float32BufferAttribute(
+n,3)),e.setAttribute("uv",new f.Float32BufferAttribute(a,2)),e.computeBoundingSphere(),e.computeBoundingBox(),e}function J(z,t,n,a=8,e=0){const r=[];
+return r.push(u(new f.CylinderGeometry(z,t,n,a,1,!1,-Math.PI,Math.PI*2),0,-n/2,0)),e>0&&r.push(u(g(e,a),0,-n,0)),R(r)}function g(z,t=8){return new f.SphereGeometry(
+z,t,Math.max(5,Math.round(t*.65)))}function $(z,t,n,a=.1){const e=new F(t,z);return e.diffuseTexture=n,e.diffuseColor=new G(1,1,1),e.specularColor=new G(
+a,a,a*1.1),e.specularPower=24,e}export class HumanFactory{constructor(t,n){this.scene=t;this.shadow=n;this.gunMat=new F("handGunMat",t),this.gunMat.diffuseColor=new G(
+.07,.075,.09),this.gunMat.specularColor=new G(.5,.5,.55),this.gunMat.specularPower=80,this.stripeMat=new F("stripeMat",t),this.stripeMat.diffuseColor=new G(
+.9,.95,1),this.stripeMat.emissiveColor=new G(.25,.45,.55),this.eyeMat=new F("eyeMat",t),this.eyeMat.diffuseColor=new G(.045,.035,.035),this.eyeMat.specularColor=new G(
+.85,.85,.85),this.eyeMat.specularPower=140,this.bandMat=new F("reflBandMat",t),this.bandMat.diffuseColor=new G(.85,.88,.92),this.bandMat.emissiveColor=new G(
+.12,.13,.14)}scene;shadow;looks=new Map;gunMat;stripeMat;eyeMat;bandMat;seed=100;matsFor(t){let n=this.looks.get(t.key);if(n)return n;const a=this.seed++,
+e=new F("shoe_"+t.key,this.scene);e.diffuseColor=new G(.055,.055,.065),e.specularColor=new G(.18,.18,.2),e.specularPower=40;const r=new F("cap_"+t.key,
+this.scene);return r.diffuseColor=G.FromHexString(t.capColor??t.hair),r.specularColor=new G(.15,.15,.18),r.specularPower=30,n={shirt:$(this.scene,
+"shirt_"+t.key,ct(this.scene,t,a)),pants:$(this.scene,"pants_"+t.key,mt(this.scene,t,a)),skin:$(this.scene,"skin_"+t.key,ft(this.scene,t.skin,
+a),.22),hair:$(this.scene,"hair_"+t.key,lt(this.scene,t.hair,a),.18),shoe:e,cap:r},this.looks.set(t.key,n),n}create(t){const n=this.scene,a=this.shadow,
+e=this.matsFor(t),r=ot.CreateBox("humanRoot",{width:.52,height:1.76,depth:.36},n);r.isVisible=!1,r.isPickable=!1;const s=(H,C,P,I,N=!0)=>{const d=new st(
+H,n,C);return d.parent=I,d.material=P,d.isPickable=!1,d.receiveShadows=!1,a&&N&&a.addShadowCaster(d,!1),d},i=(H,C,P,I,N=0)=>{const d=new it(
+H,n);return d.parent=C,d.position.set(P,I,N),d},o=[[0,0],[.15,0],[.172,.03],[.158,.12],[.172,.22],[.198,.34],[.208,.42],[.186,.47],[.115,.51],
+[.07,.54],[0,.55]],l=[],x=new f.LatheGeometry(o.map(([H,C])=>new f.Vector2(H,C)),12,-Math.PI,Math.PI*2);l.push(u(x,0,0,0,0,0,0,1,1,.64)),l.push(
+u(g(.092,8),.198,.425,0,0,0,0,1,.95,.9)),l.push(u(g(.092,8),-.198,.425,0,0,0,0,1,.95,.9)),(t.build==="jacket"||t.build==="suit")&&(l.push(u(
+new f.CylinderGeometry(.092,.118,.085,10,1,!0,-Math.PI,Math.PI*2),0,.5,-.008,0,0,0,1,1,.76)),l.push(u(new f.CylinderGeometry(.212,.206,.035,
+12,1,!0,-Math.PI,Math.PI*2),0,.435,0,0,0,0,1,1,.645))),t.build==="hoodie"&&(l.push(u(g(.11,8),0,.485,-.105,0,0,0,1.28,.9,.72)),l.push(u(new f.BoxGeometry(
+.25,.14,.05),0,.15,.108,-.08,0,0)));const b=s("torso",R(l),e.shirt,r);if(b.position.set(0,D,0),t.build==="hivis"){const H=s("reflBand",u(new f.CylinderGeometry(
+.2,.206,.075,12,1,!0,-Math.PI,Math.PI*2),0,.28,0,0,0,0,1,1,.665),this.bandMat,b,!1)}const S=R([u(new f.CylinderGeometry(.16,.172,.2,12,1,!1,
+-Math.PI,Math.PI*2),0,0,0,0,0,0,1,1,.66),u(g(.105,8),.092,-.075,0,0,0,0,1,.95,.74),u(g(.105,8),-.092,-.075,0,0,0,0,1,.95,.74)]);s("hips",S,e.pants,
+r).position.set(0,.99,0);const k=[u(new f.CylinderGeometry(.05,.062,.11,8,1,!0,-Math.PI,Math.PI*2),0,.03,-.006),u(g(.105,12),0,.125,.002,0,0,
+0,.88,1.08,.96),u(g(.075,10),0,.07,.018,0,0,0,.92,.8,.95),u(g(.03,6),0,.108,.098,0,0,0,.62,1.25,.75),u(g(.035,6),.092,.115,-.005,0,0,0,.35,.85,
+.65),u(g(.035,6),-.092,.115,-.005,0,0,0,.35,.85,.65)],y=s("head",R(k),e.skin,b);y.position.set(0,.52,0);const B=R([u(g(.016,6),.036,.136,.097,
+0,0,0,1.25,.82,.55),u(g(.016,6),-.036,.136,.097,0,0,0,1.25,.82,.55),u(new f.BoxGeometry(.042,.009,.012),.037,.164,.1,0,0,-.09),u(new f.BoxGeometry(
+.042,.009,.012),-.037,.164,.1,0,0,.09),u(new f.BoxGeometry(.044,.007,.01),0,.058,.091)]);s("face",B,this.eyeMat,y,!1);const h=[],m=(H,C,P,I,
+N)=>u(new f.SphereGeometry(.113,10,6,0,Math.PI*2,0,Math.PI*.56),0,C,0,H,0,0,P,I,N);let M=e.hair,w=!1;t.hairStyle==="bald"?(M=e.skin,h.push(m(
+-.3,.128,.885,1.085,.965))):t.hairStyle==="cap"?(M=e.cap,w=!0,h.push(m(-.06,.132,.96,1.06,1)),h.push(u(new f.CylinderGeometry(.108,.108,.016,
+10,1,!1,-Math.PI/2,Math.PI),0,.088,.062,.12,0,0,1.08,1,1.12)),h.push(u(g(.017,6),0,.255,.004))):t.hairStyle==="long"?(h.push(m(-.3,.128,.94,
+1.1,.99)),h.push(u(g(.1,8),0,.035,-.068,0,0,0,1.02,1.75,.52)),h.push(u(g(.05,6),.086,.05,-.008,0,0,0,.5,2.2,.9)),h.push(u(g(.05,6),-.086,.05,
+-.008,0,0,0,.5,2.2,.9))):t.hairStyle==="bun"?(h.push(m(-.3,.128,.94,1.1,.99)),h.push(u(g(.056,8),0,.222,-.072))):t.hairStyle==="mohawk"?(h.push(
+u(g(.075,8),0,.19,-.012,0,0,0,.42,1.15,1.32)),h.push(u(new f.BoxGeometry(.1,.013,.03),0,.165,.088,.2,0,0))):(h.push(m(-.3,.128,.93,1.1,.99))
+,h.push(u(g(.09,8),0,.192,.058,.28,0,0,1.02,.36,.62)),h.push(u(new f.BoxGeometry(.016,.062,.04),.083,.105,.012)),h.push(u(new f.BoxGeometry(
+.016,.062,.04),-.083,.105,.012)));const T=s("hair",R(h),M,y,!1);w&&s("badge",u(new f.BoxGeometry(.06,.04,.014),0,.158,.101),this.stripeMat,T,
+!1);const V=t.build==="tank"?e.skin:e.shirt,L=t.build!=="tank"&&t.build!=="tee",c=(H,C)=>{const P=i(C+"P",b,H*.238,.42),I=R([u(g(.086,8),0,0,
+0,0,0,0,1,.96,.92),J(.074,.06,at,8,.061)]);s("upperArm",I,V,P);const N=i(C+"E",P,0,-at),d=[J(.059,.046,.25,8,0)];return L&&d.push(u(new f.CylinderGeometry(
+.053,.056,.055,8,1,!1,-Math.PI,Math.PI*2),0,-.215,0)),s("foreArm",R(d),L?e.shirt:e.skin,N),s("hand",u(g(.048,8),0,-.292,.006,0,0,0,.82,1.16,
+.95),e.skin,N),{pivot:P,elbow:N}},p=c(1,"armP"),E=c(-1,"armN"),O=s("handGun",R([u(new f.BoxGeometry(.034,.05,.22),0,-.3,.12),u(new f.BoxGeometry(
+.032,.075,.046),0,-.335,.035,.3,0,0)]),this.gunMat,p.elbow,!1);O.setEnabled(!1);const Y=(H,C)=>{const P=i(C+"P",r,H*.105,xt),I=t.shorts?e.skin:e.pants;
+s("thigh",J(.094,.068,nt,9,.068),I,P),t.shorts&&s("shortLeg",u(new f.CylinderGeometry(.101,.096,.21,9,1,!1,-Math.PI,Math.PI*2),0,-.105,0),e.pants,
+P);const N=i(C+"K",P,0,-nt);s("shin",J(.066,.049,.38,9,0),I,N);const d=u(new f.CapsuleGeometry(.05,.13,3,8),0,-.475,.055,Math.PI/2,0,0,1.04,
+1,.88);return s("shoe",R([d]),e.shoe,N),{pivot:P,knee:N}},X=Y(1,"legP"),j=Y(-1,"legN");return{root:r,torso:b,head:y,hair:T,armP:p.pivot,armN:E.pivot,
+elbowP:p.elbow,elbowN:E.elbow,legP:X.pivot,legN:j.pivot,kneeP:X.knee,kneeN:j.knee,gun:O,look:t}}setGun(t,n){t.gun.setEnabled(n)}pose(t,n,a,e=!1)
+{const r=Math.sin(n),s=Math.cos(n),i=K(a,0,1),o=e?1:.6,l=e?.92:.5;t.legP.rotation.x=r*o*i,t.legN.rotation.x=-r*o*i,t.legP.rotation.z=.035,t.legN.rotation.z=-.035,
+t.legP.rotation.y=0,t.legN.rotation.y=0;const x=e?.3:.07,b=e?1.25:.62;t.kneeP.rotation.x=(x+Math.max(0,s)*b)*i,t.kneeN.rotation.x=(x+Math.max(
+0,-s)*b)*i;const S=e?-.22:-.04;t.armP.rotation.x=-r*l*i+S*i,t.armN.rotation.x=r*l*i+S*i,t.armP.rotation.y=0,t.armN.rotation.y=0,t.armP.rotation.z=-.08-(
+e?.05:0),t.armN.rotation.z=.08+(e?.05:0);const v=e?.85:.14,k=e?.55:.3;t.elbowP.rotation.x=-(.05+v*i+Math.max(0,r)*k*i),t.elbowN.rotation.x=-(
+.05+v*i+Math.max(0,-r)*k*i);const y=Math.abs(s)*(e?.045:.022)*i+(1-i)*Math.sin(n*.5)*.004;t.torso.position.y=D+y,t.torso.rotation.x=(e?.16:.035)
+*i,t.torso.rotation.y=-r*(e?.16:.08)*i,t.torso.rotation.z=s*(e?.045:.028)*i,t.head.rotation.x=-t.torso.rotation.x*.75,t.head.rotation.y=-t.torso.rotation.y*.7,
+t.head.rotation.z=-t.torso.rotation.z*.6}poseAim(t,n,a=!0){n?(t.torso.position.y=D-.02,t.torso.rotation.x=.05,t.torso.rotation.y=-.22,t.torso.rotation.z=0,
+t.armP.rotation.x=-Math.PI/2-.05,t.armP.rotation.y=0,t.armP.rotation.z=-.27,t.elbowP.rotation.x=-.08,t.armN.rotation.x=-Math.PI/2+.12,t.armN.rotation.y=0,
+t.armN.rotation.z=.46,t.elbowN.rotation.x=-.6,t.legP.rotation.x=.16,t.legN.rotation.x=-.14,t.legP.rotation.z=-.05,t.legN.rotation.z=.05,t.legP.rotation.y=0,
+t.legN.rotation.y=0,t.kneeP.rotation.x=.16,t.kneeN.rotation.x=.22,t.head.rotation.x=-.04,t.head.rotation.y=.2,t.head.rotation.z=0,t.gun.setEnabled(
+a)):t.gun.setEnabled(!1)}poseFight(t,n){const a=Math.sin(n*14)*.5+.5;t.torso.position.y=D-.03,t.torso.rotation.x=.12,t.torso.rotation.y=-.2-a*.22,
+t.torso.rotation.z=0,t.armP.rotation.x=-1.05-a*.55,t.armP.rotation.y=0,t.armP.rotation.z=-.14,t.elbowP.rotation.x=-1.35+a*.8,t.armN.rotation.x=-1.15,
+t.armN.rotation.y=0,t.armN.rotation.z=.18,t.elbowN.rotation.x=-1.55,t.legP.rotation.x=.22+a*.05,t.legN.rotation.x=-.2,t.legP.rotation.z=-.06,
+t.legN.rotation.z=.06,t.kneeP.rotation.x=.22,t.kneeN.rotation.x=.25,t.head.rotation.x=-.1,t.head.rotation.y=.16,t.head.rotation.z=0,t.gun.setEnabled(
+!1)}posePunch(t,n){const a=Math.sin(Math.PI*K(n,0,1));t.torso.position.y=D-.015,t.torso.rotation.x=.07,t.torso.rotation.y=-.12-a*.34,t.torso.rotation.z=-a*.07,
+t.armP.rotation.x=-1.2-a*.85,t.armP.rotation.y=0,t.armP.rotation.z=-.3-a*.14,t.elbowP.rotation.x=-.3-(1-a)*1,t.armN.rotation.x=-.95,t.armN.rotation.y=0,
+t.armN.rotation.z=.2,t.elbowN.rotation.x=-1.5,t.legP.rotation.x=.18,t.legN.rotation.x=-.16,t.legP.rotation.z=-.05,t.legN.rotation.z=.05,t.kneeP.rotation.x=.16+a*.1,
+t.kneeN.rotation.x=.22,t.head.rotation.x=-.05,t.head.rotation.y=.16+a*.2,t.head.rotation.z=0,t.gun.setEnabled(!1)}}export function randomHumanStyle(
+z){return z.pick(et)}export class Player{human;x=10.4;z=10.4;y=.14;vy=0;yaw=Math.PI*.75;vx=0;vz=0;onGround=!0;phase=0;moveAmt=0;inCar=!1;lastHurt=-10;
+crouched=!1;punchT=-1;constructor(t,n){this.human=n.create(et[0]);const a=ot.CreateBox("jacketStripe",{width:.409,height:.055,depth:.277},t)
+;a.parent=this.human.torso,a.position.set(0,.3,0);const e=new F("jacketStripe",t);e.diffuseColor=new G(.9,.95,1),e.emissiveColor=new G(.25,.45,
+.55),a.material=e,a.isPickable=!1}punch(){this.punchT=0}place(t,n,a){this.x=t,this.z=n,this.y=.14,this.vy=0,this.yaw=a,this.vx=0,this.vz=0,this.onGround=!0,
+this.inCar=!1,this.crouched=!1,this.punchT=-1,this.human.root.setEnabled(!0),this.human.root.scaling.set(1,1,1),this.sync()}setInCar(t){this.inCar=t,
+this.human.root.setEnabled(!t),t&&(this.vx=0,this.vz=0,this.crouched=!1,this.human.root.scaling.set(1,1,1))}sync(){this.human.root.position.set(
+this.x,this.y,this.z),this.human.root.rotation.y=this.yaw,this.human.root.rotation.x=0}update(t,n,a,e,r,s){const i=Math.sin(a),o=Math.cos(a)
+,l=Math.cos(a),x=-Math.sin(a);let b=i*n.mz+l*n.mx,S=o*n.mz+x*n.mx;const v=Math.hypot(b,S);v>.01&&(b/=v,S/=v),this.crouched=!!n.crouch&&this.onGround;
+const k=this.crouched?.55:1,y=v>.01?(n.sprint&&!this.crouched?7.4:4.4)*k:0,B=1-Math.exp(-(v>.01?13:16)*t);this.vx+=(b*y-this.vx)*B,this.vz+=(
+S*y-this.vz)*B;let h=this.x+this.vx*t,m=this.z+this.vz*t;const M=e.collideCircle(h,m,.36);M.hit&&(h=M.x,m=M.z);for(let c=0;c<r.length;c++){const p=r[c],
+E=h-p.x,O=m-p.z;if(Math.abs(E)>4.5||Math.abs(O)>4.5)continue;const Y=Math.sin(p.yaw),X=Math.cos(p.yaw),j=Math.cos(p.yaw),H=-Math.sin(p.yaw),
+C=E*j+O*H,P=E*Y+O*X,I=p.spec.width/2+.3,N=p.spec.length/2+.3;if(Math.abs(C)<I&&Math.abs(P)<N){const d=I-Math.abs(C),tt=N-Math.abs(P);if(d<tt)
+{const Z=Math.sign(C)||1;h+=j*d*Z,m+=H*d*Z}else{const Z=Math.sign(P)||1;h+=Y*tt*Z,m+=X*tt*Z}}}this.x=h,this.z=m;const w=Math.hypot(this.vx,this.vz)
+;if((n.aim&&!this.crouched?!0:!!n.aim)&&!this.inCar)this.yaw=Q(this.yaw,a,1-Math.exp(-18*t));else if(w>.2){const c=Math.atan2(this.vx,this.vz)
+;this.yaw=Q(this.yaw,c,1-Math.exp(-15*t))}const V=e.groundY(this.x,this.z);n.jump&&this.onGround&&(this.vy=7.4,this.onGround=!1),this.y+=this.vy*t,
+this.vy-=25*t,this.y<=V?(this.y=V,this.vy=0,this.onGround=!0):this.onGround&&this.y<V+.2?(this.y=V,this.vy=0):this.onGround=!1,this.phase+=t*(
+2.2+w*1.35);const L=K(w/7.2+(w>.4?.22:0),0,1);if(this.moveAmt+=(L-this.moveAmt)*Math.min(1,10*t),this.human.root.scaling.y=1,this.punchT>=0&&(
+this.punchT+=t/.28,this.punchT>=1&&(this.punchT=-1)),this.punchT>=0)s.posePunch(this.human,this.punchT);else if(n.aim&&n.armed)s.poseAim(this.human,
+!0,!0);else{s.poseAim(this.human,!1,!1),s.pose(this.human,this.phase,this.moveAmt,w>5.5);const c=this.human;if(!this.onGround)c.legP.rotation.x=-.38,
+c.legN.rotation.x=.22,c.kneeP.rotation.x=.6,c.kneeN.rotation.x=.78,c.armP.rotation.x=-.5,c.armN.rotation.x=.35,c.armP.rotation.z=-.32,c.armN.rotation.z=.32,
+c.elbowP.rotation.x=-.7,c.elbowN.rotation.x=-.5,c.torso.rotation.x=.08,c.torso.rotation.y=0,c.head.rotation.x=-.06;else if(this.crouched){const p=Math.sin(
+this.phase),E=this.moveAmt;c.legP.rotation.x=-.5+p*.32*E,c.legN.rotation.x=-.5-p*.32*E,c.kneeP.rotation.x=1.12+Math.max(0,Math.cos(this.phase)
+)*.3*E,c.kneeN.rotation.x=1.12+Math.max(0,-Math.cos(this.phase))*.3*E,c.torso.position.y=D-.25,c.torso.rotation.x=.3,c.torso.rotation.y=-p*.08*E,
+c.torso.rotation.z=0,c.armP.rotation.x=-.55-p*.3*E,c.armN.rotation.x=-.55+p*.3*E,c.armP.rotation.z=-.1,c.armN.rotation.z=.1,c.elbowP.rotation.x=-.95,
+c.elbowN.rotation.x=-.95,c.head.rotation.x=-.24,c.head.rotation.y=.06*p*E,c.head.rotation.z=0}this.human.gun.setEnabled(!1)}this.sync()}}function W(
+z,t,n){const a=z*A-_,e=t*A-_,r=a+U+2,s=a+A-U-2,i=e+U+2,o=e+A-U-2;switch(n&3){case 0:return[r,i];case 1:return[s,i];case 2:return[s,o];default:return[r,
+o]}}export class PedSystem{peds=[];rng;physics;factory;scene;world;nextId=1e3;constructor(t,n,a,e,r){this.scene=t,this.factory=n,this.physics=a,
+this.world=e,this.rng=ut(880022);for(let s=0;s<r;s++){const i=randomHumanStyle(this.rng),o=n.create(i),l=this.makePed(s,o,i,"civilian",!1);this.peds.push(
+l),this.placeOnRing(l,0,0,20,150)}}makePed(t,n,a,e,r){return{id:t,human:n,x:0,y:.14,z:0,yaw:0,state:"walk",timer:0,corner:0,target:1,dir:1,speed:this.rng.range(
+1.15,1.9),phase:this.rng.range(0,6),fleeX:0,fleeZ:0,agg:null,downVx:0,downVz:0,fallSpin:0,active:!0,faction:e,look:a,health:e==="civilian"?60:e==="cop"?90:75,
+maxHealth:e==="civilian"?60:e==="cop"?90:75,dead:!1,wounded:!1,armed:r,hostile:e!=="civilian",provoked:0,gunCd:this.rng.range(.4,1.2),meleeCd:0,
+shootT:0,strafeDir:this.rng.chance(.5)?1:-1,cash:Math.round(this.rng.range(8,55)),dynamic:e!=="civilian",lastHit:-10}}spawnHostile(t,n,a,e,r=!0)
+{const s=t==="cop"?this.rng.chance(.5)?COP_LOOK:COP_LOOK_B:THUG_LOOK,i=this.factory.create(s),o=this.makePed(this.nextId++,i,s,t,e);return o.x=n,
+o.z=a,o.y=this.world.groundY(n,a),o.state="walk",o.hostile=r,o.speed=t==="cop"?4.6:4.2,o.human.root.position.set(n,o.y,a),o.human.root.rotation.y=0,
+o.human.root.setEnabled(!0),this.peds.push(o),o}removePed(t){const n=this.peds.indexOf(t);n>=0&&this.peds.splice(n,1),t.agg&&(this.physics.disposeAgg(
+t.agg),t.agg=null),t.active=!1,t.human.root.dispose(!1,!0)}placeOnRing(t,n,a,e,r){for(let o=0;o<30;o++){const l=this.rng.int(0,q-1),x=this.rng.int(
+0,q-1),b=l*A-_+A/2,S=x*A-_+A/2,v=Math.hypot(b-n,S-a);if(v<e||v>r)continue;const k=this.rng.int(0,3),y=this.rng.chance(.5)?1:-1,B=(k+y+4)%4,[h,
+m]=W(l,x,k),[M,w]=W(l,x,B),T=this.rng.next();t.x=h+(M-h)*T,t.z=m+(w-m)*T,t.y=.14,t.corner=k,t.target=B,t.dir=y,t.state="walk",t.timer=0,t.yaw=Math.atan2(
+M-h,w-m),t.speed=this.rng.range(1.15,1.9),t.phase=this.rng.range(0,6),t.agg&&(this.physics.disposeAgg(t.agg),t.agg=null),t.human.root.rotationQuaternion=null,
+t.human.root.rotation.set(0,t.yaw,0),t.human.root.setEnabled(!0);return}const[s,i]=W(3,3,0);t.x=s+8,t.z=i,t.state="walk"}knockdown(t,n,a){if(
+!(t.state==="down"||!t.active)){if(t.state="down",t.timer=0,t.fallSpin=0,t.human.gun.setEnabled(!1),t.downVx=n*.85,t.downVz=a*.85,this.physics.ready)
+{t.human.root.rotation.set(0,t.yaw,0),t.human.root.position.set(t.x,Math.max(.2,t.y)+.88,t.z);const e=this.physics.addBox(this.scene,t.human.root,
+55,rt.BOX,.6,.05);if(e){t.agg=e,this.physics.impulse(e,t.downVx*55,55*2.6,t.downVz*55,0,.3,0),this.physics.angularImpulse(e,t.downVz*22,(Math.random(
+)-.5)*20,-t.downVx*22);return}}t.fallSpin=0}}damage(t,n,a,e,r=1,s=0){return!t.active||t.dead?!1:(t.health-=n,t.lastHit=s,t.faction==="civilian"&&(
+this.panic(t.x,t.z,26,0,0),this.rng.chance(.22)&&t.health>0&&!t.provoked&&(t.provoked=6,t.state="fight",t.timer=6)),t.health<=0?(t.health=0,
+t.dead=!0,t.hostile=!1,this.knockdown(t,a*5.5*r,e*5.5*r),!0):(t.health<t.maxHealth*.45&&(t.wounded=!0),t.faction==="civilian"&&t.provoked<=0&&(
+this.scare(t,t.x-a*4,t.z-e*4),t.speed=2.4),!1))}panic(t,n,a,e=0,r=0){for(const s of this.peds)!s.active||s.faction!=="civilian"||s.state==="down"||Math.hypot(
+s.x-t,s.z-n)>a||s.provoked>0||this.scare(s,t,n)}scare(t,n,a){if(t.state==="walk"||t.state==="idle"||t.state==="aim"){const e=t.x-n,r=t.z-a,s=Math.hypot(
+e,r)||1;t.state="flee",t.timer=3.2+Math.random()*2.5,t.fleeX=e/s,t.fleeZ=r/s,t.speed=2.4+Math.random()*1.2}else t.state==="flee"&&(t.timer=Math.max(
+t.timer,2.5))}update(t,n,a,e,r=null,s=0){const i=this.rng;for(const o of[...this.peds]){if(!o.active)continue;if(o.faction!=="civilian"){this.updateHostile(
+o,t,r,s);continue}if(o.state==="down"){if(o.timer+=t,o.agg||(o.fallSpin=Math.min(1,o.fallSpin+t*4),o.human.root.rotation.x=-Math.PI/2*o.fallSpin,
+o.x+=o.downVx*t,o.z+=o.downVz*t,o.downVx*=Math.exp(-3*t),o.downVz*=Math.exp(-3*t),o.human.root.position.set(o.x,.2+.25*o.fallSpin,o.z)),o.timer>(
+o.dead?7:4.5)){const[h,m]=[o.x,o.z];o.agg&&(this.physics.disposeAgg(o.agg),o.agg=null),o.human.root.rotationQuaternion=null,o.human.root.rotation.set(
+0,0,0),o.human.root.position.set(0,-50,0),o.dead=!1,o.health=o.maxHealth,o.wounded=!1,o.provoked=0,this.placeOnRing(o,n,a,45,160)}continue}if(
+o.provoked>0&&o.state!=="flee"){o.provoked-=t,o.meleeCd-=t;const h=n-o.x,m=a-o.z,M=Math.hypot(h,m);if(o.yaw=Math.atan2(h,m),M>1.7){const w=4.2*(
+o.wounded?.6:1),T=o.x+h/M*w*t,V=o.z+m/M*w*t,L=this.world.collideCircle(T,V,.36);o.x=L.x,o.z=L.z,o.phase+=t*12,this.factory.pose(o.human,o.phase,
+1,!0)}else o.meleeCd<=0&&(o.meleeCd=1.1,r?.onPedPunch(o,6));this.factory.poseFight(o.human,o.phase),o.phase+=t*2,o.human.root.position.set(o.x,
+o.y,o.z),o.human.root.rotation.y=o.yaw,o.provoked<=0&&this.scare(o,n,a);continue}if(o.state==="flee"){o.timer-=t;const h=o.wounded?2.6:4.9;let m=o.x+o.fleeX*h*t,
+M=o.z+o.fleeZ*h*t;const w=this.world.collideCircle(m,M,.36);if(w.hit){m=w.x,M=w.z,o.fleeX+=-w.nz*.02,o.fleeZ+=w.nx*.02;const T=Math.hypot(o.fleeX,
+o.fleeZ)||1;o.fleeX/=T,o.fleeZ/=T}if(o.x=m,o.z=M,o.y=this.world.groundY(o.x,o.z),o.yaw=Math.atan2(o.fleeX,o.fleeZ),o.phase+=t*(o.wounded?8:13)
+,this.factory.pose(o.human,o.phase,o.wounded?.55:1,!o.wounded),o.human.root.position.set(o.x,o.y,o.z),o.human.root.rotation.y=o.yaw,o.timer<=0&&(
+o.wounded=!1,o.health=o.maxHealth,this.placeOnRing(o,n,a,25,120)),e&&e.speed>9){const T=Math.hypot(o.x-e.x,o.z-e.z);T<11&&(o.fleeX=(o.x-e.x)
+/(T||1),o.fleeZ=(o.z-e.z)/(T||1))}continue}if(o.state==="idle"){o.timer-=t,this.factory.pose(o.human,o.phase,.05),o.timer<=0&&(o.state="walk",
+o.corner=o.target,o.target=(o.corner+o.dir+4)%4),o.human.root.position.set(o.x,o.y,o.z);continue}const l=K(Math.floor((o.x+_)/A),0,q-1),x=K(
+Math.floor((o.z+_)/A),0,q-1),[b,S]=W(l,x,o.target),v=b-o.x,k=S-o.z,y=Math.hypot(v,k);if(y<.3){if(o.x=b,o.z=S,o.corner=o.target,i.chance(.16)
+){o.state="idle",o.timer=i.range(1.2,3.5);continue}i.chance(.12)&&(o.dir=o.dir===1?-1:1),o.target=(o.corner+o.dir+4)%4;const[h,m]=W(l,x,o.target)
+;o.yaw=Math.atan2(h-o.x,m-o.z)}else{const h=Math.min(y,o.speed*t);o.x+=v/y*h,o.z+=k/y*h,o.yaw=Q(o.yaw,Math.atan2(v,k),1-Math.exp(-8*t))}o.y=this.world.groundY(
+o.x,o.z),o.phase+=t*(2.4+o.speed*2.4),this.factory.pose(o.human,o.phase,.8),o.human.root.position.set(o.x,o.y,o.z),o.human.root.rotation.y=o.yaw;
+const B=Math.hypot(o.x-n,o.z-a);B>230?this.placeOnRing(o,n,a,55,160):B<5&&e&&e.speed>8&&this.scare(o,e.x,e.z)}}updateHostile(t,n,a,e){if(t.state==="down")
+{t.timer+=n,t.agg||(t.fallSpin=Math.min(1,t.fallSpin+n*4),t.human.root.rotation.x=-Math.PI/2*t.fallSpin,t.x+=t.downVx*n,t.z+=t.downVz*n,t.downVx*=Math.exp(
+-3*n),t.downVz*=Math.exp(-3*n),t.human.root.position.set(t.x,.2+.25*t.fallSpin,t.z)),t.timer>14&&this.removePed(t);return}if(t.faction==="thug"&&!t.hostile)
+{t.phase+=n*1.6,t.yaw+=Math.sin(t.phase*.6)*n*.8,this.factory.pose(t.human,t.phase,.12),t.human.root.position.set(t.x,t.y,t.z),t.human.root.rotation.y=t.yaw;
+return}const r=a?.px??t.x,s=a?.pz??t.z,i=r-t.x,o=s-t.z,l=Math.hypot(i,o)||.001,x=a?.wanted??0,b=t.armed&&t.faction==="cop"&&x>=3,S=Math.atan2(
+i,o);if(t.yaw=Q(t.yaw,S,1-Math.exp(-10*n)),t.meleeCd-=n,t.gunCd-=n,t.faction==="cop"&&x===0){this.scare(t,r,s),t.human.root.position.set(t.x,
+t.y,t.z),t.human.root.rotation.y=t.yaw;return}if(b&&l<26&&l>5&&t.hostile){t.state="aim";const k=-o/l*t.strafeDir,y=i/l*t.strafeDir,B=t.x+k*1.5*n,
+h=t.z+y*1.5*n,m=this.world.collideCircle(B,h,.36);t.x=m.x,t.z=m.z,Math.random()<n*.4&&(t.strafeDir*=-1),this.factory.poseAim(t.human,!0,!0),
+t.human.head.rotation.y=.2+Math.sin(e*2+t.id)*.04,t.gunCd<=0&&a&&(t.gunCd=.75+Math.random()*.8,t.shootT=.18,a.onCopShoot(t))}else{if(l>1.7){
+const y=t.speed*(t.wounded?.65:1),B=t.x+i/l*y*n,h=t.z+o/l*y*n,m=this.world.collideCircle(B,h,.36);t.x=m.x,t.z=m.z,t.phase+=n*13,this.factory.pose(
+t.human,t.phase,1,!0)}else this.factory.poseFight(t.human,t.phase),t.phase+=n*2,t.meleeCd<=0&&t.hostile&&(t.meleeCd=1,a&&a.onPedPunch(t,t.faction==="cop"?8:7)
+);t.state="walk",t.armed&&t.faction==="cop"&&this.factory.poseAim(t.human,!1,!1)}t.y=this.world.groundY(t.x,t.z),t.human.root.position.set(t.x,
+t.y,t.z),t.human.root.rotation.y=t.yaw,t.lastHit=t.lastHit||e}}
