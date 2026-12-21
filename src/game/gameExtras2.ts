@@ -61,6 +61,7 @@ export const GameExtras2 = {
     this.settings = { ...this.settings, ...patch };
     this.applySettings();
     if (this.fx) this.fx.bloodEnabled = this.settings.blood;
+    if (patch.quality && this.engine?.setPostQuality) this.engine.setPostQuality(patch.quality);
     this.saveNow(false);
     this.pushHud(true);
   },
@@ -519,6 +520,7 @@ export const GameExtras2 = {
       } else if (car.wrecked) {
         stepPhysicsCar(car, dt, this.world);
         car.wreckT += dt;
+        this.updateCarFx(car, dt);
         continue;
       } else {
         let inp: CarInput = NO_INPUT;
@@ -528,6 +530,7 @@ export const GameExtras2 = {
         stepCar(car, inp, dt);
       }
       const res = resolveCarWorld(car, this.world);
+      this.updateCarFx(car, dt);
       if (res.impact > 4) {
         this.damageCar(car, (res.impact - 4) * 1.5, 'wall');
         if (car.isPlayer && res.impact > 5 && this.crashCd <= 0) {
