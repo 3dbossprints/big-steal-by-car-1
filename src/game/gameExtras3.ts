@@ -37,6 +37,10 @@ import { freshSave, loadSave, writeSave } from './save';
 import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type SaveData, type Screen, type Settings, type Stats, type Toast } from './types';
 import { World } from './world';
 import { stepCar, resolveCarWorld, stepPhysicsCar } from './carPhysics';
+
+/** Last-frame rear wheel skid positions per car (tyre marks). */
+const carFxPrev = new WeakMap<Car, [number, number, number, number]>();
+
 export const GameExtras3 = {
   policeCopInput(this: any, car: Car, dt: number): CarInput {
     const px = this.px();
@@ -117,12 +121,52 @@ export const GameExtras3 = {
       car.wrecked = true;
       car.wreckT = 0;
       car.ai = car.ai === 'traffic' ? 'none' : car.ai;
+      // fireball + smoke column when a car is wrecked
+      this.fx?.explosion(new Vector3(car.x, 0.9, car.z), car.spec.length > 5 ? 1.3 : 1.0);
       if (car.isPlayer) {
         this.toast('Your car is wrecked!', 'bad');
       } else if (cause === 'player' || car.role === 'police') {
         this.audio.crash(9);
       }
     }
+  },
+
+  /** Tyre skid marks on hard cornering/handbrake, and damage smoke/fire on hurt or wrecked cars. */
+  updateCarFx(this: any, car: Car, dt: number) {
+    const fx = this.fx;
+    if (!fx) return;
+    if (car.wrecked) {
+      fx.carSmoke(car.x, 0.9, car.z, 1);
+      return;
+    }
+    const hurt = 1 - car.health / Math.max(1, car.maxHealth);
+    if (hurt > 0.55) fx.carSmoke(car.x, 0.9, car.z, Math.min(1, ((hurt - 0.55) / 0.45) * 0.85));
+    if (!dt) return;
+    const sp = car.speed;
+    const handbrake = car.isPlayer && this.input && this.input.isDown('Space');
+    const slipping = sp > 4 && (Math.abs(car.vl) > 1.9 || (handbrake && sp > 5));
+    let prev = carFxPrev.get(car);
+    if (!slipping) {
+      if (prev !== undefined) carFxPrev.delete(car);
+      return;
+    }
+    const fX = Math.sin(car.yaw);
+    const fZ = Math.cos(car.yaw);
+    const rX = Math.cos(car.yaw);
+    const rZ = -Math.sin(car.yaw);
+    const bx = car.x - fX * car.spec.wheelBase * 0.5;
+    const bz = car.z - fZ * car.spec.wheelBase * 0.5;
+    const ht = car.spec.width / 2 - 0.12;
+    const lx = bx - rX * ht;
+    const lz = bz - rZ * ht;
+    const rx = bx + rX * ht;
+    const rz = bz + rZ * ht;
+    if (prev !== undefined) {
+      const p = carFxPrev.get(car)!;
+      if (Math.hypot(lx - p[0], lz - p[1]) < 8) fx.skidSegment(p[0], p[1], lx, lz, 0.3, 1);
+      if (Math.hypot(rx - p[2], rz - p[3]) < 8) fx.skidSegment(p[2], p[3], rx, rz, 0.3, 1);
+    }
+    carFxPrev.set(car, [lx, lz, rx, rz]);
   },
 
   collideCars(this: any, dt: number, withDamage: boolean) {
