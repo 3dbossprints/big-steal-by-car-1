@@ -3,7 +3,35 @@
    The game world uses left-handed game coordinates; everything is drawn under a mirrored root. */
 import { Context, onUpdate } from '@needle-tools/engine';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Color3, Color4, Vector3 } from './needleMath';
+
+/** Final colour grade: gentle saturation/contrast lift plus a soft cinematic vignette. */
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    vignette: { value: 0.34 },
+    saturation: { value: 1.14 },
+    contrast: { value: 1.05 },
+  },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float vignette; uniform float saturation; uniform float contrast; varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+      c.rgb = mix(vec3(l), c.rgb, saturation);
+      c.rgb = (c.rgb - 0.5) * contrast + 0.5;
+      vec2 q = vUv - 0.5;
+      float v = smoothstep(0.95, 0.28, length(q * vec2(1.05, 1.25)));
+      c.rgb *= mix(1.0, v, vignette);
+      gl_FragColor = vec4(c.rgb, 1.0);
+    }`,
+};
 
 const SRGB = THREE.SRGBColorSpace;
 /** Convert a game colour (sRGB-like values, HDR values stay linear) into a three.js colour. */
@@ -31,6 +59,9 @@ export class Engine {
   private pixelRatio = 1;
   private bootQuality: 'high' | 'low';
   private threeCam: THREE.PerspectiveCamera;
+  private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private grade: ShaderPass | null = null;
 
   constructor(canvas: HTMLCanvasElement, quality: 'high' | 'low') {
     this.dom = (canvas.parentElement || document.body) as HTMLElement;
@@ -79,19 +110,45 @@ export class Engine {
       ctx.scene.add(cam);
       ctx.mainCamera = cam;
       r.toneMapping = THREE.ACESFilmicToneMapping;
-      r.toneMappingExposure = this.bootQuality === 'high' ? 1.16 : 1.2;
+      r.toneMappingExposure = this.bootQuality === 'high' ? 1.08 : 1.12;
       r.outputColorSpace = THREE.SRGBColorSpace;
-      r.shadowMap.enabled = this.bootQuality === 'high';
+      r.shadowMap.enabled = true;
       r.shadowMap.type = THREE.PCFSoftShadowMap;
       r.setClearColor(0x1b1430, 1);
       // fixed resolution scale (same cap as before: up to 1.5x CSS pixels)
       ctx.devicePixelRatio = 'manual';
       r.setPixelRatio(this.pixelRatio);
       ctx.updateSize(true);
+      this.setupPost(ctx, cam);
       this.removeNeedleMenu();
       this.booted = true;
     } catch (e) {
       console.error('[GVH] Needle Engine failed to start', e);
+    }
+  }
+
+  /** HDR post pipeline: bloom on emissive lights/neon, ACES tone mapping, colour grade and vignette. */
+  private setupPost(ctx: Context, cam: THREE.PerspectiveCamera): void {
+    try {
+      const high = this.bootQuality === 'high';
+      const composer = new EffectComposer(this.renderer);
+      composer.setPixelRatio(this.pixelRatio);
+      composer.addPass(new RenderPass(ctx.scene, cam));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(1280, 720), high ? 0.52 : 0.4, high ? 0.62 : 0.5, high ? 0.86 : 0.92);
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      const grade = new ShaderPass(GradeShader);
+      composer.addPass(grade);
+      const el = this.dom;
+      composer.setSize(el.clientWidth || 1280, el.clientHeight || 720);
+      // Needle renders through its own composer when one is attached
+      (ctx as unknown as { composer: EffectComposer | null }).composer = composer;
+      this.composer = composer;
+      this.bloom = bloom;
+      this.grade = grade;
+    } catch (e) {
+      console.warn('[GVH] post pipeline unavailable', e);
+      this.composer = null;
     }
   }
 
@@ -111,8 +168,20 @@ export class Engine {
     this.pixelRatio = Math.min(2, Math.max(0.5, 1 / (level || 1)));
     if (this.renderer) {
       this.renderer.setPixelRatio(this.pixelRatio);
+      this.composer?.setPixelRatio(this.pixelRatio);
       this.context.updateSize(true);
     }
+  }
+
+  /** Runtime graphics switch: bloom strength and vignette. */
+  setPostQuality(quality: 'high' | 'low'): void {
+    if (this.bloom) {
+      this.bloom.strength = quality === 'high' ? 0.52 : 0.4;
+      this.bloom.radius = quality === 'high' ? 0.62 : 0.5;
+      this.bloom.threshold = quality === 'high' ? 0.86 : 0.92;
+    }
+    if (this.grade) this.grade.uniforms.vignette.value = quality === 'high' ? 0.36 : 0.28;
+    if (this.renderer) this.renderer.toneMappingExposure = quality === 'high' ? 1.08 : 1.12;
   }
 
   getRenderWidth(): number {
@@ -149,6 +218,15 @@ export class Engine {
       /* ignore */
     }
     try {
+      try {
+        (this.context as unknown as { composer: EffectComposer | null }).composer = null;
+      } catch {
+        /* ignore */
+      }
+      this.composer?.dispose?.();
+      this.composer = null;
+      this.bloom = null;
+      this.grade = null;
       this.context.renderer?.setAnimationLoop(null);
       // Keep the React-owned DOM: detach the context from it before disposing.
       this.context.domElement = document.createElement('div');
