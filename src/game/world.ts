@@ -101,7 +101,7 @@ cz:e};return l.name=d,this.buildings.push(l),l}streetSides(t,e,s,i){const a=[],c
 ;return c(t-s/2)&&a.push("west"),c(t+s/2)&&a.push("east"),c(e-i/2)&&a.push("north"),c(e+i/2)&&a.push("south"),a}addBuildingDetails(t,e,s,i,a,c,d){const p=this.scene,u=.14,
 l=u+a,o=this.detailParts,h=(L,A,T,F,q,_,K,J=0,rt=0)=>{const z=g.CreateBox("bd",{width:A,height:T,depth:F},p);z.position.set(q,_,K),J&&(z.rotation.x=J),rt&&(z.rotation.z=rt)
 ,z.material=L,z.isPickable=!1,o.push(z)};h(this.roofMat,s-.3,.14,i-.3,t,l+.05,e);const m=.4,f=.8;h(this.trimMat,s+m,f,m,t,l+f/2,e-i/2),h(this.trimMat,s+m,f,m,t,l+f/2,e+i/2)
-h(this.trimMat,m,f,i+m,t-s/2,l+f/2,e),h(this.trimMat,m,f,i+m,t+s/2,l+f/2,e);const w=Math.min(7,s*.28),k=Math.min(5.5,i*.24),x=t-s*.16,v=e+i*.14;h(this.trimMat,w,2.9,k,x,
+,h(this.trimMat,m,f,i+m,t-s/2,l+f/2,e),h(this.trimMat,m,f,i+m,t+s/2,l+f/2,e);const w=Math.min(7,s*.28),k=Math.min(5.5,i*.24),x=t-s*.16,v=e+i*.14;h(this.trimMat,w,2.9,k,x,
 l+1.45,v),h(this.roofMat,w+.3,.16,k+.3,x,l+2.95,v),h(this.roofMat,1,2,.12,x,l+1,v-k/2-.06);const G=1+(d.chance(.6)?1:0);for(let L=0;L<G;L++){const A=t+s*(.1+L*.2)+d.range(
 -1,1),T=e-i*(.2-L*.14)+d.range(-1,1);if(Math.abs(A-x)<w*.6+1&&Math.abs(T-v)<k*.6+1)continue;const F=2.4+d.range(0,1.1),q=1.2+d.range(0,.5),_=1.7+d.range(0,.6);h(this.metalMat,
 F,q,_,A,l+.14+q/2,T);const K=g.CreateCylinder("fan",{diameter:Math.min(F,_)*.66,height:.2,tessellation:10},p);K.position.set(A,l+.14+q+.1,T),K.material=this.roofMat,K.isPickable=!1,
