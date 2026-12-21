@@ -2,7 +2,7 @@
 import{clamp as x}from"./constants";function L(t,o,s){const n=t.spec,g=Math.sin(t.yaw),C=Math.cos(t.yaw),v=Math.cos(t.yaw),p=-Math.sin(t.yaw);let e=t.vx*g+t.vz*C,
 b=t.vx*v+t.vz*p;const a=x(o.throttle,-1,1);t.braking=!t.wrecked&&(a<-.01&&e>.8||o.handbrake&&Math.abs(e)>.8);let l=0;a>.01?e<-.8?(e=Math.min(0,e+n.brake*s*a),l=.03):(e+=a*n.accel*Math.max(
 .1,1-e/n.maxSpeed)*s,l=-.022):a<-.01&&(e>.8?(e=Math.max(0,e+n.brake*s*a),l=.035):(e+=a*n.accel*.62*Math.max(.15,1+e/(n.maxSpeed*.3))*s,l=.012)),e-=e*(.16+.24*Math.abs(e)/n.maxSpeed)
-*s,Math.abs(a)<.05&&(e-=Math.sign(e)*Math.min(Math.abs(e),1.5*s)),o.handbrake&&(e-=Math.sign(e)*Math.min(Math.abs(e),n.brake*.62*s));const h=Math.min(4,t.flatTyres);h>0&&(
+*s,Math.abs(a)<.05&&(e-=Math.sign(e)*Math.min(Math.abs(e),1.5*s)),o.handbrake&&(e-=Math.sign(e)*Math.min(Math.abs(e),n.brake*.62*s));const h=Math.min(4,t.flatTyres??0);h>0&&(
 e-=Math.sign(e)*Math.min(Math.abs(e),1.5*h*s));const w=n.maxSpeed*(1-.16*h);e=x(e,-w*.34,w);const i=1/(1+Math.abs(e)*.03);let f=x(o.steer,-1,1)*n.steerMax*i*(1-.12*h);if(
 h>0&&Math.abs(e)>1){const B=(t.tyres[0]?1:0)-(t.tyres[1]?1:0);f+=B*.026*Math.min(1,Math.abs(e)/8)*Math.sign(e)}const m=4.4;t.steer+=x(f-t.steer,-m*s,m*s);const z=(o.handbrake?15.5:10.8)
 *(t.wrecked?.4:1)*(1-.14*h);let M=e*Math.tan(t.steer)/n.wheelBase;const y=z/Math.max(Math.abs(e),3.6);M=x(M,-y,y),t.yawRate+=(M-t.yawRate)*(1-Math.exp(-9*s)),Math.abs(e)<.3&&(
