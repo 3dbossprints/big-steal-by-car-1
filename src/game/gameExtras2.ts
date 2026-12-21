@@ -61,9 +61,9 @@ continue;const g=m.x-i.x,x=m.z-i.z;if(g*g+x*x<90){const z=Math.sin(i.yaw),T=Math
 "ArrowRight")?1:0)-(t.isDown("KeyA")||t.isDown("ArrowLeft")?1:0),o=(t.isDown("KeyW")||t.isDown("ArrowUp")?1:0)-(t.isDown("KeyS")||t.isDown("ArrowDown")?1:0),n=t.isDown("ShiftLeft")
 ||t.isDown("ShiftRight"),u=t.wasPressed("Space"),b=this.weapon!=="fists",m=this.aiming||!b&&t.mouseDown(0);this.player.update(s,{mx:i,mz:o,sprint:n,jump:u,crouch:t.isDown(
 "KeyC"),aim:m,armed:b},this.camYaw,this.world,this.cars,this.humans)}{const i=v[this.weapon];(i.auto?t.mouseDown(0):t.mouseWasPressed(0))&&(i.id==="fists"?this.carObj||this.tryPunch(
-):this.tryShoot())}this.updatePoliceSpawn(s),this.updateFootCops(s),this.updatePoliceTactics(s),!this.carObj&&this.player&&this.humans&&this.fx&&Math.hypot(this.player.vx,
-this.player.vz)>4.5&&this.fx.footDust(this.player.x,this.player.y+.05,this.player.z);const p={cars:this.cars,world:this.world,rng:this.rng.next,px:this.px(),pz:this.pz(),
-dt:s,time:this.time};for(const i of this.cars){if(i.isPlayer)P(i,l,s);else if(i.wrecked){O(i,s,this.world),i.wreckT+=s,this.updateCarFx(i,s);continue}else{let n=y;i.ai==="traffic"?n=D(
+):this.tryShoot())}this.updatePoliceSpawn(s),this.updateFootCops(s),this.updatePoliceTactics&&this.updatePoliceTactics(s),!this.carObj&&this.player&&this.humans&&this.fx&&Math.hypot(
+this.player.vx,this.player.vz)>4.5&&this.fx.footDust&&this.fx.footDust(this.player.x,this.player.y+.05,this.player.z);const p={cars:this.cars,world:this.world,rng:this.rng.next,px:this.px(),
+pz:this.pz(),dt:s,time:this.time};for(const i of this.cars){if(i.isPlayer)P(i,l,s);else if(i.wrecked){O(i,s,this.world),i.wreckT+=s,this.updateCarFx(i,s);continue}else{let n=y;i.ai==="traffic"?n=D(
 i,p):i.ai==="police"?n=this.policeCopInput(i,s):i.ai==="rival"&&(n=this.rivalInput(i,s)),P(i,n,s)}const o=M(i,this.world);this.updateCarFx(i,s),o.impact>4&&(this.damageCar(
 i,(o.impact-4)*1.5,"wall"),i.isPlayer&&o.impact>5&&this.crashCd<=0&&(this.audio.crash(o.impact),this.crashCd=.25))}this.collideCars(s,!0),this.handlePropHits(),this.handlePedHits(
 s),this.carObj||this.handlePlayerHurt(s);const c=this.env.state.night;this.carFactory.setNight(c);for(const i of this.cars)i.sync(s,c);for(const i of[...this.cars])if(i.wrecked&&i.wreckT>9)
