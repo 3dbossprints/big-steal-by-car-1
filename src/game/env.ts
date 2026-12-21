@@ -35,8 +35,8 @@ const NIGHT: Omit<EnvKey, 'h'> = {
   hor: [26, 22, 62],
   gnd: [8, 8, 20],
   sun: [120, 150, 255],
-  sunI: 0.42,
-  hemi: 0.42,
+  sunI: 0.24,
+  hemi: 0.3,
   night: 1,
   fog: 0.00125,
   amb: [16, 18, 40],
@@ -48,10 +48,10 @@ const DAY: Omit<EnvKey, 'h'> = {
   hor: [220, 205, 190],
   gnd: [60, 62, 74],
   sun: [255, 240, 214],
-  sunI: 1.55,
-  hemi: 0.85,
+  sunI: 1.8,
+  hemi: 1.02,
   night: 0,
-  fog: 0.00065,
+  fog: 0.00058,
   amb: [70, 78, 96],
 };
 
@@ -142,6 +142,19 @@ function mixRgb(a: RGB, b: RGB, t: number): RGB {
   return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 }
 
+/** Pull a colour toward its own luminance so coloured light does not tint the whole city. */
+function desat(c: RGB, k: number): RGB {
+  const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  return [lerp(c[0], l, k), lerp(c[1], l, k), lerp(c[2], l, k)];
+}
+
+/** Sky/ambient fill: mostly neutral daylight grey with a small tint of the sky colour. */
+function neutralize(c: RGB, white: number, tint: number): RGB {
+  const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  const n = lerp(l, 255, white);
+  return [lerp(n, c[0], tint), lerp(n, c[1], tint), lerp(n, c[2], tint)];
+}
+
 function c3(rgb: RGB, k = 1): Color3 {
   return new Color3((rgb[0] / 255) * k, (rgb[1] / 255) * k, (rgb[2] / 255) * k);
 }
@@ -154,6 +167,8 @@ export class Environment {
   private skyTex: DynamicTexture;
   private sunMesh: Mesh;
   private sunMat: StandardMaterial;
+  private sunGlow: Mesh;
+  private sunGlowMat: StandardMaterial;
   private envCubes: CubeTexture[] = [];
   private envTimer = 0;
   private skyTimer = 99;
@@ -180,7 +195,7 @@ export class Environment {
     this.sun.autoCalcShadowZBounds = false;
 
     // sky dome
-    this.skyTex = new DynamicTexture('skyTex', { width: 64, height: 512 }, scene, false);
+    this.skyTex = new DynamicTexture('skyTex', { width: 512, height: 1024 }, scene, false);
     this.skyTex.wrapU = 0;
     this.skyTex.wrapV = 0;
     this.skyMat = new StandardMaterial('skyMat', scene);
@@ -208,6 +223,39 @@ export class Environment {
     this.sunMesh.material = this.sunMat;
     this.sunMesh.isPickable = false;
     this.sunMesh.applyFog = false;
+
+    // soft sun / moon halo (a billboarded additive disc around the sun disc)
+    this.sunGlowMat = new StandardMaterial('sunGlowMat', scene);
+    this.sunGlowMat.disableLighting = true;
+    this.sunGlowMat.fogEnabled = false;
+    this.sunGlowMat.backFaceCulling = false;
+    this.sunGlowMat.diffuseColor = new Color3(0, 0, 0);
+    this.sunGlowMat.specularColor = new Color3(0, 0, 0);
+    this.sunGlowMat.emissiveColor = new Color3(1.4, 1.0, 0.62);
+    this.sunGlowMat.alphaMode = 1; // additive
+    const glowTex = new DynamicTexture('sunGlowTex', { width: 128, height: 128 }, scene, false);
+    {
+      const g = glowTex.getContext();
+      const rg = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+      rg.addColorStop(0, 'rgba(255,250,240,1)');
+      rg.addColorStop(0.12, 'rgba(255,236,200,0.85)');
+      rg.addColorStop(0.32, 'rgba(255,206,150,0.32)');
+      rg.addColorStop(0.62, 'rgba(255,170,110,0.08)');
+      rg.addColorStop(1, 'rgba(255,150,90,0)');
+      g.clearRect(0, 0, 128, 128);
+      g.fillStyle = rg;
+      g.fillRect(0, 0, 128, 128);
+      glowTex.update(false);
+    }
+    glowTex.wrapU = 0;
+    glowTex.wrapV = 0;
+    this.sunGlowMat.emissiveTexture = glowTex;
+    this.sunGlow = MeshBuilder.CreatePlane('sunGlow', { size: 1 }, scene);
+    this.sunGlow.material = this.sunGlowMat;
+    this.sunGlow.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    this.sunGlow.isPickable = false;
+    this.sunGlow.applyFog = false;
+    this.sunGlow.scaling.setAll(420);
 
     this.state = Environment.compute(18.1);
     this.apply(18.1, true);
@@ -320,7 +368,8 @@ export class Environment {
   private drawSky() {
     const st = this.state;
     const ctx = this.skyTex.getContext() as unknown as CanvasRenderingContext2D;
-    const H = 512;
+    const W = 512;
+    const H = 1024;
     const gr = ctx.createLinearGradient(0, 0, 0, H);
     const c = (rgb: RGB) => `rgb(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])})`;
     // v=0.5 is the horizon; squeeze the gradient near it so the sky shows colour above the skyline
@@ -332,7 +381,74 @@ export class Environment {
     gr.addColorStop(0.54, c(st.gnd));
     gr.addColorStop(1, c(st.gnd));
     ctx.fillStyle = gr;
-    ctx.fillRect(0, 0, 64, H);
+    ctx.fillRect(0, 0, W, H);
+    // stars at night (upper sky only)
+    if (st.night > 0.2) {
+      let seed = 1234567;
+      const rnd = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (let i = 0; i < 190; i++) {
+        const x = rnd() * W;
+        const y = rnd() * rnd() * H * 0.43;
+        const b = 0.35 + rnd() * 0.65;
+        const r = 0.6 + rnd() * 1.3;
+        ctx.fillStyle = `rgba(235,240,255,${(b * (st.night - 0.2) * 1.05).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // clouds: layered soft bands in the sky above the horizon, warm-lit by the sun colour
+    {
+      let seed = 424242;
+      const rnd = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      const litK = 0.45 + (1 - st.night) * 0.55;
+      const lit: RGB = [
+        Math.min(255, st.sun[0] * 0.75 + st.hor[0] * 0.35 * litK),
+        Math.min(255, st.sun[1] * 0.72 + st.hor[1] * 0.35 * litK),
+        Math.min(255, st.sun[2] * 0.68 + st.hor[2] * 0.35 * litK),
+      ];
+      const shade: RGB = [st.mid[0] * 0.62, st.mid[1] * 0.62, st.mid[2] * 0.66];
+      const bandH = H * 0.34;
+      for (let pass = 0; pass < 2; pass++) {
+        const clusters = pass === 0 ? 26 : 20;
+        for (let i = 0; i < clusters; i++) {
+          const cx = rnd() * W;
+          const cy = H * 0.12 + rnd() * bandH;
+          const rw = 30 + rnd() * 95;
+          const rh = 6 + rnd() * 16;
+          const col = pass === 0 ? lit : shade;
+          const baseA = (pass === 0 ? 0.2 : 0.16) * (0.55 + (1 - st.night) * 0.6) * (1 - cy / (H * 0.52) * 0.5);
+          for (const off of [-W, 0, W]) {
+            const g2 = ctx.createRadialGradient(cx + off, cy - (pass === 0 ? rh * 0.35 : 0), 1, cx + off, cy, rw);
+            g2.addColorStop(0, `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},${baseA.toFixed(3)})`);
+            g2.addColorStop(0.6, `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},${(baseA * 0.45).toFixed(3)})`);
+            g2.addColorStop(1, `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},0)`);
+            ctx.save();
+            ctx.translate(cx + off, cy);
+            ctx.scale(1, rh / rw);
+            ctx.translate(-(cx + off), -cy);
+            ctx.fillStyle = g2;
+            ctx.beginPath();
+            ctx.arc(cx + off, cy, rw, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+    }
+    // horizon haze band
+    const haze = ctx.createLinearGradient(0, H * 0.43, 0, H * 0.52);
+    haze.addColorStop(0, c([st.hor[0], st.hor[1], st.hor[2]]).replace('rgb', 'rgba').replace(')', ',0)'));
+    haze.addColorStop(0.75, `rgba(${st.hor[0] | 0},${st.hor[1] | 0},${st.hor[2] | 0},0.35)`);
+    haze.addColorStop(1, `rgba(${st.hor[0] | 0},${st.hor[1] | 0},${st.hor[2] | 0},0)`);
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, H * 0.43, W, H * 0.09);
     this.skyTex.update(false);
   }
 
@@ -349,11 +465,12 @@ export class Environment {
     this.sun.direction.set(-shadowDir.x, -shadowDir.y, -shadowDir.z);
     this.sun.position.set(this.focus.x + shadowDir.x * 190, shadowDir.y * 190, this.focus.z + shadowDir.z * 190);
     this.sun.intensity = st.sunI;
-    this.sun.diffuse = c3(st.sun);
-    this.sun.specular = c3(st.sun);
+    // desaturate the light colours: the sky stays warm sunset, but concrete, cars and paint must read true
+    this.sun.diffuse = c3(desat(st.sun, 0.5));
+    this.sun.specular = c3(desat(st.sun, 0.4));
     this.hemi.intensity = st.hemi;
-    this.hemi.diffuse = c3(st.mid, 0.9);
-    this.hemi.groundColor = c3(st.gnd, 1.1);
+    this.hemi.diffuse = c3(neutralize(st.mid, 0.72, 0.22), 0.95);
+    this.hemi.groundColor = c3(neutralize(st.gnd, 0.6, 0.2), 1.1);
     this.scene.fogDensity = st.fog;
     this.scene.fogColor = c3(st.hor, 0.82);
     this.scene.ambientColor = c3(st.amb, 0.35);
@@ -361,10 +478,18 @@ export class Environment {
     // sun disc: only visible above the horizon
     const visible = sd.y > 0.015;
     this.sunMesh.setEnabled(visible);
+    this.sunGlow.setEnabled(sd.y > -0.12);
     if (visible) {
       this.sunMesh.position.set(this.focus.x + sd.x * 1100, sd.y * 1100, this.focus.z + sd.z * 1100);
       const k = 3.2;
       this.sunMat.emissiveColor.set((st.sun[0] / 255) * k, (st.sun[1] / 255) * k, (st.sun[2] / 255) * k);
+    }
+    if (sd.y > -0.12) {
+      this.sunGlow.position.set(this.focus.x + sd.x * 1040, sd.y * 1040, this.focus.z + sd.z * 1040);
+      const gk = 1.5 + st.sunI * 0.35;
+      this.sunGlowMat.emissiveColor.set((st.sun[0] / 255) * gk, (st.sun[1] / 255) * gk, (st.sun[2] / 255) * gk);
+      const gs = 360 + st.sunI * 120;
+      this.sunGlow.scaling.setAll(gs);
     }
     if (force) {
       this.drawSky();

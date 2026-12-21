@@ -13,7 +13,7 @@ npm run build      # type-check + production bundle in dist/
 npm run preview    # serve the production build on http://localhost:4173
 ```
 
-Add `?quality=low` to the URL for a faster mode (no shadows, no glow, fewer cars and people). You can also switch graphics inside **Controls & Options**.
+Add `?quality=low` to the URL for a faster mode (lighter bloom, 1024 shadows instead of 2048, fewer cars and people). You can also switch graphics inside **Controls & Options**.
 
 ## Controls
 
@@ -24,6 +24,7 @@ Add `?quality=low` to the URL for a faster mode (no shadows, no glow, fewer cars
 | Left click | Shoot · drive-by from a car · punch with fists |
 | Right click (hold) | Aim: tighter spread, zoomed view |
 | `1` `2` `3` `4` / `Q` / mouse wheel | Fists · Pistol · SMG · Rifle / quick-select |
+| `Tab` (hold) | Weapon wheel: flick the mouse toward a weapon, release to equip |
 | `R` | Reload |
 | `C` (hold) | Crouch behind cover (harder for cops to hit) |
 | `Shift` | Sprint on foot |
@@ -36,9 +37,10 @@ Add `?quality=low` to the URL for a faster mode (no shadows, no glow, fewer cars
 
 ## What is in the game
 
-- **One city district**: a 6×6 block grid (about 740 m across) with 7×7 road junctions, lane markings, crosswalks, sidewalks, a palm park, a parking lot, a promenade, ocean, far skyline, neon signs, street lamps and traffic lights. Around 90 solid buildings with generated window facades.
-- **On foot**: third-person character with walk, sprint, jump, crouch, a camera that orbits with the mouse and avoids walls.
-- **Cars**: 6 vehicle types (sedan, taxi, van, sports car, police cruiser, the neon-pink "Marlin GT"). Steal parked cars, pull drivers out of traffic, or take a police car (2 stars). Cars have a grip-limited physics model with weight transfer, drift on the handbrake, braking, reverse, body roll and damage.
+- **One city district**: a 6×6 block grid (about 740 m across) with 7×7 road junctions, lane markings, crosswalks, sidewalks, a palm park, a parking lot, a promenade, ocean, far skyline, neon signs, street lamps and traffic lights. Around 90 solid buildings with realistic generated facades (glass curtain wall, red brick, stone, concrete, plaster), ground-floor shopfronts that light up at night, awnings, entrance doors, roof parapets, HVAC units, water tanks and antenna masts. Kerbs, street trees, benches, hydrants, bins, bus shelters and parking meters line the pavements.
+- **Realism pass**: real-time shadows in both graphics modes, HDR bloom on neon, lamps, headlights and brake lights, ACES tone mapping, a colour grade with a soft vignette, a sky dome with clouds, stars and a sun halo, wet-look road reflections, tyre skid marks, damage smoke and fire on hurt cars, explosions when a car is wrecked, and impact effects (sparks, dust, bullet marks) for every shot.
+- **On foot**: third-person character with a rounded anatomy rig (shaped torso, tapered limbs with elbows and knees, hands, shoes, face, hair, caps, jackets, hoodies, hi-vis bands), walk, run, sprint, jump, crouch and aiming poses, and a camera that orbits with the mouse and avoids walls.
+- **Cars**: 6 vehicle types (sedan, taxi, van, sports car, police cruiser, the neon-pink "Marlin GT"), each with a sculpted body shell (sloped windscreen, rounded nose and tail, shoulder lines), dark glass greenhouse with pillars, grille, bumpers, mirrors, handles, plates and detailed wheels with five-spoke rims. Steal parked cars, pull drivers out of traffic, or take a police car (2 stars). Cars have a grip-limited physics model with weight transfer, drift on the handbrake, braking, reverse, body roll and damage.
 - **Traffic**: AI cars keep to the right-hand lane, pick turns at junctions, stop at red lights and wait behind other cars. Traffic now mixes in sports cars, vans, extra taxis and the occasional GT.
 - **Weapons**: 4 slots. Fists (melee), P-9 Pistol (semi-auto, 12 rounds), Viper SMG (auto, 30 rounds), Ranger Rifle (auto, 24 rounds). Each gun has its own damage, fire rate, spread, recoil, range and reload time. Bullets are hitscan with tracers, muzzle flashes, ejected shell casings, sparks on cars and walls, headshot bonus and recoil that kicks the camera up. Hold right click to aim for a tighter spread. Pistol and SMG can be used for drive-by shooting from a car: it snaps to the nearest target in front or beside the car.
 - **Blood and damage**: shooting or punching a person sprays stylised blood mist, leaves a blood pool decal on the ground and can knock them down with the built-in ragdoll-style physics. Wounded people limp and are shown with a health bar over their head. Bodies drop cash. Blood can be turned off in Controls & Options.
@@ -53,9 +55,9 @@ Add `?quality=low` to the URL for a faster mode (no shadows, no glow, fewer cars
   4. **Heat Wave** – survive 80 seconds at 3 stars without getting busted.
   5. **The Big Score** – robbery: reach the corner store, hold the area for 5 seconds to crack the safe while the cops roll in, then carry the bag to the fence.
   6. **The Contract** – hit: find the marked target (shown on the map and with a TARGET bar) and take him out with a gun.
-- **Mood**: golden-hour sunset that rolls into dusk, night, dawn and day (12-minute cycle), wet reflective roads, blooming neon, volumetric-style light beams from headlights, and a procedural synth radio loop plus engine, tyre, siren, horn, crash and gunshot sounds made with WebAudio.
+- **Mood**: golden-hour sunset that rolls into dusk, night, dawn and day (12-minute cycle), clouds and stars in the sky, sun halo, wet reflective roads, blooming neon, volumetric-style light beams from headlights, and a procedural synth radio loop plus engine, tyre, siren, horn, crash and gunshot sounds made with WebAudio.
 - **Skins and extra layers**: every texture is drawn on a canvas at load time. Clothes have fabric weave, side shading, stitched hems, collars, zips, lapels, ties, reflective bands, pockets and chest logos. Skin has warm shading and pores, hair has strand lines, trousers have denim twill, seams, pockets and worn knees. Car paint has a detail layer with road dust, mud spatter, fine scratches, stone chips and clearcoat noise, plus chrome trim, door handles, dark tinted reflective glass and cube-map reflections.
-- **HUD**: money, wanted stars with heat bar, health and armour bars, weapon panel with ammo and slot chips, speedometer, car name and car health, job panel with timer and distance, prompts, toasts, result banner, 2D overlay crosshair with spread, hit markers, reload ring, damage direction flash, and a canvas minimap with roads, buildings, traffic, flashing police, pedestrians and job markers.
+- **HUD**: money, wanted stars with heat bar, health and armour bars, weapon panel with ammo and slot chips, a hold-Tab weapon wheel, speedometer, car name and car health, job panel with timer and distance, prompts, toasts, result banner, 2D overlay crosshair with spread, hit markers, reload ring, damage direction flash, and a canvas minimap with roads, buildings, traffic, flashing police, pedestrians and job markers.
 - **Saving**: money, stats, settings, time of day, armour and ammo per weapon are saved to `localStorage` (autosave every 8 s, on pause, on job end and on page close). The title screen offers **Continue** when a save exists.
 
 ## Physics
@@ -65,7 +67,7 @@ Add `?quality=low` to the URL for a faster mode (no shadows, no glow, fewer cars
 
 ## Tech
 
-- `@needle-tools/engine` 5.1 – browser runtime: context, render loop (three.js WebGL renderer), ACES tone mapping, shadow maps, PMREM environment reflections
+- `@needle-tools/engine` 5.1 – browser runtime: context, render loop (three.js WebGL renderer), ACES tone mapping, shadow maps, a three.js effect composer for bloom and colour grading
 - `three` (shipped with Needle Engine) – scene graph, materials, mesh builders via the small layer in `src/game/needle*.ts`
 - React 19 + Vite 7 + TypeScript 5.9 – UI shell, HUD, menus
 - No image, model or audio files: every texture is drawn on a canvas at load time and every sound is synthesised. The title font is Boldonse (SIL OFL), stored in `public/fonts`.

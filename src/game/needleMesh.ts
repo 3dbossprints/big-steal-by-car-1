@@ -5,6 +5,8 @@ import { Vector3, Vector4 } from './needleMath';
 import { Scene, StandardMaterial } from './needleCore';
 
 const placeholderMat = new THREE.MeshBasicMaterial({ color: 0x808080 });
+/** Material for hidden-but-parent nodes: the node's own geometry is skipped, its children still render. */
+const hiddenMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
 let nextId = 1;
 
@@ -145,6 +147,7 @@ export class Mesh extends TransformNode {
   _threeMesh: THREE.Mesh;
   _materialRef: StandardMaterial | StandardMaterial[] | null = null;
   _materials: (StandardMaterial | null)[] = [];
+  private _selfHidden = false;
 
   constructor(name: string, scene: Scene, geometry: THREE.BufferGeometry) {
     super(name, scene);
@@ -193,7 +196,18 @@ export class Mesh extends TransformNode {
       }
       tm.frustumCulled = false;
     }
-    tm.visible = this._enabled && this.isVisible;
+    // `setEnabled(false)` hides the whole subtree; `isVisible = false` hides only this mesh
+    // (rig roots are invisible collision boxes that carry visible child parts).
+    tm.visible = this._enabled;
+    if (!this.isVisible) {
+      if (!this._selfHidden) {
+        this._selfHidden = true;
+        tm.material = hiddenMat;
+      }
+    } else if (this._selfHidden) {
+      this._selfHidden = false;
+      this._bindMaterial();
+    }
     tm.castShadow = !!this._castShadow;
     tm.receiveShadow = this.receiveShadows;
   }
