@@ -40,6 +40,7 @@ import { stepCar, resolveCarWorld, stepPhysicsCar } from './carPhysics';
 import { GameExtras, type GameExtrasShape } from './gameExtras';
 import { GameExtras2, type GameExtras2Shape } from './gameExtras2';
 import { GameExtras3, type GameExtras3Shape } from './gameExtras3';
+import { GameExtras4, type GameExtras4Shape } from './gameExtras4';
 import { GamePolice, type GamePoliceShape } from './police';
 
 export interface GameCallbacks {
@@ -203,7 +204,7 @@ export class Game implements MissionHost {
       else if (this.screen === 'paused' || this.screen === 'jobs' || this.screen === 'controls') this.cb.onEscapeBack();
     };
     this.input.onLockLost = () => {
-      if (this.screen === 'playing' && document.hasFocus()) this.cb.onPause();
+      if (this.screen === 'playing' && document.hasFocus() && !(this as any).aiDialogueState?.open) this.cb.onPause();
     };
     canvas.addEventListener('click', () => {
       if (this.screen === 'playing' && !this.input.locked) this.input.requestLock();
@@ -339,6 +340,7 @@ export class Game implements MissionHost {
     this.loading = false;
     this.loadProgress = 1;
     this.lastT = performance.now();
+    this.initAiNpc();
     this.pushHud(true);
   }
 
@@ -654,5 +656,5 @@ export class Game implements MissionHost {
   private ambientAcc = 0;
 }
 
-export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape, GamePoliceShape {}
-Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3, GamePolice);
+export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape, GamePoliceShape, GameExtras4Shape {}
+Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3, GamePolice, GameExtras4);

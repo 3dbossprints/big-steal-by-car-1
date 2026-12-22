@@ -430,11 +430,12 @@ export function driveRamp(car: Car, ctx: AiContext): CarInput {
       blockD = Math.min(blockD, -delta);
     }
   }
-  // wait for a gap, but never wait forever: after 2.4 s the ramp car eases in and ring traffic makes room
-  car.rampWait = blocked ? (car.rampWait || 0) + ctx.dt : 0;
-  const forceMerge = (car.rampWait || 0) > 2.4;
-  let desired = forceMerge ? 10 : 13;
-  if (blocked && !forceMerge) desired = Math.max(0, (dJ - 6.5) * 0.7);
+  // wait for a gap, but never wait forever: intermittent blockers add up, and close to the
+  // junction the ramp car always eases in so it cannot sit at the give-way line all day
+  car.rampWait = blocked ? (car.rampWait || 0) + ctx.dt : Math.max(0, (car.rampWait || 0) - ctx.dt * 0.5);
+  const forceMerge = (car.rampWait || 0) > 1.6 || dJ < 12;
+  let desired = forceMerge ? Math.min(11, Math.max(5, dJ * 0.9 + 4)) : 13;
+  if (blocked && !forceMerge) desired = Math.min(desired, Math.max(2.5, (dJ - 6.5) * 0.7));
   desired = Math.min(desired, Math.max(2, dJ * 0.9 + 4));
   // pure-pursuit straight to the merge point on the ring lane
   const tx = jx;
