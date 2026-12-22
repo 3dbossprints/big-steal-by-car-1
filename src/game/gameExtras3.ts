@@ -124,6 +124,12 @@ export const GameExtras3 = {
     if (car.wrecked) return;
     car.health -= dmg;
     car.lastHit = this.time;
+    // immediate dust/smoke burst so crashes read clearly before damage smoke builds up
+    if (dmg > 8 && this.fx) {
+      const p = new Vector3(car.x, 1.25, car.z);
+      const n = dmg > 22 ? 4 : 2;
+      for (let i = 0; i < n; i++) this.fx.smokePuff(p, 1, 0.7);
+    }
     if (car.health <= 0) {
       car.health = 0;
       car.wrecked = true;
@@ -144,11 +150,11 @@ export const GameExtras3 = {
     const fx = this.fx;
     if (!fx) return;
     if (car.wrecked) {
-      fx.carSmoke(car.x, 0.9, car.z, 1);
+      fx.carSmoke(car.x, 1.3, car.z, 1);
       return;
     }
     const hurt = 1 - car.health / Math.max(1, car.maxHealth);
-    if (hurt > 0.42) fx.carSmoke(car.x, 0.9, car.z, Math.min(1, ((hurt - 0.42) / 0.45) * 0.9));
+    if (hurt > 0.22) fx.carSmoke(car.x, 1.3, car.z, Math.min(1, 0.35 + ((hurt - 0.22) / 0.6) * 0.65));
     if (!dt) return;
     const sp = car.speed;
     const handbrake = car.isPlayer && this.input && this.input.isDown('Space');
@@ -187,6 +193,10 @@ export const GameExtras3 = {
       if (Math.hypot(lx - p[0], lz - p[1]) < 8) fx.skidSegment(p[0], p[1], lx, lz, 0.3, 1);
       if (Math.hypot(rx - p[2], rz - p[3]) < 8) fx.skidSegment(p[2], p[3], rx, rz, 0.3, 1);
     }
+    // light grey tyre smoke rolling off the rear wheels during drifts, burnouts and handbrake turns
+    const smokeK = Math.min(1, Math.max(0.4, (Math.abs(car.vl) - 1.4) / 5 + (handbrake ? 0.45 : 0) + (flat > 0 ? 0.35 : 0)));
+    fx.tyreSmoke(lx, 0.14, lz, smokeK);
+    fx.tyreSmoke(rx, 0.14, rz, smokeK);
     carFxPrev.set(car, [lx, lz, rx, rz]);
   },
 

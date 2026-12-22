@@ -3,7 +3,7 @@
  * the packs carry no ranged-aim or hit clip; they fall back cleanly to the idle clip underneath. */
 import * as THREE from 'three';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { Mesh, MeshBuilder } from './needle';
+import { Mesh, MeshBuilder, TransformNode } from './needle';
 import { getHumanAssets, getHumanClips, type HumanAsset } from './assets';
 
 function hashStr(s: string): number {
@@ -13,11 +13,30 @@ function hashStr(s: string): number {
 }
 
 function tinyHidden(name: string, scene: any, parent: any): Mesh {
-  const m = new Mesh(name, scene, new THREE.BoxGeometry(0.01, 0.01, 0.01));
-  m.isVisible = false;
-  m.isPickable = false;
+  // placeholder transform only: a hidden THREE.Mesh still costs a draw call every frame
+  const m = new TransformNode(name, scene);
+  (m as any).isPickable = false;
   m.parent = parent;
-  return m;
+  return m as unknown as Mesh;
+}
+
+/** Repaint the merged human mesh vertex colours after a look change. */
+function applyMergedColors(h: any): void {
+  const m = h?.merged;
+  if (!m) return;
+  const attr = m.geo.getAttribute('color') as THREE.BufferAttribute | undefined;
+  if (!attr) return;
+  const arr = attr.array as Float32Array;
+  for (const b of m.buckets) {
+    const c = b.mat?.color;
+    if (!c) continue;
+    for (let i = b.start; i < b.start + b.count; i++) {
+      arr[i * 3] = c.r;
+      arr[i * 3 + 1] = c.g;
+      arr[i * 3 + 2] = c.b;
+    }
+  }
+  attr.needsUpdate = true;
 }
 
 function pickAsset(look: any, variant: number | undefined): HumanAsset | null {
@@ -65,6 +84,7 @@ export function retintModelHuman(h: any, look: any): void {
   if (!h || !h.mats) return;
   h.look = look;
   tintHuman(h, look);
+  applyMergedColors(h);
 }
 
 export function createModelHuman(factory: any, look: any, variant: number | undefined, fixedSize: boolean): any {
@@ -82,6 +102,7 @@ export function createModelHuman(factory: any, look: any, variant: number | unde
     return null;
   }
   const mats: { mat: any; role: string }[] = [];
+  const srcMeshes: THREE.SkinnedMesh[] = [];
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -93,8 +114,76 @@ export function createModelHuman(factory: any, look: any, variant: number | unde
       const cloned = src.clone();
       mesh.material = cloned;
       mats.push({ mat: cloned, role: (src.name || '').toLowerCase() });
+      if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) srcMeshes.push(mesh as THREE.SkinnedMesh);
     }
   });
+  // Merge all skinned part meshes (skin, eyes, shirt, pants, hair...) into ONE skinned mesh
+  // with vertex colours: 10 draw calls per human become 1, and 10 shadow draws become 1.
+  let mergedInfo: { mesh: THREE.SkinnedMesh; geo: THREE.BufferGeometry; buckets: { mat: any; start: number; count: number }[] } | null = null;
+  if (srcMeshes.length > 1) {
+    const first = srcMeshes[0];
+    const skeleton = first.skeleton;
+    const boneKey = (m: THREE.SkinnedMesh) => (m.skeleton ? m.skeleton.bones.map((b) => b.name).join('|') : '');
+    const key0 = boneKey(first);
+    // the loader gives every part its own Skeleton object, but all parts bind the same bones in the same order
+    const sameRig =
+      !!skeleton &&
+      srcMeshes.every(
+        (m) =>
+          !!m.skeleton &&
+          boneKey(m) === key0 &&
+          !!m.geometry.getAttribute('skinIndex') &&
+          !!m.geometry.getAttribute('skinWeight')
+      );
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const si: number[] = [];
+    const sw: number[] = [];
+    const col: number[] = [];
+    const buckets: { mat: any; start: number; count: number }[] = [];
+    if (sameRig) {
+      for (const mesh of srcMeshes) {
+        const geo = mesh.geometry as THREE.BufferGeometry;
+        const p = geo.getAttribute('position') as THREE.BufferAttribute;
+        const n = geo.getAttribute('normal') as THREE.BufferAttribute;
+        const aS = geo.getAttribute('skinIndex') as THREE.BufferAttribute;
+        const aW = geo.getAttribute('skinWeight') as THREE.BufferAttribute;
+        const idx = geo.getIndex();
+        const count = idx ? idx.count : p.count;
+        const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+        const c = mat?.color ?? new THREE.Color(0.8, 0.8, 0.8);
+        const start = pos.length / 3;
+        for (let k = 0; k < count; k++) {
+          const vi = idx ? idx.getX(k) : k;
+          pos.push(p.getX(vi), p.getY(vi), p.getZ(vi));
+          nor.push(n.getX(vi), n.getY(vi), n.getZ(vi));
+          si.push(aS.getX(vi), aS.getY(vi), aS.getZ(vi), aS.getW(vi));
+          sw.push(aW.getX(vi), aW.getY(vi), aW.getZ(vi), aW.getW(vi));
+          col.push(c.r, c.g, c.b);
+        }
+        buckets.push({ mat, start, count });
+      }
+      const mgeo = new THREE.BufferGeometry();
+      mgeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      mgeo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      mgeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      mgeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      mgeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const mmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02 });
+      mmat.name = 'humanMerged';
+      const merged = new THREE.SkinnedMesh(mgeo, mmat);
+      merged.name = 'humanMerged';
+      merged.bind(skeleton, first.bindMatrix);
+      merged.bindMode = first.bindMode;
+      merged.frustumCulled = false;
+      merged.castShadow = true;
+      merged.receiveShadow = true;
+      const parent = first.parent || model;
+      parent.add(merged);
+      for (const mesh of srcMeshes) if (mesh.parent) mesh.parent.remove(mesh);
+      mergedInfo = { mesh: merged, geo: mgeo, buckets };
+    }
+  }
   // height variation per variant: 1.65 m .. 1.88 m around the 1.78 m base
   const hVar = fixedSize ? 1 : 0.93 + ((hashStr((look?.key ?? '') + (variant ?? 0)) % 100) / 100) * 0.12;
   model.scale.setScalar(asset.scale * hVar);
@@ -174,9 +263,11 @@ export function createModelHuman(factory: any, look: any, variant: number | unde
     gltf: true,
     assetKey: asset.key,
     heightScale: asset.scale * hVar,
+    merged: mergedInfo,
   };
   root._obj.add(gun._obj);
   tintHuman(human, look);
+  applyMergedColors(human);
   return human;
 }
 
