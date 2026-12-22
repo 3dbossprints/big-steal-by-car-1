@@ -573,6 +573,31 @@ export class DirectionalLight {
   }
 }
 
+/** Small point light (muzzle flashes, sparks). Mirrored with the rest of the scene. */
+export class PointLight {
+  position = new Vector3(0, 0, 0);
+  diffuse = new Color3(1, 1, 1);
+  intensity = 0;
+  range = 12;
+  three: THREE.PointLight;
+
+  constructor(public name: string, scene: Scene) {
+    this.three = new THREE.PointLight(0xffffff, 0, 12, 1.6);
+    this.three.name = name;
+    scene.root.add(this.three);
+    scene.lights.push(this);
+  }
+
+  _sync(): void {
+    const p = this.position;
+    this.three.position.set(p.x, p.y, p.z);
+    setGameColor(this.three.color, this.diffuse);
+    this.three.intensity = this.intensity * 14;
+    this.three.distance = this.range;
+    this.three.visible = this.intensity > 0.001;
+  }
+}
+
 export class ShadowGenerator {
   static QUALITY_MEDIUM = 1;
   static QUALITY_HIGH = 2;

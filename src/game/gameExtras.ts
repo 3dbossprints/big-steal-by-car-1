@@ -385,9 +385,14 @@ export const GameExtras = {
       const rz = -Math.sin(yaw);
       this.fx.shell(new Vector3(muzzle.x - dx * 0.3, py - 0.1, muzzle.z - dz * 0.3), rx, rz, dx, dz);
     }
-    // recoil kicks the view up and blooms the crosshair
+    // recoil kicks the view up and sideways and blooms the crosshair; aiming keeps it tighter
+    const aimK = this.aiming ? 0.55 : 1.25;
     this.recoil = Math.min(1, this.recoil + spec.recoil * (this.aiming ? 0.6 : 1.4));
-    if (!inCar) this.camPitch = clamp(this.camPitch - spec.recoil * 0.85, -0.3, 1.1);
+    if (!inCar) {
+      this.camPitch = clamp(this.camPitch - spec.recoil * 0.95 * aimK, -0.3, 1.1);
+      this.camYaw += (this.rng.next() - 0.5) * spec.recoil * 0.9 * aimK;
+      this.camShake = Math.max(this.camShake || 0, Math.min(0.55, spec.recoil * 14));
+    }
     if (this.nearCar && !inCar) this.nearCar = null;
 
     // firing a gun in public is a crime: witnesses call it in

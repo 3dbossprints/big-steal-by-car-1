@@ -223,6 +223,11 @@ export default function App() {
     fn(g);
   };
 
+  const setVolume = (v: number) => {
+    const g = gameRef.current;
+    if (g) g.updateSettings({ volume: Math.max(0, Math.min(1, v)) });
+  };
+
   const openJobsFromPause = () =>
     pauseAction((g) => {
       jobsFromRef.current = 'paused';
@@ -505,6 +510,11 @@ export default function App() {
                   Sound: {ui.settings.audio ? 'On' : 'Off'}
                 </button>
               </div>
+              <label className="vol-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', opacity: 0.9 }}>
+                  <span>Volume</span>
+                  <input type="range" min={0} max={100} value={Math.round((ui.settings.volume ?? 0.7) * 100)} onChange={(e) => setVolume(Number(e.target.value) / 100)} style={{ flex: 1, accentColor: '#ff4fa3' }} />
+                  <span style={{ width: '2.4em', textAlign: 'right' }}>{Math.round((ui.settings.volume ?? 0.7) * 100)}%</span>
+                </label>
               <button className="btn danger" onClick={() => pauseAction((g) => g.quitToTitle())}>
                 Quit to Title
               </button>
@@ -595,6 +605,13 @@ export default function App() {
               <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ blood: !g.settings.blood }))}>
                 Blood: {ui.settings.blood ? 'On' : 'Off'}
               </button>
+            </div>
+            <div className="row options-row" style={{ maxWidth: '420px', margin: '0 auto 10px' }}>
+              <label className="vol-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', opacity: 0.9 }}>
+                  <span>Volume</span>
+                  <input type="range" min={0} max={100} value={Math.round((ui.settings.volume ?? 0.7) * 100)} onChange={(e) => setVolume(Number(e.target.value) / 100)} style={{ flex: 1, accentColor: '#ff4fa3' }} />
+                  <span style={{ width: '2.4em', textAlign: 'right' }}>{Math.round((ui.settings.volume ?? 0.7) * 100)}%</span>
+                </label>
             </div>
             <div className="menu-buttons compact center">
               <button className="btn primary" onClick={back}>

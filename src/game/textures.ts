@@ -874,6 +874,40 @@ export function createNeonTexture(scene: Scene, text: string, color: string, ver
   return textureFromCanvas(scene, c, true, 4);
 }
 
+/** Opaque shop-sign board texture: dark backing, bright border and big readable letters. */
+export function createShopSignTexture(scene: Scene, text: string, color: string): Texture {
+  const W = 64 * text.length + 160;
+  const H = 176;
+  const { c, g } = mk(W, H);
+  g.fillStyle = '#12101a';
+  g.fillRect(0, 0, W, H);
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, '#221d33');
+  gr.addColorStop(0.5, '#14111f');
+  gr.addColorStop(1, '#0c0a13');
+  g.fillStyle = gr;
+  g.fillRect(10, 10, W - 20, H - 20);
+  g.strokeStyle = color;
+  g.lineWidth = 10;
+  g.shadowColor = color;
+  g.shadowBlur = 16;
+  g.strokeRect(10, 10, W - 20, H - 20);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `900 ${Math.min(118, Math.floor((W - 60) / (text.length * 0.82)))}px "Arial Black", Impact, "Trebuchet MS", sans-serif`;
+  g.fillStyle = color;
+  g.shadowColor = color;
+  g.shadowBlur = 22;
+  g.fillText(text, W / 2, H / 2 + 6);
+  g.fillText(text, W / 2, H / 2 + 6);
+  g.shadowBlur = 0;
+  g.fillStyle = '#ffffff';
+  g.globalAlpha = 0.7;
+  g.fillText(text, W / 2, H / 2 + 6);
+  g.globalAlpha = 1;
+  return textureFromCanvas(scene, c, false, 4);
+}
+
 /* ------------------------------------------------------------------ */
 /* Environment cube (cheap reflections for wet roads and car paint)    */
 /* ------------------------------------------------------------------ */

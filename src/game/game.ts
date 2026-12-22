@@ -236,6 +236,7 @@ export class Game implements MissionHost {
     }
     this.audio.soundOn = this.settings.audio;
     this.audio.musicOn = this.settings.music;
+    this.audio.setMasterVolume(this.settings.volume ?? 0.7);
 
     await step(0.08);
     await loadGameAssets(quality);

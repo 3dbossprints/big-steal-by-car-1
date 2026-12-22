@@ -29,18 +29,28 @@ export interface CarSpec {
   brake: number;
   grip: number;
   steerMax: number;
+  /** How quickly steering authority drops with speed (bigger = calmer at speed). */
+  steerFalloff: number;
+  /** How fast the front wheels turn toward the input (rad/s). */
+  steerRate: number;
+  /** Lateral grip left on the rear while the handbrake is pulled (lower = longer drift). */
+  handbrakeGrip: number;
+  /** Extra yaw authority while the handbrake is pulled. */
+  driftYaw: number;
+  /** Body roll per unit of lateral acceleration. */
+  rollGain: number;
   health: number;
   mass: number;
 }
 
 export const CAR_SPECS: Record<CarKind, CarSpec> = {
-  sedan: { kind: 'sedan', name: CAR_NAMES.sedan, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 36, accel: 10, brake: 24, grip: 8.6, steerMax: 0.62, health: 100, mass: 1.2 },
-  sports: { kind: 'sports', name: CAR_NAMES.sports, length: 4.5, width: 2.0, wheelBase: 2.7, wheelRadius: 0.37, maxSpeed: 47, accel: 15, brake: 28, grip: 9.4, steerMax: 0.6, health: 95, mass: 1.1 },
-  suv: { kind: 'suv', name: CAR_NAMES.suv, length: 4.85, width: 1.98, wheelBase: 2.9, wheelRadius: 0.39, maxSpeed: 40, accel: 12, brake: 25, grip: 8.8, steerMax: 0.6, health: 130, mass: 1.5 },
-  van: { kind: 'van', name: CAR_NAMES.van, length: 5.3, width: 2.15, wheelBase: 3.3, wheelRadius: 0.42, maxSpeed: 29, accel: 7.5, brake: 18, grip: 7.4, steerMax: 0.58, health: 150, mass: 1.9 },
-  taxi: { kind: 'taxi', name: CAR_NAMES.taxi, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 35, accel: 9.5, brake: 24, grip: 8.4, steerMax: 0.62, health: 100, mass: 1.2 },
-  police: { kind: 'police', name: CAR_NAMES.police, length: 4.85, width: 1.98, wheelBase: 2.95, wheelRadius: 0.39, maxSpeed: 43, accel: 14, brake: 28, grip: 9.2, steerMax: 0.62, health: 140, mass: 1.5 },
-  gt: { kind: 'gt', name: CAR_NAMES.gt, length: 4.6, width: 2.08, wheelBase: 2.75, wheelRadius: 0.38, maxSpeed: 50, accel: 17, brake: 30, grip: 9.8, steerMax: 0.58, health: 100, mass: 1.1 },
+  sedan: { kind: 'sedan', name: CAR_NAMES.sedan, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 36, accel: 10, brake: 30, grip: 8.6, steerMax: 0.62, steerFalloff: 0.044, steerRate: 4.8, handbrakeGrip: 1.05, driftYaw: 1.5, rollGain: 0.0052, health: 100, mass: 1.2 },
+  sports: { kind: 'sports', name: CAR_NAMES.sports, length: 4.5, width: 2.0, wheelBase: 2.7, wheelRadius: 0.37, maxSpeed: 47, accel: 15, brake: 34, grip: 9.4, steerMax: 0.6, steerFalloff: 0.036, steerRate: 6.0, handbrakeGrip: 0.9, driftYaw: 1.75, rollGain: 0.0044, health: 95, mass: 1.1 },
+  suv: { kind: 'suv', name: CAR_NAMES.suv, length: 4.85, width: 1.98, wheelBase: 2.9, wheelRadius: 0.39, maxSpeed: 40, accel: 12, brake: 30, grip: 8.8, steerMax: 0.6, steerFalloff: 0.052, steerRate: 4.2, handbrakeGrip: 1.15, driftYaw: 1.35, rollGain: 0.0066, health: 130, mass: 1.5 },
+  van: { kind: 'van', name: CAR_NAMES.van, length: 5.3, width: 2.15, wheelBase: 3.3, wheelRadius: 0.42, maxSpeed: 29, accel: 7.5, brake: 24, grip: 7.4, steerMax: 0.58, steerFalloff: 0.062, steerRate: 3.6, handbrakeGrip: 1.3, driftYaw: 1.25, rollGain: 0.0082, health: 150, mass: 1.9 },
+  taxi: { kind: 'taxi', name: CAR_NAMES.taxi, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 35, accel: 9.5, brake: 30, grip: 8.4, steerMax: 0.62, steerFalloff: 0.044, steerRate: 4.8, handbrakeGrip: 1.05, driftYaw: 1.5, rollGain: 0.0054, health: 100, mass: 1.2 },
+  police: { kind: 'police', name: CAR_NAMES.police, length: 4.85, width: 1.98, wheelBase: 2.95, wheelRadius: 0.39, maxSpeed: 43, accel: 14, brake: 34, grip: 9.2, steerMax: 0.62, steerFalloff: 0.04, steerRate: 5.4, handbrakeGrip: 1.0, driftYaw: 1.6, rollGain: 0.0052, health: 140, mass: 1.5 },
+  gt: { kind: 'gt', name: CAR_NAMES.gt, length: 4.6, width: 2.08, wheelBase: 2.75, wheelRadius: 0.38, maxSpeed: 50, accel: 17, brake: 36, grip: 9.8, steerMax: 0.58, steerFalloff: 0.034, steerRate: 6.2, handbrakeGrip: 0.85, driftYaw: 1.85, rollGain: 0.0042, health: 100, mass: 1.1 },
 };
 
 /** Mostly real-world paint tones with a few bright show colours. */
@@ -92,6 +102,13 @@ export class Car {
   /** physics visual state */
   roll = 0;
   pitch = 0;
+  /** suspension bounce (up/down) driven by weight transfer */
+  heave = 0;
+  heaveV = 0;
+  /** 0..1 smoothed slip amount for audio (tyre squeal) */
+  slipK = 0;
+  /** current forward gear index for engine audio */
+  gear = 0;
   /** Tyre state: 0 = good, 1 = flat. Order: front-left, front-right, rear-left, rear-right. */
   tyres: number[] = [0, 0, 0, 0];
   /** True while the brakes are applied (lights up the tail lamps). */
@@ -120,6 +137,8 @@ export class Car {
   ringLane = 7;
   /** Set while a car drives a connector ramp toward the ring: 0=N, 1=E, 2=S, 3=W. */
   rampSide = -1;
+  /** Seconds a ramp car has waited for a gap (it forces a merge after a few seconds). */
+  rampWait = 0;
   /** 0..1 visual damage state (dents, cracked glass) and variant bits. */
   damageK = 0;
   variant = 0;
@@ -202,7 +221,7 @@ export class Car {
     const k = this.damageK;
     this.body.rotation.z = this.roll + (this.wrecked ? 0.05 : k * 0.05 * (this.id % 2 ? 1 : -1));
     this.body.rotation.x = this.pitch + k * 0.025;
-    this.body.position.y = -0.035 * k;
+    this.body.position.y = -0.035 * k + this.heave;
     // cracked windows appear at heavy damage
     if (this.visual) {
       const show = this.wrecked || k > 0.42;
