@@ -1,0 +1,28 @@
+name: sync-pass3
+on:
+  push:
+    branches: [pass3-feel]
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: "!contains(github.event.head_commit.message, '[skip sync]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pass3-feel
+          fetch-depth: 0
+      - name: Download and extract pass 3 bundle
+        run: |
+          curl -fsSL --retry 5 --retry-delay 5 -o /tmp/pass3.tgz https://big-steal-by-car-1-xzgizl-preview.freebuff.site/pass3-bundle.tgz
+          tar -xzf /tmp/pass3.tgz -C .
+          rm -rf .sites .tools public/pass3-bundle.tgz public/pass2-bundle.tgz public/pass1-bundle.tgz
+      - name: Commit and push
+        run: |
+          git config user.name "GVH sync"
+          git config user.email "gvh-sync@users.noreply.github.com"
+          touch .gvh-sync-marker
+          git add -A
+          git commit -m "Pass 3: car feel, camera, shooting, collision, AI, sound, pass 2 fixes [skip sync]" || true
+          git push origin HEAD:pass3-feel
