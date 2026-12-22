@@ -2,6 +2,8 @@ name: sync-pass4
 on:
   push:
     branches: [pass4-ai-npc]
+permissions:
+  contents: write
 jobs:
   sync:
     if: "!contains(github.event.head_commit.message, '[skip sync]')"
