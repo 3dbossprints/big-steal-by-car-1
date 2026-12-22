@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "generated": "2026-12-22",
+  "notes": "All assets are CC0 1.0. Model sizes were measured from GLB accessor bounds (bind pose, model units). Car front is +Z (verified from front-wheel positions). Human forward is +Z (glTF/three convention; verify visually).",
+  "vehicles": {
+    "sedan": {
+      "name": "Corvair Sedan",
+      "url": "/assets/models/cars/sedan.glb",
+      "low": "/assets/models/cars/sedan.glb",
+      "source": "Kenney Car Kit 3.1 - sedan.glb",
+      "license": "CC0-1.0",
+      "forward": "+Z",
+      "up": "+Y",
+      "bounds": { "x": 1.50, "y": 1.30, "z": 2.55, "cx": 0.00, "cy": 0.65, "cz": -0.02 },
+      "scaleHint": 1.8,
+      "targetLengthMetres": 4.6,
+      "bodyMesh": "body",
+      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+    },
+    "sports": {
+      "name": "Marlin GT",
+      "url": "/assets/models/cars/sports.glb",
+      "low": "/assets/models/cars/sports.glb",
+      "source": "Kenney Car Kit 3.1 - sedan-sports.glb",
+      "license": "CC0-1.0",
+      "forward": "+Z",
+      "up": "+Y",
+      "bounds": { "x": 1.30, "y": 1.10, "z": 2.55, "cx": 0.00, "cy": 0.55, "cz": -0.02 },
+      "scaleHint": 1.76,
+      "targetLengthMetres": 4.5,
+      "bodyMesh": "body",
+      "extraMeshes": ["spoiler"],
+      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+    },
+    "suv": {
+      "name": "Harbor SUV",
+      "url": "/assets/models/cars/suv.glb",
+      "low": "/assets/models/cars/suv.glb",
+      "source": "Kenney Car Kit 3.1 - suv-luxury.glb",
+      "license": "CC0-1.0",
+      "forward": "+Z",
+      "up": "+Y",
+      "bounds": { "x": 1.50, "y": 1.30, "z": 2.85, "cx": 0.00, "cy": 0.65, "cz": 0.02 },
+      "scaleHint": 1.68,
+      "targetLengthMetres": 4.8,
+      "bodyMesh": "body",
+      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+    },
+    "van": {
+      "name": "Harbor Van",
+      "url": "/assets/models/cars/van.glb",
+      "low": "/assets/models/cars/van.glb",
+      "source": "Kenney Car Kit 3.1 - van.glb",
+      "license": "CC0-1.0",
+      "forward": "+Z",
+      "up": "+Y",
+      "bounds": { "x": 1.50, "y": 1.35, "z": 2.75, "cx": 0.00, "cy": 0.67, "cz": -0.02 },
+      "scaleHint": 1.9,
+      "targetLengthMetres": 5.2,
+      "bodyMesh": "body",
+      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+    },
+    "police": {
+      "name": "VCPD Cruiser",
+      "url": "/assets/models/cars/police.glb",
+      "low": "/assets/models/cars/police.glb",
+      "source": "Kenney Car Kit 3.1 - police.glb",
+      "license": "CC0-1.0",
+      "forward": "+Z",
+      "up": "+Y",
+      "bounds": { "x": 1.50, "y": 1.30, "z": 3.10, "cx": 0.00, "cy": 0.65, "cz": 0.00 },
+      "scaleHint": 1.6,
+      "targetLengthMetres": 4.96,
+      "bodyMesh": "body",
+      "extraMeshes": ["grill"],
+      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+    },
+    "exotic": {
+      "name": "Marlin GT \"Neon\"",
+      "url": "/assets/models/cars/exotic.glb",
+      "low": "/assets/models/cars/exotic.glb",
+      "source": "Kenney Car Kit 3.1 - race-future.glb",
+      "license": "CC0-1.0",
+      "forward": "+Z",
+      "up": "+Y",
+      "bounds": { "x": 1.20, "y": 0.83, "z": 2.66, "cx": 0.00, "cy": 0.42, "cz": 0.00 },
+      "scaleHint": 1.72,
+      "targetLengthMetres": 4.6,
+      "bodyMesh": "body",
+      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+    },
+    "taxi": {
+      "name": "Sunset Cab",
+      "url": "/assets/models/cars/taxi.glb",
+      "low": "/assets/models/cars/taxi.glb",
+      "source": "Kenney Car Kit 3.1 - taxi.glb",
+      "license": "CC0-1.0",
+      "forward": "+Z",
+      "up": "+Y",
+      "bounds": { "x": 1.50, "y": 1.50, "z": 2.75, "cx": 0.00, "cy": 0.75, "cz": -0.02 },
+      "scaleHint": 1.75,
+      "targetLengthMetres": 4.8,
+      "bodyMesh": "body",
+      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+    }
+  },
+  "humans": {
+    "source": "KayKit Adventurers Character Pack 1.0 (Kay Lousberg)",
+    "license": "CC0-1.0",
+    "forward": "+Z",
+    "up": "+Y",
+    "scaleHint": 0.78,
+    "targetHeightMetres": 1.8,
+    "animations": {
+      "idle": "Idle",
+      "walk": "Walking_A",
+      "run": "Running_A",
+      "sprint": "Running_B",
+      "aim": "1H_Ranged_Aiming",
+      "shoot": "1H_Ranged_Shoot",
+      "reload": "1H_Ranged_Reload",
+      "punch": "Unarmed_Melee_Attack_Punch_A",
+      "jump": "Jump_Start",
+      "hit": "Hit_A",
+      "death": "Death_A"
+    },
+    "clipCount": 76,
+    "allClipNames": ["1H_Melee_Attack_Chop", "1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Stab", "1H_Ranged_Aiming", "1H_Ranged_Reload", "1H_Ranged_Shoot", "1H_Ranged_Shooting", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Slice", "2H_Melee_Attack_Spin", "2H_Melee_Attack_Spinning", "2H_Melee_Attack_Stab", "2H_Melee_Idle", "2H_Ranged_Aiming", "2H_Ranged_Reload", "2H_Ranged_Shoot", "2H_Ranged_Shooting", "Block", "Block_Attack", "Block_Hit", "Blocking", "Cheer", "Death_A", "Death_A_Pose", "Death_B", "Death_B_Pose", "Dodge_Backward", "Dodge_Forward", "Dodge_Left", "Dodge_Right", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Stab", "Hit_A", "Hit_B", "Idle", "Interact", "Jump_Full_Long", "Jump_Full_Short", "Jump_Idle", "Jump_Land", "Jump_Start", "Lie_Down", "Lie_Idle", "Lie_Pose", "Lie_StandUp", "PickUp", "Running_A", "Running_B", "Running_Strafe_Left", "Running_Strafe_Right", "Sit_Chair_Down", "Sit_Chair_Idle", "Sit_Chair_Pose", "Sit_Chair_StandUp", "Sit_Floor_Down", "Sit_Floor_Idle", "Sit_Floor_Pose", "Sit_Floor_StandUp", "Spellcast_Long", "Spellcast_Raise", "Spellcast_Shoot", "Spellcasting", "T-Pose", "Throw", "Unarmed_Idle", "Unarmed_Melee_Attack_Kick", "Unarmed_Melee_Attack_Punch_A", "Unarmed_Melee_Attack_Punch_B", "Unarmed_Pose", "Use_Item", "Walking_A", "Walking_B", "Walking_Backwards", "Walking_C"],
+    "variants": {
+      "knight": {
+        "url": "/assets/models/humans/human_knight.glb",
+        "source": "Knight.glb",
+        "bounds": { "x": 2.69, "y": 2.47, "z": 2.58, "cx": 0.04, "cy": 1.23, "cz": 0.71 },
+        "rootNode": "root",
+        "roleHint": "police / armoured"
+      },
+      "rogue": {
+        "url": "/assets/models/humans/human_rogue.glb",
+        "source": "Rogue.glb",
+        "bounds": { "x": 2.94, "y": 2.19, "z": 1.48, "cx": -0.47, "cy": 1.09, "cz": 0.24 },
+        "rootNode": "root",
+        "roleHint": "civilian"
+      },
+      "mage": {
+        "url": "/assets/models/humans/human_mage.glb",
+        "source": "Mage.glb",
+        "bounds": { "x": 2.43, "y": 3.00, "z": 2.54, "cx": 0.08, "cy": 1.50, "cz": -0.02 },
+        "rootNode": "root",
+        "roleHint": "civilian"
+      },
+      "barbarian": {
+        "url": "/assets/models/humans/human_barbarian.glb",
+        "source": "Barbarian.glb",
+        "bounds": { "x": 2.97, "y": 2.40, "z": 1.85, "cx": -0.02, "cy": 1.20, "cz": 0.40 },
+        "rootNode": "root",
+        "roleHint": "civilian / thug"
+      }
+    }
+  },
+  "textures": {
+    "asphalt": {
+      "source": "Poly Haven - Asphalt 02 (asphalt_02)",
+      "sourceUrl": "https://polyhaven.com/a/asphalt_02",
+      "license": "CC0-1.0",
+      "high": { "map": "/assets/textures/asphalt/high/diff.jpg", "normal": "/assets/textures/asphalt/high/nor.jpg", "roughness": "/assets/textures/asphalt/high/rough.jpg" },
+      "low": { "map": "/assets/textures/asphalt/low/diff.jpg", "normal": "/assets/textures/asphalt/low/nor.jpg", "roughness": "/assets/textures/asphalt/low/rough.jpg" }
+    },
+    "pavement": {
+      "source": "Poly Haven - Concrete Pavement (concrete_pavement)",
+      "sourceUrl": "https://polyhaven.com/a/concrete_pavement",
+      "license": "CC0-1.0",
+      "high": { "map": "/assets/textures/pavement/high/diff.jpg", "normal": "/assets/textures/pavement/high/nor.jpg", "roughness": "/assets/textures/pavement/high/rough.jpg" },
+      "low": { "map": "/assets/textures/pavement/low/diff.jpg", "normal": "/assets/textures/pavement/low/nor.jpg", "roughness": "/assets/textures/pavement/low/rough.jpg" }
+    },
+    "brick": {
+      "source": "Poly Haven - Red Brick 03 (red_brick_03)",
+      "sourceUrl": "https://polyhaven.com/a/red_brick_03",
+      "license": "CC0-1.0",
+      "high": { "map": "/assets/textures/brick/high/diff.jpg", "normal": "/assets/textures/brick/high/nor.jpg", "roughness": "/assets/textures/brick/high/rough.jpg" },
+      "low": { "map": "/assets/textures/brick/low/diff.jpg", "normal": "/assets/textures/brick/low/nor.jpg", "roughness": "/assets/textures/brick/low/rough.jpg" }
+    },
+    "concrete": {
+      "source": "Poly Haven - Concrete Floor 02 (concrete_floor_02)",
+      "sourceUrl": "https://polyhaven.com/a/concrete_floor_02",
+      "license": "CC0-1.0",
+      "high": { "map": "/assets/textures/concrete/high/diff.jpg", "normal": "/assets/textures/concrete/high/nor.jpg", "roughness": "/assets/textures/concrete/high/rough.jpg" },
+      "low": { "map": "/assets/textures/concrete/low/diff.jpg", "normal": "/assets/textures/concrete/low/nor.jpg", "roughness": "/assets/textures/concrete/low/rough.jpg" }
+    },
+    "glass": {
+      "source": "No CC0 tiled glass texture found on Poly Haven / ambientCG; use a simple PBR glass material in code",
+      "license": "n/a",
+      "high": null,
+      "low": null
+    }
+  }
+}
