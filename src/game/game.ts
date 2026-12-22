@@ -321,6 +321,10 @@ export class Game implements MissionHost {
     // traffic
     const trafficCount = quality === 'high' ? 14 : 9;
     for (let i = 0; i < trafficCount; i++) this.spawnTraffic(40, 190);
+    // ring-road traffic + parked cars on the ring shoulder
+    const ringCount = quality === 'high' ? 9 : 6;
+    for (let i = 0; i < ringCount; i++) this.spawnRingTraffic(35, 280, i < 2 ? 1 : 0.22);
+    this.spawnRingParked(quality === 'high' ? 5 : 3);
     await step(0.94);
 
     const mm = document.getElementById('bsc-minimap') as HTMLCanvasElement | null;

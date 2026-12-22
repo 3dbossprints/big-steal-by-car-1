@@ -1,79 +1,707 @@
-// @ts-nocheck
-// Note: this file is the same code as the readable source, compacted to a single-statement-per-line form for transfer.
-export type GamePoliceShape = Record<string, any>;
-import{Color3 as k,DynamicTexture as W,Mesh as T,MeshBuilder as w,StandardMaterial as y,TransformNode as P,Vector3 as A}from"./needle";import{BOUND as D,NODES as H,
-P as Z,ROAD_HALF as E,clamp as B,nodePos as v}from"./constants";import{aiDriveTo as I}from"./traffic";function U(t,i){for(let a=0;a<H;a++){const c=v(a);if(Math.abs(t-c)<=E-.6||Math.abs(
-i-c)<=E-.6)return!0}return!1}function N(t){return B(Math.round((t+360)/Z),0,H-1)}function G(t,i,a,c){let e=null,d=1/0;for(let o=0;o<H;o++){const l=(v(o)-t)*i;l>=a&&l<=c&&l<d&&(
-e=o,d=l)}return e===null?-1:e}const _={mkSpikeMats(){if(this.spikeMat)return;const t=this.scene,i=new y("spikeRubber",t);i.diffuseColor=new k(.035,.035,.04),i.specularColor=new k(
-.08,.08,.09),i.specularPower=24,this.spikeMat=i;const a=new y("spikeWarn",t);a.diffuseColor=new k(.22,.1,.02),a.emissiveColor=new k(1.6,.62,.1),a.disableLighting=!0,this.spikeWarnMat=a;
-const c=new y("spikeSteel",t);c.diffuseColor=new k(.5,.52,.58),c.specularColor=new k(1,1,1),c.specularPower=160,this.spikeMetalMat=c;const e=new y("rbCone",t);e.diffuseColor=new k(
-.9,.36,.06),e.emissiveColor=new k(.28,.09,0),e.specularColor=new k(.2,.15,.1),this.rbConeMat=e},dropSpike(t,i,a){this.mkSpikeMats();const c=this.scene,e=new P("spikeStrip",
-c);e.position.set(t,.056,i),e.rotation.y=a;const d=[],o=w.CreateBox("spikeBody",{width:4.4,height:.05,depth:.56},c);o.material=this.spikeMat,o.isPickable=!1,d.push(o);for(
-const h of[-1,1]){const p=w.CreateBox("spikeCap",{width:.34,height:.075,depth:.6},c);p.position.x=h*2.08,p.material=this.spikeWarnMat,p.isPickable=!1,d.push(p)}const l=T.MergeMeshes(
-d,!0,!0,void 0,!1,!0);l&&(l.parent=e,l.isPickable=!1);const n=[];for(let h=0;h<9;h++){const p=w.CreateCylinder("spikeTip",{diameterTop:.012,diameterBottom:.05,height:.15,
-tessellation:5},c);p.position.set(-1.86+h*.465,.1,0),p.material=this.spikeMetalMat,p.isPickable=!1,n.push(p)}const s=T.MergeMeshes(n,!0,!0,void 0,!1,!0);s&&(s.parent=e,s.isPickable=!1,
-this.shadowGen?.addShadowCaster(s,!1));const u={root:e,x:t,z:i,yaw:a,ttl:38,max:38,hits:new Set};this.spikes||(this.spikes=[]),this.spikes.push(u)},punctureCar(t,i){const a=t;
-typeof a.punctureTyres=="function"?a.punctureTyres(i):a.flatTyres=Math.min(4,(a.flatTyres??0)+i)},updateSpikes(t){const i=this.spikes??(this.spikes=[]),a=this.px(),c=this.pz(
-);this.spikeCd=(this.spikeCd??0)-t;const e=this.carObj;if(this.wanted>=2&&e&&e.speed>8&&i.length<4&&this.spikeCd<=0){let d=null;for(const o of this.cars){if(o.role!=="police"||o.wrecked)
-continue;const l=Math.hypot(o.x-a,o.z-c);if(l>24&&l<150){d=o;break}}if(d){const o=Math.max(1,e.speed),l=e.vx/o,n=e.vz/o,s=58+this.rng.next()*40,u=a+l*s+(this.rng.next()-.5)
-*5,h=c+n*s+(this.rng.next()-.5)*5,p=Math.atan2(e.vx,e.vz);U(u,h)&&!this.world.blocked(u,h,1.5)&&!i.some(f=>Math.hypot(f.x-u,f.z-h)<30)&&!this.cars.some(f=>Math.hypot(f.x-u,
-f.z-h)<8)?(this.dropSpike(u,h,p),this.spikeCd=13-this.wanted,(!this.spikeToastT||this.time-this.spikeToastT>20)&&(this.spikeToastT=this.time,this.toast("Spike strip deployed ahead!",
-"bad"))):this.spikeCd=1.2}else this.spikeCd=1.5}for(let d=i.length-1;d>=0;d--){const o=i[d];if(o.ttl-=t,o.ttl<=0){o.root.dispose(!1,!0),i.splice(d,1);continue}o.ttl<3&&o.root.scaling.set(
-1,Math.max(.04,o.ttl/3),1);const l=Math.sin(o.yaw),n=Math.cos(o.yaw);for(const s of this.cars){if(s.wrecked||s.role==="police"||s.speed<3||o.hits.has(s.id))continue;const u=s.x-o.x,
-h=s.z-o.z;if(Math.abs(u)>7||Math.abs(h)>7)continue;const p=u*l+h*n,C=u*n-h*l;if(!(Math.abs(p)>1.25||Math.abs(C)>2.45)){if(o.hits.add(s.id),this.punctureCar(s,2),this.fx){
-const f=Math.sin(s.yaw),M=Math.cos(s.yaw);this.fx.sparkSpray(new A(s.x+f*1.2,.3,s.z+M*1.2),-f*.7,.35,-M*.7,7)}s.isPlayer&&(this.audio.crash(4),this.camShake=Math.max(this.camShake??0,
-.55),this.toast("Tyres spiked! Grip is gone \u2014 slow down or swap cars.","bad"))}}}},disposeRoadblock(t){for(const i of t.cars)this.cars.indexOf(i)>=0&&this.removeCar(
-i);t.cars=[],t.cones&&(t.cones.dispose(!1,!0),t.cones=null)},updateRoadblocks(t){const i=this.roadblocks??(this.roadblocks=[]),a=this.px(),c=this.pz();this.rbCd=(this.rbCd??0)
--t;for(let b=i.length-1;b>=0;b--){const r=i[b];Math.hypot(r.x-a,r.z-c)>230&&(this.disposeRoadblock(r),i.splice(b,1))}const e=this.carObj;if(this.wanted<3||!e||e.speed<6||i.length>=2||this.rbCd>0)
-return;if(this.cars.filter(b=>b.role==="police").length>11){this.rbCd=3;return}const o=Math.abs(e.vz)>=Math.abs(e.vx);let l=0,n=0,s=0;if(o){const b=N(e.x),r=e.vz>=0?1:-1,
-m=G(e.z,r,95,170);if(m<0){this.rbCd=1.5;return}l=v(b),n=v(m)-r*11,s=0}else{const b=N(e.z),r=e.vx>=0?1:-1,m=G(e.x,r,95,170);if(m<0){this.rbCd=1.5;return}n=v(b),l=v(m)-r*11,
-s=1}if(Math.abs(l)>D-20||Math.abs(n)>D-20){this.rbCd=2;return}const u=o?[[l-4.6,n,Math.PI/2-.22],[l+4.6,n,-Math.PI/2+.22]]:[[l,n-4.6,.22],[l,n+4.6,Math.PI-.22]];for(const[b,
-r]of u)if(this.world.blocked(b,r,1.3)||this.cars.some(m=>Math.hypot(m.x-b,m.z-r)<7)){this.rbCd=1.5;return}const h=[];for(const[b,r,m]of u){const x=this.carFactory.create(
-"police","#141a2e","police");x.occupied=!0,x.ai="police",x.health=x.maxHealth=140+this.wanted*12,x.place(b,r,m),x.aiSpeed=24;const g=x;g.rbHome={x:b,z:r,yaw:m},g.tacRole="block",
-g.copDropped=!1,this.cars.push(x),h.push(x)}this.mkSpikeMats();const p=this.scene,C=new P("rbCones",p);C.position.set(l,.14,n),C.rotation.y=s?Math.PI/2:0;const f=[];for(const b of[-2.6,
-0,2.6]){const r=w.CreateCylinder("rbCone",{diameterTop:.05,diameterBottom:.36,height:.62,tessellation:8},p);r.position.set(b,.31,-1.9),r.material=this.rbConeMat,r.isPickable=!1,
-f.push(r)}const M=T.MergeMeshes(f,!0,!0,void 0,!1,!0);M&&(M.parent=C,M.isPickable=!1),i.push({cars:h,cones:C,x:l,z:n,at:this.time}),this.rbCd=26,this.toast("Roadblock ahead! Cops are boxing you in.",
-"bad")},ensureHeli(){if(this.heli)return this.heli;const t=this.scene;if(!this.heliMats){const r=new y("heliHull",t);r.diffuseColor=new k(.05,.07,.12),r.specularColor=new k(
-.5,.55,.6),r.specularPower=120;const m=new y("heliWhite",t);m.diffuseColor=new k(.82,.85,.9),m.specularColor=new k(.6,.6,.65),m.specularPower=90;const x=new y("heliGlass",
-t);x.diffuseColor=new k(.01,.015,.03),x.specularColor=new k(.9,.95,1),x.specularPower=260;const g=new y("heliDark",t);g.diffuseColor=new k(.02,.02,.025);const z=new y("heliRed",
-t);z.disableLighting=!0,z.emissiveColor=new k(4,.3,.2);const S=new y("heliBlue",t);S.disableLighting=!0,S.emissiveColor=new k(.2,.4,4);const R={hull:r,white:m,glass:x,dark:g,
-red:z,blue:S};this.heliMats=R}const i=this.heliMats,a=new P("policeHeli",t),c=[],e=(r,m,x=0,g=0,z=0,S=0,R=0,O=0,j=1,F=1,L=1)=>{r.position.set(x,g,z),r.rotation.set(S,R,O)
-,r.scaling.set(j,F,L),r.material=m,r.isPickable=!1,c.push(r)};e(w.CreateSphere("hCabin",{diameter:2.1,segments:10},t),i.hull,0,0,.5,0,0,0,.95,.9,1.55),e(w.CreateSphere("hNose",
-{diameter:1.5,segments:8},t),i.hull,0,-.05,1.75,0,0,0,.9,.72,1.15),e(w.CreateSphere("hGlass",{diameter:1.6,segments:8},t),i.glass,0,.12,1.55,0,0,0,.92,.72,1),e(w.CreateBox(
-"hCowl",{width:1.25,height:.75,depth:1.5},t),i.hull,0,.42,-1.05),e(w.CreateBox("hBoom",{width:.32,height:.34,depth:4.6},t),i.hull,0,.38,-3.9),e(w.CreateBox("hFin",{width:.08,
-height:1.25,depth:.75},t),i.white,0,.95,-6.05),e(w.CreateBox("hTailRotor",{width:.06,height:1.05,depth:.14},t),i.dark,.16,.95,-6.1),e(w.CreateBox("hStripe",{width:2.01,height:.28,
-depth:1.2},t),i.white,0,-.12,.55),e(w.CreateCylinder("hMast",{diameter:.2,height:.5,tessellation:8},t),i.dark,0,1.05,-.75);for(const r of[-1,1]){e(w.CreateBox("hSkid",{width:.07,
-height:.07,depth:3.1},t),i.dark,r*.85,-1.05,.3);for(const m of[-.8,.9])e(w.CreateBox("hStrut",{width:.06,height:.62,depth:.06},t),i.dark,r*.72,-.76,.35+m,0,0,r*.28)}const d=T.MergeMeshes(
-c,!0,!0,void 0,!1,!0);d&&(d.parent=a,d.isPickable=!1);const o=new P("heliRotor",t);o.parent=a,o.position.set(0,1.36,-.75);const l=w.CreateBox("rotorBlade",{width:11,height:.03,
-depth:.34},t);l.parent=o,l.material=i.dark,l.isPickable=!1;const n=w.CreateBox("rotorBlade",{width:9.6,height:.03,depth:.34},t);n.parent=o,n.rotation.y=Math.PI/2,n.material=i.dark,
-n.isPickable=!1;const s=w.CreateSphere("heliNavRed",{diameter:.24,segments:6},t);s.parent=a,s.position.set(-1.12,.1,.4),s.material=i.red,s.isPickable=!1;const u=w.CreateSphere(
-"heliNavBlue",{diameter:.24,segments:6},t);u.parent=a,u.position.set(1.12,.1,.4),u.material=i.blue,u.isPickable=!1;const h=new W("heliSpotTex",{width:128,height:128},t,!1)
-,p=h.getContext(),C=p.createRadialGradient(64,64,4,64,64,64);C.addColorStop(0,"rgba(225,240,255,0.85)"),C.addColorStop(.45,"rgba(180,215,255,0.38)"),C.addColorStop(1,"rgba(140,190,255,0)")
-,p.clearRect(0,0,128,128),p.fillStyle=C,p.fillRect(0,0,128,128),h.update(!1),h.wrapU=0,h.wrapV=0,h.hasAlpha=!0;const f=new y("heliSpotMat",t);f.disableLighting=!0,f.emissiveTexture=h,
-f.emissiveColor=new k(.55,.72,1),f.diffuseColor=new k(0,0,0),f.specularColor=new k(0,0,0),f.alphaMode=1,f.backFaceCulling=!1,f.disableDepthWrite=!0;const M=w.CreateGround(
-"heliSpot",{width:1,height:1},t);M.material=f,M.isPickable=!1,M.setEnabled(!1),a.setEnabled(!1);const b={active:!1,root:a,rotor:o,spot:M,angle:0};return this.heli=b,b},updateHeli(
-t){const i=this.px(),a=this.pz(),c=this.time;if(this.wanted>=4){const e=this.ensureHeli();e.active||(e.active=!0,e.angle=Math.atan2(a-0,i-0),e.root.setEnabled(!0),e.spot.setEnabled(
-!0),this.toast("Police helicopter inbound!","bad")),e.angle+=t*.42;const d=36,o=i+Math.cos(e.angle)*d,l=a+Math.sin(e.angle)*d,n=56+Math.sin(c*.6)*2.5;e.root.position.set(
-o,n,l),e.root.rotation.y=Math.atan2(i-o,a-l),e.root.rotation.z=-.12,e.rotor.rotation.y+=t*42;const s=c*3.2%1<.5;this.heliMats.red.emissiveColor.set(s?5:.25,s?.35:.02,s?.25:.02)
-,this.heliMats.blue.emissiveColor.set(.25,s?.45:.03,s?5:.25);const u=this.world.groundY(i,a),h=11+Math.sin(c*2.2)*.8;e.spot.position.set(i,u+.07,a),e.spot.scaling.set(h,1,
-h)}else if(this.heli&&this.heli.active){const e=this.heli;e.active=!1,e.root.setEnabled(!1),e.spot.setEnabled(!1)}},clearPoliceTactics(){if(this.spikes){for(const t of this.spikes)
-t.root.dispose(!1,!0);this.spikes.length=0}if(this.roadblocks){for(const t of this.roadblocks)this.disposeRoadblock(t);this.roadblocks.length=0}if(this.heli){const t=this.heli;
-t.active=!1,t.root.setEnabled(!1),t.spot.setEnabled(!1)}this.camShake=0,this.spikeCd=2,this.rbCd=4,this.copDropCd=1,this.ramCd=0,this.pursuitCops=0,this.tyreFlats=0},updatePoliceTactics(
-t){if(!this.ready||!this.world)return;const i=this.spikes&&this.spikes.length>0||this.roadblocks&&this.roadblocks.length>0||this.heli&&this.heli.active;if(this.wanted===0)
-{i&&this.clearPoliceTactics();return}const a=this.px(),c=this.pz(),e=this.carObj,d=this.cars.filter(n=>n.role==="police"&&!n.wrecked);if(!this.tacT||this.time-this.tacT>2.2)
-{this.tacT=this.time;const n=d.slice().sort((h,p)=>Math.hypot(h.x-a,h.z-c)-Math.hypot(p.x-a,p.z-c));let s=0,u=0;for(let h=0;h<n.length;h++){const p=n[h];if(p.rbHome){p.tacRole="block";
-continue}this.wanted>=2&&e&&h===s&&s<1?(p.tacRole="block",s++):this.wanted>=2&&u<2?(p.tacRole="ram",u++):p.tacRole="chase"}}if(this.pursuitCops=d.length,this.updateSpikes(
-t),this.updateRoadblocks(t),this.updateHeli(t),this.copDropCd=(this.copDropCd??0)-t,this.wanted>=2&&this.copDropCd<=0){const n=this.footCops.filter(s=>s.active&&!s.dead).length;
-if(n<5)for(const s of d){const u=s;if(u.copDropped)continue;const h=Math.hypot(s.x-a,s.z-c);if(h>26||h<3||!s.wrecked&&s.speed>7)continue;const p=Math.cos(s.yaw),C=-Math.sin(
-s.yaw);let f=s.x+p*(s.spec.width/2+.9),M=s.z+C*(s.spec.width/2+.9);const b=this.world.collideCircle(f,M,.4);f=b.x,M=b.z,u.copDropped=!0;const r=Math.min(this.wanted>=4?2:1,
-5-n);for(let m=0;m<r;m++){const x=m===1?-p*(s.spec.width+1.8):0,g=m===1?-C*(s.spec.width+1.8):0,z=this.world.collideCircle(f+x,M+g,.4),S=this.peds.spawnHostile("cop",z.x,
-z.z,this.wanted>=3);this.footCops.push(S)}this.copDropCd=2.2;break}}if(this.ramCd=(this.ramCd??0)-t,e&&this.ramCd<=0)for(const n of d){if(Math.hypot(n.x-e.x,n.z-e.z)>5.5)
-continue;const s=Math.hypot(n.vx-e.vx,n.vz-e.vz);if(s>9){this.camShake=Math.max(this.camShake??0,Math.min(1,s/22)),this.ramCd=.8;break}}const o=this.fx?.counts.explosions??0;
-if(this.prevExpl===void 0&&(this.prevExpl=o),o>this.prevExpl){this.prevExpl=o;let n=999;for(const s of this.cars)s.wrecked&&s.wreckT<.6&&(n=Math.min(n,Math.hypot(s.x-a,s.z-c)
-));n<40&&(this.camShake=Math.max(this.camShake??0,Math.min(1,1.1-n/40)))}let l=0;for(const n of this.cars)l+=n.flatTyres??0;this.tyreFlats=l},roadblockHold(t){const i=t.rbHome;
-if(!i||Math.hypot(this.px()-i.x,this.pz()-i.z)<34)return null;let c=B((i.yaw-t.yaw)*-1.6,-1,1);return Math.abs(i.yaw-t.yaw)>.6&&(c=Math.sign(i.yaw-t.yaw)),{throttle:t.vf>.5?-1:0,
-steer:Math.abs(t.vf)>1.5?c*.4:0,handbrake:Math.abs(t.vf)<2.5}},policeTacticInput(t,i){const a=this.carObj;if(!a||this.wanted<2||a.wrecked)return null;const c=t.tacRole,e=t.x-a.x,
-d=t.z-a.z,o=Math.hypot(e,d);if(o>42)return null;const l=Math.sin(a.yaw),n=Math.cos(a.yaw),s=Math.cos(a.yaw),u=-Math.sin(a.yaw),h=e*l+d*n,p=e*s+d*u,C=a.speed;if(c==="block"&&C>5)
-{if(h>5&&h<16&&Math.abs(p)<2.6){const m=B(-p*.3,-.45,.45);return{throttle:t.vf>4.5?-1:.2,steer:m,handbrake:t.vf>7}}const f=a.x+a.vx*.55+l*11,M=a.z+a.vz*.55+n*11,b=28+this.wanted*1.8,
-r=I(t,f,M,Math.min(b,C+11),!1,2.6);return o>10,r}if(c==="ram"&&o<36){const f=a.x+a.vx*.2,M=a.z+a.vz*.2,b=30+this.wanted*1.8,r=I(t,f,M,Math.min(b,C+16),!1,2.8);return{throttle:Math.max(
-.35,r.throttle),steer:r.steer,handbrake:!1}}return null}};export{_ as GamePolice};
+/* Police pursuit tactics (spike strips, roadblocks, box-in / PIT ramming, foot units and helicopter).
+   Mixed into the Game class in game.ts (GamePoliceShape) and driven from sim() in gameExtras2.ts. */
+import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from './needle';
+import { BOUND, NODES, P, ROAD_HALF, clamp, nodePos } from './constants';
+import { aiDriveTo } from './traffic';
+import type { Car, CarInput } from './car';
+
+interface SpikeStrip {
+  root: TransformNode;
+  x: number;
+  z: number;
+  yaw: number;
+  ttl: number;
+  max: number;
+  hits: Set<number>;
+}
+
+interface Roadblock {
+  cars: Car[];
+  cones: TransformNode | null;
+  x: number;
+  z: number;
+  at: number;
+}
+
+interface HeliMats {
+  hull: StandardMaterial;
+  white: StandardMaterial;
+  glass: StandardMaterial;
+  dark: StandardMaterial;
+  red: StandardMaterial;
+  blue: StandardMaterial;
+}
+
+interface Heli {
+  active: boolean;
+  root: TransformNode;
+  rotor: TransformNode;
+  spot: Mesh;
+  angle: number;
+}
+
+/** True when (x, z) lies on a road surface or a junction. */
+function onRoad(x: number, z: number): boolean {
+  for (let k = 0; k < NODES; k++) {
+    const c = nodePos(k);
+    if (Math.abs(x - c) <= ROAD_HALF - 0.6 || Math.abs(z - c) <= ROAD_HALF - 0.6) return true;
+  }
+  return false;
+}
+
+/** Nearest road/grid index for a world coordinate. */
+function roadIndex(v: number): number {
+  return clamp(Math.round((v + 360) / P), 0, NODES - 1);
+}
+
+/** First junction ahead along the sign of `dir` that is between minD and maxD metres away. */
+function junctionAhead(pos: number, dir: number, minD: number, maxD: number): number {
+  let best: number | null = null;
+  let bestD = Infinity;
+  for (let k = 0; k < NODES; k++) {
+    const d = (nodePos(k) - pos) * dir;
+    if (d >= minD && d <= maxD && d < bestD) {
+      best = k;
+      bestD = d;
+    }
+  }
+  return best === null ? -1 : best;
+}
+
+export const GamePolice = {
+  /* ------------------------------------------------------------------ */
+  /* Shared meshes / materials                                           */
+  /* ------------------------------------------------------------------ */
+
+  mkSpikeMats(this: any) {
+    if (this.spikeMat) return;
+    const s = this.scene;
+    const m = new StandardMaterial('spikeRubber', s);
+    m.diffuseColor = new Color3(0.035, 0.035, 0.04);
+    m.specularColor = new Color3(0.08, 0.08, 0.09);
+    m.specularPower = 24;
+    this.spikeMat = m;
+    const w = new StandardMaterial('spikeWarn', s);
+    w.diffuseColor = new Color3(0.22, 0.1, 0.02);
+    w.emissiveColor = new Color3(1.6, 0.62, 0.1);
+    w.disableLighting = true;
+    this.spikeWarnMat = w;
+    const mt = new StandardMaterial('spikeSteel', s);
+    mt.diffuseColor = new Color3(0.5, 0.52, 0.58);
+    mt.specularColor = new Color3(1, 1, 1);
+    mt.specularPower = 160;
+    this.spikeMetalMat = mt;
+    const cone = new StandardMaterial('rbCone', s);
+    cone.diffuseColor = new Color3(0.9, 0.36, 0.06);
+    cone.emissiveColor = new Color3(0.28, 0.09, 0);
+    cone.specularColor = new Color3(0.2, 0.15, 0.1);
+    this.rbConeMat = cone;
+  },
+
+  /** Lay a spike strip across the road at (x, z); yaw is the travel direction it is meant to catch. */
+  dropSpike(this: any, x: number, z: number, yaw: number) {
+    this.mkSpikeMats();
+    const scene = this.scene;
+    const root = new TransformNode('spikeStrip', scene);
+    root.position.set(x, 0.056, z);
+    root.rotation.y = yaw;
+    const parts: Mesh[] = [];
+    const body = MeshBuilder.CreateBox('spikeBody', { width: 4.4, height: 0.05, depth: 0.56 }, scene);
+    body.material = this.spikeMat;
+    body.isPickable = false;
+    parts.push(body);
+    for (const side of [-1, 1]) {
+      const cap = MeshBuilder.CreateBox('spikeCap', { width: 0.34, height: 0.075, depth: 0.6 }, scene);
+      cap.position.x = side * 2.08;
+      cap.material = this.spikeWarnMat;
+      cap.isPickable = false;
+      parts.push(cap);
+    }
+    const stripe = Mesh.MergeMeshes(parts, true, true, undefined, false, true);
+    if (stripe) {
+      stripe.parent = root;
+      stripe.isPickable = false;
+    }
+    const tips: Mesh[] = [];
+    for (let i = 0; i < 9; i++) {
+      const tip = MeshBuilder.CreateCylinder('spikeTip', { diameterTop: 0.012, diameterBottom: 0.05, height: 0.15, tessellation: 5 }, scene);
+      tip.position.set(-1.86 + i * 0.465, 0.1, 0);
+      tip.material = this.spikeMetalMat;
+      tip.isPickable = false;
+      tips.push(tip);
+    }
+    const spikes = Mesh.MergeMeshes(tips, true, true, undefined, false, true);
+    if (spikes) {
+      spikes.parent = root;
+      spikes.isPickable = false;
+      this.shadowGen?.addShadowCaster(spikes, false);
+    }
+    const strip: SpikeStrip = { root, x, z, yaw, ttl: 38, max: 38, hits: new Set() };
+    if (!this.spikes) this.spikes = [];
+    this.spikes.push(strip);
+  },
+
+  /** Puncture n tyres on a car (uses the Car API, falls back to a plain flag). */
+  punctureCar(this: any, car: Car, n: number) {
+    const c = car as unknown as { punctureTyres?: (k: number) => void; flatTyres?: number };
+    if (typeof c.punctureTyres === 'function') c.punctureTyres(n);
+    else c.flatTyres = Math.min(4, (c.flatTyres ?? 0) + n);
+  },
+
+  updateSpikes(this: any, dt: number) {
+    const strips: SpikeStrip[] = this.spikes ?? (this.spikes = []);
+    const px = this.px();
+    const pz = this.pz();
+    this.spikeCd = (this.spikeCd ?? 0) - dt;
+    const pc: Car | null = this.carObj;
+
+    // deploy a new strip ahead of a fast player
+    if (this.wanted >= 2 && pc && pc.speed > 8 && strips.length < 4 && this.spikeCd <= 0) {
+      let dropper: Car | null = null;
+      for (const c of this.cars as Car[]) {
+        if (c.role !== 'police' || c.wrecked) continue;
+        const d = Math.hypot(c.x - px, c.z - pz);
+        if (d > 24 && d < 150) {
+          dropper = c;
+          break;
+        }
+      }
+      if (dropper) {
+        const sp = Math.max(1, pc.speed);
+        const dirX = pc.vx / sp;
+        const dirZ = pc.vz / sp;
+        const ahead = 58 + this.rng.next() * 40;
+        const x = px + dirX * ahead + (this.rng.next() - 0.5) * 5;
+        const z = pz + dirZ * ahead + (this.rng.next() - 0.5) * 5;
+        const yaw = Math.atan2(pc.vx, pc.vz);
+        const clear =
+          onRoad(x, z) &&
+          !this.world.blocked(x, z, 1.5) &&
+          !strips.some((s) => Math.hypot(s.x - x, s.z - z) < 30) &&
+          !(this.cars as Car[]).some((c) => Math.hypot(c.x - x, c.z - z) < 8);
+        if (clear) {
+          this.dropSpike(x, z, yaw);
+          this.spikeCd = 13 - this.wanted;
+          if (!this.spikeToastT || this.time - this.spikeToastT > 20) {
+            this.spikeToastT = this.time;
+            this.toast('Spike strip deployed ahead!', 'bad');
+          }
+        } else {
+          this.spikeCd = 1.2;
+        }
+      } else {
+        this.spikeCd = 1.5;
+      }
+    }
+
+    for (let i = strips.length - 1; i >= 0; i--) {
+      const s = strips[i];
+      s.ttl -= dt;
+      if (s.ttl <= 0) {
+        s.root.dispose(false, true);
+        strips.splice(i, 1);
+        continue;
+      }
+      if (s.ttl < 3) s.root.scaling.set(1, Math.max(0.04, s.ttl / 3), 1);
+      const sy = Math.sin(s.yaw);
+      const cy = Math.cos(s.yaw);
+      for (const car of this.cars as Car[]) {
+        if (car.wrecked || car.role === 'police' || car.speed < 3 || s.hits.has(car.id)) continue;
+        const dx = car.x - s.x;
+        const dz = car.z - s.z;
+        if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue;
+        const along = dx * sy + dz * cy;
+        const lat = dx * cy - dz * sy;
+        if (Math.abs(along) > 1.25 || Math.abs(lat) > 2.45) continue;
+        s.hits.add(car.id);
+        this.punctureCar(car, 2);
+        if (this.fx) {
+          const fx2 = Math.sin(car.yaw);
+          const fz2 = Math.cos(car.yaw);
+          this.fx.sparkSpray(new Vector3(car.x + fx2 * 1.2, 0.3, car.z + fz2 * 1.2), -fx2 * 0.7, 0.35, -fz2 * 0.7, 7);
+        }
+        if (car.isPlayer) {
+          this.audio.crash(4);
+          this.camShake = Math.max(this.camShake ?? 0, 0.55);
+          this.toast('Tyres spiked! Grip is gone — slow down or swap cars.', 'bad');
+        }
+      }
+    }
+  },
+
+  /* ------------------------------------------------------------------ */
+  /* Road blocks                                                         */
+  /* ------------------------------------------------------------------ */
+
+  disposeRoadblock(this: any, b: Roadblock) {
+    for (const c of b.cars) {
+      if ((this.cars as Car[]).indexOf(c) >= 0) this.removeCar(c);
+    }
+    b.cars = [];
+    if (b.cones) {
+      b.cones.dispose(false, true);
+      b.cones = null;
+    }
+  },
+
+  updateRoadblocks(this: any, dt: number) {
+    const blocks: Roadblock[] = this.roadblocks ?? (this.roadblocks = []);
+    const px = this.px();
+    const pz = this.pz();
+    this.rbCd = (this.rbCd ?? 0) - dt;
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const b = blocks[i];
+      if (Math.hypot(b.x - px, b.z - pz) > 230) {
+        this.disposeRoadblock(b);
+        blocks.splice(i, 1);
+      }
+    }
+    const pc: Car | null = this.carObj;
+    if (this.wanted < 3 || !pc || pc.speed < 6) return;
+    if (blocks.length >= 2 || this.rbCd > 0) return;
+    const policeCount = (this.cars as Car[]).filter((c) => c.role === 'police').length;
+    if (policeCount > 11) {
+      this.rbCd = 3;
+      return;
+    }
+    const alongZ = Math.abs(pc.vz) >= Math.abs(pc.vx);
+    let bx = 0;
+    let bz = 0;
+    let acrossYaw = 0; // yaw of the line of cars (perpendicular to approach)
+    if (alongZ) {
+      const i = roadIndex(pc.x);
+      const dir = pc.vz >= 0 ? 1 : -1;
+      const j = junctionAhead(pc.z, dir, 95, 170);
+      if (j < 0) {
+        this.rbCd = 1.5;
+        return;
+      }
+      bx = nodePos(i);
+      bz = nodePos(j) - dir * 11;
+      acrossYaw = 0;
+    } else {
+      const j = roadIndex(pc.z);
+      const dir = pc.vx >= 0 ? 1 : -1;
+      const i = junctionAhead(pc.x, dir, 95, 170);
+      if (i < 0) {
+        this.rbCd = 1.5;
+        return;
+      }
+      bz = nodePos(j);
+      bx = nodePos(i) - dir * 11;
+      acrossYaw = 1;
+    }
+    if (Math.abs(bx) > BOUND - 20 || Math.abs(bz) > BOUND - 20) {
+      this.rbCd = 2;
+      return;
+    }
+    const spots: [number, number, number][] = alongZ
+      ? [
+          [bx - 4.6, bz, Math.PI / 2 - 0.22],
+          [bx + 4.6, bz, -Math.PI / 2 + 0.22],
+        ]
+      : [
+          [bx, bz - 4.6, 0.22],
+          [bx, bz + 4.6, Math.PI - 0.22],
+        ];
+    for (const [sx, sz] of spots) {
+      if (this.world.blocked(sx, sz, 1.3) || (this.cars as Car[]).some((c) => Math.hypot(c.x - sx, c.z - sz) < 7)) {
+        this.rbCd = 1.5;
+        return;
+      }
+    }
+    const cars: Car[] = [];
+    for (const [sx, sz, syaw] of spots) {
+      const car = this.carFactory.create('police', '#141a2e', 'police');
+      car.occupied = true;
+      car.ai = 'police';
+      car.health = car.maxHealth = 140 + this.wanted * 12;
+      car.place(sx, sz, syaw);
+      car.aiSpeed = 24;
+      const anyCar = car as unknown as { rbHome?: { x: number; z: number; yaw: number }; tacRole?: string; copDropped?: boolean };
+      anyCar.rbHome = { x: sx, z: sz, yaw: syaw };
+      anyCar.tacRole = 'block';
+      anyCar.copDropped = false;
+      (this.cars as Car[]).push(car);
+      cars.push(car);
+    }
+    // warning cones in front of the cars, merged into one mesh
+    this.mkSpikeMats();
+    const scene = this.scene;
+    const conesRoot = new TransformNode('rbCones', scene);
+    conesRoot.position.set(bx, 0.14, bz);
+    conesRoot.rotation.y = acrossYaw ? Math.PI / 2 : 0;
+    const coneParts: Mesh[] = [];
+    for (const ox of [-2.6, 0, 2.6]) {
+      const cone = MeshBuilder.CreateCylinder('rbCone', { diameterTop: 0.05, diameterBottom: 0.36, height: 0.62, tessellation: 8 }, scene);
+      cone.position.set(ox, 0.31, -1.9);
+      cone.material = this.rbConeMat;
+      cone.isPickable = false;
+      coneParts.push(cone);
+    }
+    const merged = Mesh.MergeMeshes(coneParts, true, true, undefined, false, true);
+    if (merged) {
+      merged.parent = conesRoot;
+      merged.isPickable = false;
+    }
+    blocks.push({ cars, cones: conesRoot, x: bx, z: bz, at: this.time });
+    this.rbCd = 26;
+    this.toast('Roadblock ahead! Cops are boxing you in.', 'bad');
+  },
+
+  /* ------------------------------------------------------------------ */
+  /* Helicopter                                                          */
+  /* ------------------------------------------------------------------ */
+
+  ensureHeli(this: any): Heli {
+    if (this.heli) return this.heli as Heli;
+    const scene = this.scene;
+    if (!this.heliMats) {
+      const hull = new StandardMaterial('heliHull', scene);
+      hull.diffuseColor = new Color3(0.05, 0.07, 0.12);
+      hull.specularColor = new Color3(0.5, 0.55, 0.6);
+      hull.specularPower = 120;
+      const white = new StandardMaterial('heliWhite', scene);
+      white.diffuseColor = new Color3(0.82, 0.85, 0.9);
+      white.specularColor = new Color3(0.6, 0.6, 0.65);
+      white.specularPower = 90;
+      const glass = new StandardMaterial('heliGlass', scene);
+      glass.diffuseColor = new Color3(0.01, 0.015, 0.03);
+      glass.specularColor = new Color3(0.9, 0.95, 1);
+      glass.specularPower = 260;
+      const dark = new StandardMaterial('heliDark', scene);
+      dark.diffuseColor = new Color3(0.02, 0.02, 0.025);
+      const red = new StandardMaterial('heliRed', scene);
+      red.disableLighting = true;
+      red.emissiveColor = new Color3(4, 0.3, 0.2);
+      const blue = new StandardMaterial('heliBlue', scene);
+      blue.disableLighting = true;
+      blue.emissiveColor = new Color3(0.2, 0.4, 4);
+      const mats: HeliMats = { hull, white, glass, dark, red, blue };
+      this.heliMats = mats;
+    }
+    const m: HeliMats = this.heliMats;
+    const root = new TransformNode('policeHeli', scene);
+    const parts: Mesh[] = [];
+    const part = (
+      geo: Mesh,
+      mat: StandardMaterial,
+      x = 0,
+      y = 0,
+      z = 0,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+      sx = 1,
+      sy = 1,
+      sz = 1,
+    ) => {
+      geo.position.set(x, y, z);
+      geo.rotation.set(rx, ry, rz);
+      geo.scaling.set(sx, sy, sz);
+      geo.material = mat;
+      geo.isPickable = false;
+      parts.push(geo);
+    };
+    // nose points toward local +Z
+    part(MeshBuilder.CreateSphere('hCabin', { diameter: 2.1, segments: 10 }, scene), m.hull, 0, 0, 0.5, 0, 0, 0, 0.95, 0.9, 1.55);
+    part(MeshBuilder.CreateSphere('hNose', { diameter: 1.5, segments: 8 }, scene), m.hull, 0, -0.05, 1.75, 0, 0, 0, 0.9, 0.72, 1.15);
+    part(MeshBuilder.CreateSphere('hGlass', { diameter: 1.6, segments: 8 }, scene), m.glass, 0, 0.12, 1.55, 0, 0, 0, 0.92, 0.72, 1.0);
+    part(MeshBuilder.CreateBox('hCowl', { width: 1.25, height: 0.75, depth: 1.5 }, scene), m.hull, 0, 0.42, -1.05);
+    part(MeshBuilder.CreateBox('hBoom', { width: 0.32, height: 0.34, depth: 4.6 }, scene), m.hull, 0, 0.38, -3.9);
+    part(MeshBuilder.CreateBox('hFin', { width: 0.08, height: 1.25, depth: 0.75 }, scene), m.white, 0, 0.95, -6.05);
+    part(MeshBuilder.CreateBox('hTailRotor', { width: 0.06, height: 1.05, depth: 0.14 }, scene), m.dark, 0.16, 0.95, -6.1);
+    part(MeshBuilder.CreateBox('hStripe', { width: 2.01, height: 0.28, depth: 1.2 }, scene), m.white, 0, -0.12, 0.55);
+    part(MeshBuilder.CreateCylinder('hMast', { diameter: 0.2, height: 0.5, tessellation: 8 }, scene), m.dark, 0, 1.05, -0.75);
+    for (const sx of [-1, 1]) {
+      part(MeshBuilder.CreateBox('hSkid', { width: 0.07, height: 0.07, depth: 3.1 }, scene), m.dark, sx * 0.85, -1.05, 0.3);
+      for (const dz of [-0.8, 0.9]) {
+        part(MeshBuilder.CreateBox('hStrut', { width: 0.06, height: 0.62, depth: 0.06 }, scene), m.dark, sx * 0.72, -0.76, 0.35 + dz, 0, 0, sx * 0.28);
+      }
+    }
+    const merged = Mesh.MergeMeshes(parts, true, true, undefined, false, true);
+    if (merged) {
+      merged.parent = root;
+      merged.isPickable = false;
+    }
+    const rotor = new TransformNode('heliRotor', scene);
+    rotor.parent = root;
+    rotor.position.set(0, 1.36, -0.75);
+    const blade1 = MeshBuilder.CreateBox('rotorBlade', { width: 11, height: 0.03, depth: 0.34 }, scene);
+    blade1.parent = rotor;
+    blade1.material = m.dark;
+    blade1.isPickable = false;
+    const blade2 = MeshBuilder.CreateBox('rotorBlade', { width: 9.6, height: 0.03, depth: 0.34 }, scene);
+    blade2.parent = rotor;
+    blade2.rotation.y = Math.PI / 2;
+    blade2.material = m.dark;
+    blade2.isPickable = false;
+    const navRed = MeshBuilder.CreateSphere('heliNavRed', { diameter: 0.24, segments: 6 }, scene);
+    navRed.parent = root;
+    navRed.position.set(-1.12, 0.1, 0.4);
+    navRed.material = m.red;
+    navRed.isPickable = false;
+    const navBlue = MeshBuilder.CreateSphere('heliNavBlue', { diameter: 0.24, segments: 6 }, scene);
+    navBlue.parent = root;
+    navBlue.position.set(1.12, 0.1, 0.4);
+    navBlue.material = m.blue;
+    navBlue.isPickable = false;
+
+    // searchlight pool on the ground
+    const tex = new DynamicTexture('heliSpotTex', { width: 128, height: 128 }, scene, false);
+    const g = tex.getContext();
+    const rg = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    rg.addColorStop(0, 'rgba(225,240,255,0.85)');
+    rg.addColorStop(0.45, 'rgba(180,215,255,0.38)');
+    rg.addColorStop(1, 'rgba(140,190,255,0)');
+    g.clearRect(0, 0, 128, 128);
+    g.fillStyle = rg;
+    g.fillRect(0, 0, 128, 128);
+    tex.update(false);
+    tex.wrapU = 0;
+    tex.wrapV = 0;
+    tex.hasAlpha = true;
+    const sm = new StandardMaterial('heliSpotMat', scene);
+    sm.disableLighting = true;
+    sm.emissiveTexture = tex;
+    sm.emissiveColor = new Color3(0.55, 0.72, 1.0);
+    sm.diffuseColor = new Color3(0, 0, 0);
+    sm.specularColor = new Color3(0, 0, 0);
+    sm.alphaMode = 1;
+    sm.backFaceCulling = false;
+    sm.disableDepthWrite = true;
+    const spot = MeshBuilder.CreateGround('heliSpot', { width: 1, height: 1 }, scene);
+    spot.material = sm;
+    spot.isPickable = false;
+    spot.setEnabled(false);
+    root.setEnabled(false);
+    const heli: Heli = { active: false, root, rotor, spot, angle: 0 };
+    this.heli = heli;
+    return heli;
+  },
+
+  updateHeli(this: any, dt: number) {
+    const px = this.px();
+    const pz = this.pz();
+    const t = this.time;
+    if (this.wanted >= 4) {
+      const h: Heli = this.ensureHeli();
+      if (!h.active) {
+        h.active = true;
+        h.angle = Math.atan2(pz - 0, px - 0);
+        h.root.setEnabled(true);
+        h.spot.setEnabled(true);
+        this.toast('Police helicopter inbound!', 'bad');
+      }
+      h.angle += dt * 0.42;
+      const r = 36;
+      const cx = px + Math.cos(h.angle) * r;
+      const cz = pz + Math.sin(h.angle) * r;
+      const cy = 56 + Math.sin(t * 0.6) * 2.5;
+      h.root.position.set(cx, cy, cz);
+      h.root.rotation.y = Math.atan2(px - cx, pz - cz);
+      h.root.rotation.z = -0.12;
+      h.rotor.rotation.y += dt * 42;
+      const blink = ((t * 3.2) % 1) < 0.5;
+      this.heliMats.red.emissiveColor.set(blink ? 5 : 0.25, blink ? 0.35 : 0.02, blink ? 0.25 : 0.02);
+      this.heliMats.blue.emissiveColor.set(0.25, blink ? 0.45 : 0.03, blink ? 5 : 0.25);
+      const gy = this.world.groundY(px, pz);
+      const ss = 11 + Math.sin(t * 2.2) * 0.8;
+      h.spot.position.set(px, gy + 0.07, pz);
+      h.spot.scaling.set(ss, 1, ss);
+    } else if (this.heli && this.heli.active) {
+      const h: Heli = this.heli;
+      h.active = false;
+      h.root.setEnabled(false);
+      h.spot.setEnabled(false);
+    }
+  },
+
+  clearPoliceTactics(this: any) {
+    if (this.spikes) {
+      for (const s of this.spikes as SpikeStrip[]) s.root.dispose(false, true);
+      this.spikes.length = 0;
+    }
+    if (this.roadblocks) {
+      for (const b of this.roadblocks as Roadblock[]) this.disposeRoadblock(b);
+      this.roadblocks.length = 0;
+    }
+    if (this.heli) {
+      const h: Heli = this.heli;
+      h.active = false;
+      h.root.setEnabled(false);
+      h.spot.setEnabled(false);
+    }
+    this.camShake = 0;
+    this.spikeCd = 2;
+    this.rbCd = 4;
+    this.copDropCd = 1;
+    this.ramCd = 0;
+    this.pursuitCops = 0;
+    this.tyreFlats = 0;
+  },
+
+  /* ------------------------------------------------------------------ */
+  /* Per-frame tactics driver                                            */
+  /* ------------------------------------------------------------------ */
+
+  updatePoliceTactics(this: any, dt: number) {
+    if (!this.ready || !this.world) return;
+    const hasTactics =
+      (this.spikes && this.spikes.length > 0) ||
+      (this.roadblocks && this.roadblocks.length > 0) ||
+      (this.heli && this.heli.active);
+    if (this.wanted === 0) {
+      if (hasTactics) this.clearPoliceTactics();
+      return;
+    }
+    const px = this.px();
+    const pz = this.pz();
+    const pc: Car | null = this.carObj;
+    const cops = (this.cars as Car[]).filter((c) => c.role === 'police' && !c.wrecked);
+
+    // ---- assign pursuit roles (nearest cop blocks, next ones ram)
+    if (!this.tacT || this.time - this.tacT > 2.2) {
+      this.tacT = this.time;
+      const sorted = cops.slice().sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz));
+      let blockers = 0;
+      let rams = 0;
+      for (let i = 0; i < sorted.length; i++) {
+        const c = sorted[i] as unknown as { rbHome?: unknown; tacRole?: string };
+        if (c.rbHome) {
+          c.tacRole = 'block';
+          continue;
+        }
+        if (this.wanted >= 2 && pc && i === blockers && blockers < 1) {
+          c.tacRole = 'block';
+          blockers++;
+        } else if (this.wanted >= 2 && rams < 2) {
+          c.tacRole = 'ram';
+          rams++;
+        } else {
+          c.tacRole = 'chase';
+        }
+      }
+    }
+    this.pursuitCops = cops.length;
+
+    this.updateSpikes(dt);
+    this.updateRoadblocks(dt);
+    this.updateHeli(dt);
+
+    // ---- cops bail out of slow or wrecked cruisers and continue on foot
+    this.copDropCd = (this.copDropCd ?? 0) - dt;
+    if (this.wanted >= 2 && this.copDropCd <= 0) {
+      const alive = (this.footCops as { active: boolean; dead: boolean }[]).filter((p) => p.active && !p.dead).length;
+      if (alive < 5) {
+        for (const c of cops) {
+          const anyCar = c as unknown as { copDropped?: boolean };
+          if (anyCar.copDropped) continue;
+          const d = Math.hypot(c.x - px, c.z - pz);
+          if (d > 26 || d < 3) continue;
+          if (!c.wrecked && c.speed > 7) continue;
+          const rx = Math.cos(c.yaw);
+          const rz = -Math.sin(c.yaw);
+          let sx = c.x + rx * (c.spec.width / 2 + 0.9);
+          let sz = c.z + rz * (c.spec.width / 2 + 0.9);
+          const col = this.world.collideCircle(sx, sz, 0.4);
+          sx = col.x;
+          sz = col.z;
+          anyCar.copDropped = true;
+          const n = Math.min(this.wanted >= 4 ? 2 : 1, 5 - alive);
+          for (let k = 0; k < n; k++) {
+            const ox = k === 1 ? -rx * (c.spec.width + 1.8) : 0;
+            const oz = k === 1 ? -rz * (c.spec.width + 1.8) : 0;
+            const cp = this.world.collideCircle(sx + ox, sz + oz, 0.4);
+            const cop = this.peds.spawnHostile('cop', cp.x, cp.z, this.wanted >= 3);
+            (this.footCops as unknown[]).push(cop);
+          }
+          this.copDropCd = 2.2;
+          break;
+        }
+      }
+    }
+
+    // ---- camera shake: cop ram hits and nearby explosions
+    this.ramCd = (this.ramCd ?? 0) - dt;
+    if (pc && this.ramCd <= 0) {
+      for (const c of cops) {
+        if (Math.hypot(c.x - pc.x, c.z - pc.z) > 5.5) continue;
+        const rv = Math.hypot(c.vx - pc.vx, c.vz - pc.vz);
+        if (rv > 9) {
+          this.camShake = Math.max(this.camShake ?? 0, Math.min(1, rv / 22));
+          this.ramCd = 0.8;
+          break;
+        }
+      }
+    }
+    const ex = this.fx?.counts.explosions ?? 0;
+    if (this.prevExpl === undefined) this.prevExpl = ex;
+    if (ex > this.prevExpl) {
+      this.prevExpl = ex;
+      let near = 999;
+      for (const c of this.cars as Car[]) {
+        if (c.wrecked && c.wreckT < 0.6) near = Math.min(near, Math.hypot(c.x - px, c.z - pz));
+      }
+      if (near < 40) this.camShake = Math.max(this.camShake ?? 0, Math.min(1, 1.1 - near / 40));
+    }
+
+    // ---- debug counters
+    let flats = 0;
+    for (const c of this.cars as Car[]) flats += (c as unknown as { flatTyres?: number }).flatTyres ?? 0;
+    this.tyreFlats = flats;
+  },
+
+  /** Driving brain for roadblock cruisers: hold the line until the player is close, then join the chase. */
+  roadblockHold(this: any, car: Car): CarInput | null {
+    const home = (car as unknown as { rbHome?: { x: number; z: number; yaw: number } }).rbHome;
+    if (!home) return null;
+    const d = Math.hypot(this.px() - home.x, this.pz() - home.z);
+    if (d < 34) return null;
+    let steer = clamp((home.yaw - car.yaw) * -1.6, -1, 1);
+    if (Math.abs(home.yaw - car.yaw) > 0.6) steer = Math.sign(home.yaw - car.yaw);
+    return { throttle: car.vf > 0.5 ? -1 : 0, steer: Math.abs(car.vf) > 1.5 ? steer * 0.4 : 0, handbrake: Math.abs(car.vf) < 2.5 };
+  },
+
+  /** Extra cop driving: block the player's line, brake-check, ram and box in. Returns null to use normal pursuit. */
+  policeTacticInput(this: any, car: Car, _dt: number): CarInput | null {
+    const pc: Car | null = this.carObj;
+    if (!pc || this.wanted < 2 || pc.wrecked) return null;
+    const tac = (car as unknown as { tacRole?: string }).tacRole;
+    const dx = car.x - pc.x;
+    const dz = car.z - pc.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 42) return null;
+    const pfx = Math.sin(pc.yaw);
+    const pfz = Math.cos(pc.yaw);
+    const prx = Math.cos(pc.yaw);
+    const prz = -Math.sin(pc.yaw);
+    const relFwd = dx * pfx + dz * pfz;
+    const relSide = dx * prx + dz * prz;
+    const pSpeed = pc.speed;
+    if (tac === 'block' && pSpeed > 5) {
+      // swing in front of the player and brake-check
+      if (relFwd > 5 && relFwd < 16 && Math.abs(relSide) < 2.6) {
+        const steer = clamp(-relSide * 0.3, -0.45, 0.45);
+        return { throttle: car.vf > 4.5 ? -1 : 0.2, steer, handbrake: car.vf > 7 };
+      }
+      const leadX = pc.x + pc.vx * 0.55 + pfx * 11;
+      const leadZ = pc.z + pc.vz * 0.55 + pfz * 11;
+      const topSpeed = 28 + this.wanted * 1.8;
+      const inp = aiDriveTo(car, leadX, leadZ, Math.min(topSpeed, pSpeed + 11), false, 2.6);
+      if (dist > 10) return inp;
+      return inp;
+    }
+    if (tac === 'ram' && dist < 36) {
+      // PIT-style ram with a little lead
+      const tx = pc.x + pc.vx * 0.2;
+      const tz = pc.z + pc.vz * 0.2;
+      const topSpeed = 30 + this.wanted * 1.8;
+      const inp = aiDriveTo(car, tx, tz, Math.min(topSpeed, pSpeed + 16), false, 2.8);
+      return { throttle: Math.max(0.35, inp.throttle), steer: inp.steer, handbrake: false };
+    }
+    return null;
+  }
+};
+
+export type GamePoliceShape = typeof GamePolice;

@@ -8,6 +8,10 @@ export interface VehicleAsset {
 }
 
 export interface HumanAsset {
+  key: string;
+  sex: 'm' | 'f';
+  prefix: string;
+  scale: number;
   scene: THREE.Group;
   clips: THREE.AnimationClip[];
 }
@@ -39,12 +43,18 @@ const VEHICLE_URLS: Record<string, string> = {
   gt: '/assets/models/cars/exotic.glb',
 };
 
-const HUMAN_URLS = [
-  '/assets/models/humans/human_knight.glb',
-  '/assets/models/humans/human_rogue.glb',
-  '/assets/models/humans/human_mage.glb',
-  '/assets/models/humans/human_barbarian.glb',
+/** Quaternius Animated Men + Animated Women (CC0 1.0). scale = scaleFor178m from public/assets/manifest.json. */
+export const PEOPLE: { key: string; sex: 'm' | 'f'; prefix: string; scale: number }[] = [
+  { key: 'male_casual', sex: 'm', prefix: 'Man_', scale: 0.368 },
+  { key: 'male_shirt', sex: 'm', prefix: 'Man_', scale: 0.368 },
+  { key: 'male_suit', sex: 'm', prefix: 'Man_', scale: 0.368 },
+  { key: 'male_longsleeve', sex: 'm', prefix: 'Man_', scale: 0.368 },
+  { key: 'female_casual', sex: 'f', prefix: 'Female_', scale: 0.382 },
+  { key: 'female_alternative', sex: 'f', prefix: 'Female_', scale: 0.383 },
+  { key: 'female_dress', sex: 'f', prefix: 'Female_', scale: 0.38 },
+  { key: 'female_tanktop', sex: 'f', prefix: 'Female_', scale: 0.38 },
 ];
+const LOW_PEOPLE = new Set(['male_casual', 'male_shirt', 'female_casual', 'female_alternative']);
 
 const TEXTURES = ['asphalt', 'pavement', 'brick', 'concrete'];
 
@@ -76,7 +86,7 @@ export function loadGameAssets(quality: 'high' | 'low'): Promise<void> {
     const tex = new THREE.TextureLoader();
     // cars: all 7 types (low and high use the same lightweight GLBs)
     const carKinds = ['sedan', 'sports', 'suv', 'van', 'police', 'exotic', 'taxi'];
-    const humanUrls = quality === 'high' ? HUMAN_URLS : HUMAN_URLS.slice(0, 2);
+    const people = quality === 'high' ? PEOPLE : PEOPLE.filter((p) => LOW_PEOPLE.has(p.key));
     await Promise.all([
       ...carKinds.map(async (k) => {
         try {
@@ -90,10 +100,11 @@ export function loadGameAssets(quality: 'high' | 'low'): Promise<void> {
           console.warn('[GVH] car model failed', k, e);
         }
       }),
-      ...humanUrls.map(async (url) => {
+      ...people.map(async (p) => {
+        const url = `/assets/models/people/${quality === 'high' ? '' : 'low/'}${p.key}.glb`;
         try {
           const g = await gltf.loadAsync(url);
-          A.humans.push({ scene: g.scene, clips: g.animations });
+          A.humans.push({ key: p.key, sex: p.sex, prefix: p.prefix, scale: p.scale, scene: g.scene, clips: g.animations });
           for (const clip of g.animations) if (!A.humanClips.has(clip.name)) A.humanClips.set(clip.name, clip);
         } catch (e) {
           console.warn('[GVH] human model failed', url, e);

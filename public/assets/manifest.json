@@ -11,11 +11,23 @@
       "license": "CC0-1.0",
       "forward": "+Z",
       "up": "+Y",
-      "bounds": { "x": 1.50, "y": 1.30, "z": 2.55, "cx": 0.00, "cy": 0.65, "cz": -0.02 },
+      "bounds": {
+        "x": 1.5,
+        "y": 1.3,
+        "z": 2.55,
+        "cx": 0,
+        "cy": 0.65,
+        "cz": -0.02
+      },
       "scaleHint": 1.8,
       "targetLengthMetres": 4.6,
       "bodyMesh": "body",
-      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+      "wheelMeshes": [
+        "wheel-front-left",
+        "wheel-front-right",
+        "wheel-back-left",
+        "wheel-back-right"
+      ]
     },
     "sports": {
       "name": "Marlin GT",
@@ -25,12 +37,26 @@
       "license": "CC0-1.0",
       "forward": "+Z",
       "up": "+Y",
-      "bounds": { "x": 1.30, "y": 1.10, "z": 2.55, "cx": 0.00, "cy": 0.55, "cz": -0.02 },
+      "bounds": {
+        "x": 1.3,
+        "y": 1.1,
+        "z": 2.55,
+        "cx": 0,
+        "cy": 0.55,
+        "cz": -0.02
+      },
       "scaleHint": 1.76,
       "targetLengthMetres": 4.5,
       "bodyMesh": "body",
-      "extraMeshes": ["spoiler"],
-      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+      "extraMeshes": [
+        "spoiler"
+      ],
+      "wheelMeshes": [
+        "wheel-front-left",
+        "wheel-front-right",
+        "wheel-back-left",
+        "wheel-back-right"
+      ]
     },
     "suv": {
       "name": "Harbor SUV",
@@ -40,11 +66,23 @@
       "license": "CC0-1.0",
       "forward": "+Z",
       "up": "+Y",
-      "bounds": { "x": 1.50, "y": 1.30, "z": 2.85, "cx": 0.00, "cy": 0.65, "cz": 0.02 },
+      "bounds": {
+        "x": 1.5,
+        "y": 1.3,
+        "z": 2.85,
+        "cx": 0,
+        "cy": 0.65,
+        "cz": 0.02
+      },
       "scaleHint": 1.68,
       "targetLengthMetres": 4.8,
       "bodyMesh": "body",
-      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+      "wheelMeshes": [
+        "wheel-front-left",
+        "wheel-front-right",
+        "wheel-back-left",
+        "wheel-back-right"
+      ]
     },
     "van": {
       "name": "Harbor Van",
@@ -54,11 +92,23 @@
       "license": "CC0-1.0",
       "forward": "+Z",
       "up": "+Y",
-      "bounds": { "x": 1.50, "y": 1.35, "z": 2.75, "cx": 0.00, "cy": 0.67, "cz": -0.02 },
+      "bounds": {
+        "x": 1.5,
+        "y": 1.35,
+        "z": 2.75,
+        "cx": 0,
+        "cy": 0.67,
+        "cz": -0.02
+      },
       "scaleHint": 1.9,
       "targetLengthMetres": 5.2,
       "bodyMesh": "body",
-      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+      "wheelMeshes": [
+        "wheel-front-left",
+        "wheel-front-right",
+        "wheel-back-left",
+        "wheel-back-right"
+      ]
     },
     "police": {
       "name": "VCPD Cruiser",
@@ -68,12 +118,26 @@
       "license": "CC0-1.0",
       "forward": "+Z",
       "up": "+Y",
-      "bounds": { "x": 1.50, "y": 1.30, "z": 3.10, "cx": 0.00, "cy": 0.65, "cz": 0.00 },
+      "bounds": {
+        "x": 1.5,
+        "y": 1.3,
+        "z": 3.1,
+        "cx": 0,
+        "cy": 0.65,
+        "cz": 0
+      },
       "scaleHint": 1.6,
       "targetLengthMetres": 4.96,
       "bodyMesh": "body",
-      "extraMeshes": ["grill"],
-      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+      "extraMeshes": [
+        "grill"
+      ],
+      "wheelMeshes": [
+        "wheel-front-left",
+        "wheel-front-right",
+        "wheel-back-left",
+        "wheel-back-right"
+      ]
     },
     "exotic": {
       "name": "Marlin GT \"Neon\"",
@@ -83,11 +147,23 @@
       "license": "CC0-1.0",
       "forward": "+Z",
       "up": "+Y",
-      "bounds": { "x": 1.20, "y": 0.83, "z": 2.66, "cx": 0.00, "cy": 0.42, "cz": 0.00 },
+      "bounds": {
+        "x": 1.2,
+        "y": 0.83,
+        "z": 2.66,
+        "cx": 0,
+        "cy": 0.42,
+        "cz": 0
+      },
       "scaleHint": 1.72,
       "targetLengthMetres": 4.6,
       "bodyMesh": "body",
-      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+      "wheelMeshes": [
+        "wheel-front-left",
+        "wheel-front-right",
+        "wheel-back-left",
+        "wheel-back-right"
+      ]
     },
     "taxi": {
       "name": "Sunset Cab",
@@ -97,11 +173,23 @@
       "license": "CC0-1.0",
       "forward": "+Z",
       "up": "+Y",
-      "bounds": { "x": 1.50, "y": 1.50, "z": 2.75, "cx": 0.00, "cy": 0.75, "cz": -0.02 },
+      "bounds": {
+        "x": 1.5,
+        "y": 1.5,
+        "z": 2.75,
+        "cx": 0,
+        "cy": 0.75,
+        "cz": -0.02
+      },
       "scaleHint": 1.75,
       "targetLengthMetres": 4.8,
       "bodyMesh": "body",
-      "wheelMeshes": ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]
+      "wheelMeshes": [
+        "wheel-front-left",
+        "wheel-front-right",
+        "wheel-back-left",
+        "wheel-back-right"
+      ]
     }
   },
   "humans": {
@@ -125,33 +213,138 @@
       "death": "Death_A"
     },
     "clipCount": 76,
-    "allClipNames": ["1H_Melee_Attack_Chop", "1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Stab", "1H_Ranged_Aiming", "1H_Ranged_Reload", "1H_Ranged_Shoot", "1H_Ranged_Shooting", "2H_Melee_Attack_Chop", "2H_Melee_Attack_Slice", "2H_Melee_Attack_Spin", "2H_Melee_Attack_Spinning", "2H_Melee_Attack_Stab", "2H_Melee_Idle", "2H_Ranged_Aiming", "2H_Ranged_Reload", "2H_Ranged_Shoot", "2H_Ranged_Shooting", "Block", "Block_Attack", "Block_Hit", "Blocking", "Cheer", "Death_A", "Death_A_Pose", "Death_B", "Death_B_Pose", "Dodge_Backward", "Dodge_Forward", "Dodge_Left", "Dodge_Right", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Stab", "Hit_A", "Hit_B", "Idle", "Interact", "Jump_Full_Long", "Jump_Full_Short", "Jump_Idle", "Jump_Land", "Jump_Start", "Lie_Down", "Lie_Idle", "Lie_Pose", "Lie_StandUp", "PickUp", "Running_A", "Running_B", "Running_Strafe_Left", "Running_Strafe_Right", "Sit_Chair_Down", "Sit_Chair_Idle", "Sit_Chair_Pose", "Sit_Chair_StandUp", "Sit_Floor_Down", "Sit_Floor_Idle", "Sit_Floor_Pose", "Sit_Floor_StandUp", "Spellcast_Long", "Spellcast_Raise", "Spellcast_Shoot", "Spellcasting", "T-Pose", "Throw", "Unarmed_Idle", "Unarmed_Melee_Attack_Kick", "Unarmed_Melee_Attack_Punch_A", "Unarmed_Melee_Attack_Punch_B", "Unarmed_Pose", "Use_Item", "Walking_A", "Walking_B", "Walking_Backwards", "Walking_C"],
+    "allClipNames": [
+      "1H_Melee_Attack_Chop",
+      "1H_Melee_Attack_Slice_Diagonal",
+      "1H_Melee_Attack_Slice_Horizontal",
+      "1H_Melee_Attack_Stab",
+      "1H_Ranged_Aiming",
+      "1H_Ranged_Reload",
+      "1H_Ranged_Shoot",
+      "1H_Ranged_Shooting",
+      "2H_Melee_Attack_Chop",
+      "2H_Melee_Attack_Slice",
+      "2H_Melee_Attack_Spin",
+      "2H_Melee_Attack_Spinning",
+      "2H_Melee_Attack_Stab",
+      "2H_Melee_Idle",
+      "2H_Ranged_Aiming",
+      "2H_Ranged_Reload",
+      "2H_Ranged_Shoot",
+      "2H_Ranged_Shooting",
+      "Block",
+      "Block_Attack",
+      "Block_Hit",
+      "Blocking",
+      "Cheer",
+      "Death_A",
+      "Death_A_Pose",
+      "Death_B",
+      "Death_B_Pose",
+      "Dodge_Backward",
+      "Dodge_Forward",
+      "Dodge_Left",
+      "Dodge_Right",
+      "Dualwield_Melee_Attack_Chop",
+      "Dualwield_Melee_Attack_Slice",
+      "Dualwield_Melee_Attack_Stab",
+      "Hit_A",
+      "Hit_B",
+      "Idle",
+      "Interact",
+      "Jump_Full_Long",
+      "Jump_Full_Short",
+      "Jump_Idle",
+      "Jump_Land",
+      "Jump_Start",
+      "Lie_Down",
+      "Lie_Idle",
+      "Lie_Pose",
+      "Lie_StandUp",
+      "PickUp",
+      "Running_A",
+      "Running_B",
+      "Running_Strafe_Left",
+      "Running_Strafe_Right",
+      "Sit_Chair_Down",
+      "Sit_Chair_Idle",
+      "Sit_Chair_Pose",
+      "Sit_Chair_StandUp",
+      "Sit_Floor_Down",
+      "Sit_Floor_Idle",
+      "Sit_Floor_Pose",
+      "Sit_Floor_StandUp",
+      "Spellcast_Long",
+      "Spellcast_Raise",
+      "Spellcast_Shoot",
+      "Spellcasting",
+      "T-Pose",
+      "Throw",
+      "Unarmed_Idle",
+      "Unarmed_Melee_Attack_Kick",
+      "Unarmed_Melee_Attack_Punch_A",
+      "Unarmed_Melee_Attack_Punch_B",
+      "Unarmed_Pose",
+      "Use_Item",
+      "Walking_A",
+      "Walking_B",
+      "Walking_Backwards",
+      "Walking_C"
+    ],
     "variants": {
       "knight": {
         "url": "/assets/models/humans/human_knight.glb",
         "source": "Knight.glb",
-        "bounds": { "x": 2.69, "y": 2.47, "z": 2.58, "cx": 0.04, "cy": 1.23, "cz": 0.71 },
+        "bounds": {
+          "x": 2.69,
+          "y": 2.47,
+          "z": 2.58,
+          "cx": 0.04,
+          "cy": 1.23,
+          "cz": 0.71
+        },
         "rootNode": "root",
         "roleHint": "police / armoured"
       },
       "rogue": {
         "url": "/assets/models/humans/human_rogue.glb",
         "source": "Rogue.glb",
-        "bounds": { "x": 2.94, "y": 2.19, "z": 1.48, "cx": -0.47, "cy": 1.09, "cz": 0.24 },
+        "bounds": {
+          "x": 2.94,
+          "y": 2.19,
+          "z": 1.48,
+          "cx": -0.47,
+          "cy": 1.09,
+          "cz": 0.24
+        },
         "rootNode": "root",
         "roleHint": "civilian"
       },
       "mage": {
         "url": "/assets/models/humans/human_mage.glb",
         "source": "Mage.glb",
-        "bounds": { "x": 2.43, "y": 3.00, "z": 2.54, "cx": 0.08, "cy": 1.50, "cz": -0.02 },
+        "bounds": {
+          "x": 2.43,
+          "y": 3,
+          "z": 2.54,
+          "cx": 0.08,
+          "cy": 1.5,
+          "cz": -0.02
+        },
         "rootNode": "root",
         "roleHint": "civilian"
       },
       "barbarian": {
         "url": "/assets/models/humans/human_barbarian.glb",
         "source": "Barbarian.glb",
-        "bounds": { "x": 2.97, "y": 2.40, "z": 1.85, "cx": -0.02, "cy": 1.20, "cz": 0.40 },
+        "bounds": {
+          "x": 2.97,
+          "y": 2.4,
+          "z": 1.85,
+          "cx": -0.02,
+          "cy": 1.2,
+          "cz": 0.4
+        },
         "rootNode": "root",
         "roleHint": "civilian / thug"
       }
@@ -162,29 +355,61 @@
       "source": "Poly Haven - Asphalt 02 (asphalt_02)",
       "sourceUrl": "https://polyhaven.com/a/asphalt_02",
       "license": "CC0-1.0",
-      "high": { "map": "/assets/textures/asphalt/high/diff.jpg", "normal": "/assets/textures/asphalt/high/nor.jpg", "roughness": "/assets/textures/asphalt/high/rough.jpg" },
-      "low": { "map": "/assets/textures/asphalt/low/diff.jpg", "normal": "/assets/textures/asphalt/low/nor.jpg", "roughness": "/assets/textures/asphalt/low/rough.jpg" }
+      "high": {
+        "map": "/assets/textures/asphalt/high/diff.jpg",
+        "normal": "/assets/textures/asphalt/high/nor.jpg",
+        "roughness": "/assets/textures/asphalt/high/rough.jpg"
+      },
+      "low": {
+        "map": "/assets/textures/asphalt/low/diff.jpg",
+        "normal": "/assets/textures/asphalt/low/nor.jpg",
+        "roughness": "/assets/textures/asphalt/low/rough.jpg"
+      }
     },
     "pavement": {
       "source": "Poly Haven - Concrete Pavement (concrete_pavement)",
       "sourceUrl": "https://polyhaven.com/a/concrete_pavement",
       "license": "CC0-1.0",
-      "high": { "map": "/assets/textures/pavement/high/diff.jpg", "normal": "/assets/textures/pavement/high/nor.jpg", "roughness": "/assets/textures/pavement/high/rough.jpg" },
-      "low": { "map": "/assets/textures/pavement/low/diff.jpg", "normal": "/assets/textures/pavement/low/nor.jpg", "roughness": "/assets/textures/pavement/low/rough.jpg" }
+      "high": {
+        "map": "/assets/textures/pavement/high/diff.jpg",
+        "normal": "/assets/textures/pavement/high/nor.jpg",
+        "roughness": "/assets/textures/pavement/high/rough.jpg"
+      },
+      "low": {
+        "map": "/assets/textures/pavement/low/diff.jpg",
+        "normal": "/assets/textures/pavement/low/nor.jpg",
+        "roughness": "/assets/textures/pavement/low/rough.jpg"
+      }
     },
     "brick": {
       "source": "Poly Haven - Red Brick 03 (red_brick_03)",
       "sourceUrl": "https://polyhaven.com/a/red_brick_03",
       "license": "CC0-1.0",
-      "high": { "map": "/assets/textures/brick/high/diff.jpg", "normal": "/assets/textures/brick/high/nor.jpg", "roughness": "/assets/textures/brick/high/rough.jpg" },
-      "low": { "map": "/assets/textures/brick/low/diff.jpg", "normal": "/assets/textures/brick/low/nor.jpg", "roughness": "/assets/textures/brick/low/rough.jpg" }
+      "high": {
+        "map": "/assets/textures/brick/high/diff.jpg",
+        "normal": "/assets/textures/brick/high/nor.jpg",
+        "roughness": "/assets/textures/brick/high/rough.jpg"
+      },
+      "low": {
+        "map": "/assets/textures/brick/low/diff.jpg",
+        "normal": "/assets/textures/brick/low/nor.jpg",
+        "roughness": "/assets/textures/brick/low/rough.jpg"
+      }
     },
     "concrete": {
       "source": "Poly Haven - Concrete Floor 02 (concrete_floor_02)",
       "sourceUrl": "https://polyhaven.com/a/concrete_floor_02",
       "license": "CC0-1.0",
-      "high": { "map": "/assets/textures/concrete/high/diff.jpg", "normal": "/assets/textures/concrete/high/nor.jpg", "roughness": "/assets/textures/concrete/high/rough.jpg" },
-      "low": { "map": "/assets/textures/concrete/low/diff.jpg", "normal": "/assets/textures/concrete/low/nor.jpg", "roughness": "/assets/textures/concrete/low/rough.jpg" }
+      "high": {
+        "map": "/assets/textures/concrete/high/diff.jpg",
+        "normal": "/assets/textures/concrete/high/nor.jpg",
+        "roughness": "/assets/textures/concrete/high/rough.jpg"
+      },
+      "low": {
+        "map": "/assets/textures/concrete/low/diff.jpg",
+        "normal": "/assets/textures/concrete/low/nor.jpg",
+        "roughness": "/assets/textures/concrete/low/rough.jpg"
+      }
     },
     "glass": {
       "source": "No CC0 tiled glass texture found on Poly Haven / ambientCG; use a simple PBR glass material in code",
@@ -192,5 +417,593 @@
       "high": null,
       "low": null
     }
+  },
+  "people": {
+    "source": "Quaternius Animated Men Pack + Animated Women Pack (CC0 1.0)",
+    "license": "CC0-1.0",
+    "sourceUrls": [
+      "https://quaternius.com/packs/animatedmen.html",
+      "https://quaternius.com/packs/animatedwomen.html"
+    ],
+    "downloadMirror": "https://huggingface.co/datasets/codepawl/quaternius-glb",
+    "notes": "Modern urban characters. High = Smooth_* (~8k tris), low = standard (~2k tris). Root HumanArmature; root Y offset baked so bind-pose feet sit at y=0. Flat-colour materials (no textures) meant to be tinted per pedestrian for skin/hair/top/pants/shoes. Clips are prefixed Man_* or Female_*. No dedicated aim/hit clips: use procedural aim fallback and death clip for knockdowns.",
+    "animations": {
+      "idle": "Man_Idle / Female_Idle",
+      "walk": "Man_Walk / Female_Walk",
+      "run": "Man_Run / Female_Run",
+      "jump": "Man_Jump / Female_Jump",
+      "punch": "Man_Punch / Female_Punch",
+      "death": "Man_Death / Female_Death",
+      "extra": [
+        "Man_Roll / Female_Roll",
+        "Man_Sitting / Female_Sitting",
+        "Man_Standing / Female_Standing",
+        "Man_SwordSlash / Female_SwordSlash",
+        "Man_Clapping / Female_Clapping",
+        "Man_RunningJump / Female_RunningJump"
+      ]
+    },
+    "variants": {
+      "male_casual": {
+        "file": "/assets/models/people/male_casual.glb",
+        "low": "/assets/models/people/low/male_casual.glb",
+        "source": "Quaternius Animated Men Pack - Smooth_Male_Casual",
+        "sourcePack": "Animated Men Pack",
+        "sourceUrl": "https://quaternius.com/packs/animatedmen.html",
+        "license": "CC0-1.0",
+        "grounded": true,
+        "forward": "+Z",
+        "up": "+Y",
+        "root": "HumanArmature",
+        "groundedHeightModelUnits": 4.839,
+        "heightMetresAtScale0385": 1.86,
+        "scaleFor178m": 0.368,
+        "bytesHigh": 1105764,
+        "bytesLow": 549632,
+        "materials": [
+          "Skin",
+          "Eyes",
+          "Hair",
+          "Shirt",
+          "Pants",
+          "Socks"
+        ],
+        "tintParts": {
+          "skin": [
+            "Skin"
+          ],
+          "eyes": [
+            "Eyes"
+          ],
+          "hair": [
+            "Hair",
+            "HairBase",
+            "Hair2",
+            "Eyebrows"
+          ],
+          "top": [
+            "Shirt",
+            "Shirt2",
+            "Jacket",
+            "LightJacket",
+            "Dress",
+            "Details",
+            "TieTexture"
+          ],
+          "pants": [
+            "Pants"
+          ],
+          "shoes": [
+            "Shoes",
+            "Socks"
+          ]
+        },
+        "clips": [
+          "Man_Clapping",
+          "Man_Death",
+          "Man_Idle",
+          "Man_Jump",
+          "Man_Punch",
+          "Man_Roll",
+          "Man_Run",
+          "Man_RunningJump",
+          "Man_Sitting",
+          "Man_Standing",
+          "Man_SwordSlash",
+          "Man_Walk"
+        ]
+      },
+      "male_shirt": {
+        "file": "/assets/models/people/male_shirt.glb",
+        "low": "/assets/models/people/low/male_shirt.glb",
+        "source": "Quaternius Animated Men Pack - Smooth_Male_Shirt",
+        "sourcePack": "Animated Men Pack",
+        "sourceUrl": "https://quaternius.com/packs/animatedmen.html",
+        "license": "CC0-1.0",
+        "grounded": true,
+        "forward": "+Z",
+        "up": "+Y",
+        "root": "HumanArmature",
+        "groundedHeightModelUnits": 4.839,
+        "heightMetresAtScale0385": 1.86,
+        "scaleFor178m": 0.368,
+        "bytesHigh": 1111156,
+        "bytesLow": 553020,
+        "materials": [
+          "Skin",
+          "Eyes",
+          "Hair",
+          "Hair2",
+          "Shirt",
+          "Shirt2",
+          "Pants",
+          "Socks",
+          "Shoes"
+        ],
+        "tintParts": {
+          "skin": [
+            "Skin"
+          ],
+          "eyes": [
+            "Eyes"
+          ],
+          "hair": [
+            "Hair",
+            "HairBase",
+            "Hair2",
+            "Eyebrows"
+          ],
+          "top": [
+            "Shirt",
+            "Shirt2",
+            "Jacket",
+            "LightJacket",
+            "Dress",
+            "Details",
+            "TieTexture"
+          ],
+          "pants": [
+            "Pants"
+          ],
+          "shoes": [
+            "Shoes",
+            "Socks"
+          ]
+        },
+        "clips": [
+          "Man_Clapping",
+          "Man_Death",
+          "Man_Idle",
+          "Man_Jump",
+          "Man_Punch",
+          "Man_Roll",
+          "Man_Run",
+          "Man_RunningJump",
+          "Man_Sitting",
+          "Man_Standing",
+          "Man_SwordSlash",
+          "Man_Walk"
+        ]
+      },
+      "male_suit": {
+        "file": "/assets/models/people/male_suit.glb",
+        "low": "/assets/models/people/low/male_suit.glb",
+        "source": "Quaternius Animated Men Pack - Smooth_Male_Suit",
+        "sourcePack": "Animated Men Pack",
+        "sourceUrl": "https://quaternius.com/packs/animatedmen.html",
+        "license": "CC0-1.0",
+        "grounded": true,
+        "forward": "+Z",
+        "up": "+Y",
+        "root": "HumanArmature",
+        "groundedHeightModelUnits": 4.839,
+        "heightMetresAtScale0385": 1.86,
+        "scaleFor178m": 0.368,
+        "bytesHigh": 1189992,
+        "bytesLow": 574780,
+        "materials": [
+          "Skin",
+          "TieTexture",
+          "Eyes",
+          "Hair",
+          "Shirt",
+          "Pants",
+          "Details"
+        ],
+        "tintParts": {
+          "skin": [
+            "Skin"
+          ],
+          "eyes": [
+            "Eyes"
+          ],
+          "hair": [
+            "Hair",
+            "HairBase",
+            "Hair2",
+            "Eyebrows"
+          ],
+          "top": [
+            "Shirt",
+            "Shirt2",
+            "Jacket",
+            "LightJacket",
+            "Dress",
+            "Details",
+            "TieTexture"
+          ],
+          "pants": [
+            "Pants"
+          ],
+          "shoes": [
+            "Shoes",
+            "Socks"
+          ]
+        },
+        "clips": [
+          "Man_Clapping",
+          "Man_Death",
+          "Man_Idle",
+          "Man_Jump",
+          "Man_Punch",
+          "Man_Roll",
+          "Man_Run",
+          "Man_RunningJump",
+          "Man_Sitting",
+          "Man_Standing",
+          "Man_SwordSlash",
+          "Man_Walk"
+        ]
+      },
+      "male_longsleeve": {
+        "file": "/assets/models/people/male_longsleeve.glb",
+        "low": "/assets/models/people/low/male_longsleeve.glb",
+        "source": "Quaternius Animated Men Pack - Smooth_Male_LongSleeve",
+        "sourcePack": "Animated Men Pack",
+        "sourceUrl": "https://quaternius.com/packs/animatedmen.html",
+        "license": "CC0-1.0",
+        "grounded": true,
+        "forward": "+Z",
+        "up": "+Y",
+        "root": "HumanArmature",
+        "groundedHeightModelUnits": 4.839,
+        "heightMetresAtScale0385": 1.86,
+        "scaleFor178m": 0.368,
+        "bytesHigh": 1149220,
+        "bytesLow": 559644,
+        "materials": [
+          "Skin",
+          "Eyes",
+          "Hair",
+          "Shirt",
+          "Pants"
+        ],
+        "tintParts": {
+          "skin": [
+            "Skin"
+          ],
+          "eyes": [
+            "Eyes"
+          ],
+          "hair": [
+            "Hair",
+            "HairBase",
+            "Hair2",
+            "Eyebrows"
+          ],
+          "top": [
+            "Shirt",
+            "Shirt2",
+            "Jacket",
+            "LightJacket",
+            "Dress",
+            "Details",
+            "TieTexture"
+          ],
+          "pants": [
+            "Pants"
+          ],
+          "shoes": [
+            "Shoes",
+            "Socks"
+          ]
+        },
+        "clips": [
+          "Man_Clapping",
+          "Man_Death",
+          "Man_Idle",
+          "Man_Jump",
+          "Man_Punch",
+          "Man_Roll",
+          "Man_Run",
+          "Man_RunningJump",
+          "Man_Sitting",
+          "Man_Standing",
+          "Man_SwordSlash",
+          "Man_Walk"
+        ]
+      },
+      "female_casual": {
+        "file": "/assets/models/people/female_casual.glb",
+        "low": "/assets/models/people/low/female_casual.glb",
+        "source": "Quaternius Animated Women Pack - Smooth_Female_Casual",
+        "sourcePack": "Animated Women Pack",
+        "sourceUrl": "https://quaternius.com/packs/animatedwomen.html",
+        "license": "CC0-1.0",
+        "grounded": true,
+        "forward": "+Z",
+        "up": "+Y",
+        "root": "HumanArmature",
+        "groundedHeightModelUnits": 4.655,
+        "heightMetresAtScale0385": 1.79,
+        "scaleFor178m": 0.382,
+        "bytesHigh": 1050308,
+        "bytesLow": 634020,
+        "materials": [
+          "Skin",
+          "Eyes",
+          "Hair",
+          "Shirt",
+          "Pants",
+          "Socks",
+          "HairBase"
+        ],
+        "tintParts": {
+          "skin": [
+            "Skin"
+          ],
+          "eyes": [
+            "Eyes"
+          ],
+          "hair": [
+            "Hair",
+            "HairBase",
+            "Hair2",
+            "Eyebrows"
+          ],
+          "top": [
+            "Shirt",
+            "Shirt2",
+            "Jacket",
+            "LightJacket",
+            "Dress",
+            "Details",
+            "TieTexture"
+          ],
+          "pants": [
+            "Pants"
+          ],
+          "shoes": [
+            "Shoes",
+            "Socks"
+          ]
+        },
+        "clips": [
+          "Female_Clapping",
+          "Female_Death",
+          "Female_Idle",
+          "Female_Jump",
+          "Female_Punch",
+          "Female_Roll",
+          "Female_Run",
+          "Female_RunningJump",
+          "Female_Sitting",
+          "Female_Standing",
+          "Female_SwordSlash",
+          "Female_Walk"
+        ]
+      },
+      "female_alternative": {
+        "file": "/assets/models/people/female_alternative.glb",
+        "low": "/assets/models/people/low/female_alternative.glb",
+        "source": "Quaternius Animated Women Pack - Smooth_Female_Alternative",
+        "sourcePack": "Animated Women Pack",
+        "sourceUrl": "https://quaternius.com/packs/animatedwomen.html",
+        "license": "CC0-1.0",
+        "grounded": true,
+        "forward": "+Z",
+        "up": "+Y",
+        "root": "HumanArmature",
+        "groundedHeightModelUnits": 4.653,
+        "heightMetresAtScale0385": 1.79,
+        "scaleFor178m": 0.383,
+        "bytesHigh": 1033524,
+        "bytesLow": 563456,
+        "materials": [
+          "Skin",
+          "Eyes",
+          "Eyebrows",
+          "Shirt",
+          "Pants",
+          "HairBase",
+          "Jacket",
+          "LightJacket",
+          "Hair"
+        ],
+        "tintParts": {
+          "skin": [
+            "Skin"
+          ],
+          "eyes": [
+            "Eyes"
+          ],
+          "hair": [
+            "Hair",
+            "HairBase",
+            "Hair2",
+            "Eyebrows"
+          ],
+          "top": [
+            "Shirt",
+            "Shirt2",
+            "Jacket",
+            "LightJacket",
+            "Dress",
+            "Details",
+            "TieTexture"
+          ],
+          "pants": [
+            "Pants"
+          ],
+          "shoes": [
+            "Shoes",
+            "Socks"
+          ]
+        },
+        "clips": [
+          "Female_Clapping",
+          "Female_Death",
+          "Female_Idle",
+          "Female_Jump",
+          "Female_Punch",
+          "Female_Roll",
+          "Female_Run",
+          "Female_RunningJump",
+          "Female_Sitting",
+          "Female_Standing",
+          "Female_SwordSlash",
+          "Female_Walk"
+        ]
+      },
+      "female_dress": {
+        "file": "/assets/models/people/female_dress.glb",
+        "low": "/assets/models/people/low/female_dress.glb",
+        "source": "Quaternius Animated Women Pack - Smooth_Female_Dress",
+        "sourcePack": "Animated Women Pack",
+        "sourceUrl": "https://quaternius.com/packs/animatedwomen.html",
+        "license": "CC0-1.0",
+        "grounded": true,
+        "forward": "+Z",
+        "up": "+Y",
+        "root": "HumanArmature",
+        "groundedHeightModelUnits": 4.682,
+        "heightMetresAtScale0385": 1.8,
+        "scaleFor178m": 0.38,
+        "bytesHigh": 1080316,
+        "bytesLow": 539312,
+        "materials": [
+          "Skin",
+          "Eyes",
+          "Hair",
+          "Dress",
+          "Shoes"
+        ],
+        "tintParts": {
+          "skin": [
+            "Skin"
+          ],
+          "eyes": [
+            "Eyes"
+          ],
+          "hair": [
+            "Hair",
+            "HairBase",
+            "Hair2",
+            "Eyebrows"
+          ],
+          "top": [
+            "Shirt",
+            "Shirt2",
+            "Jacket",
+            "LightJacket",
+            "Dress",
+            "Details",
+            "TieTexture"
+          ],
+          "pants": [
+            "Pants"
+          ],
+          "shoes": [
+            "Shoes",
+            "Socks"
+          ]
+        },
+        "clips": [
+          "Female_Clapping",
+          "Female_Death",
+          "Female_Idle",
+          "Female_Jump",
+          "Female_Punch",
+          "Female_Roll",
+          "Female_Run",
+          "Female_RunningJump",
+          "Female_Sitting",
+          "Female_Standing",
+          "Female_SwordSlash",
+          "Female_Walk"
+        ]
+      },
+      "female_tanktop": {
+        "file": "/assets/models/people/female_tanktop.glb",
+        "low": "/assets/models/people/low/female_tanktop.glb",
+        "source": "Quaternius Animated Women Pack - Smooth_Female_TankTop",
+        "sourcePack": "Animated Women Pack",
+        "sourceUrl": "https://quaternius.com/packs/animatedwomen.html",
+        "license": "CC0-1.0",
+        "grounded": true,
+        "forward": "+Z",
+        "up": "+Y",
+        "root": "HumanArmature",
+        "groundedHeightModelUnits": 4.687,
+        "heightMetresAtScale0385": 1.8,
+        "scaleFor178m": 0.38,
+        "bytesHigh": 970240,
+        "bytesLow": 559972,
+        "materials": [
+          "Skin",
+          "Eyes",
+          "Hair",
+          "Shirt",
+          "Pants",
+          "HairBase"
+        ],
+        "tintParts": {
+          "skin": [
+            "Skin"
+          ],
+          "eyes": [
+            "Eyes"
+          ],
+          "hair": [
+            "Hair",
+            "HairBase",
+            "Hair2",
+            "Eyebrows"
+          ],
+          "top": [
+            "Shirt",
+            "Shirt2",
+            "Jacket",
+            "LightJacket",
+            "Dress",
+            "Details",
+            "TieTexture"
+          ],
+          "pants": [
+            "Pants"
+          ],
+          "shoes": [
+            "Shoes",
+            "Socks"
+          ]
+        },
+        "clips": [
+          "Female_Clapping",
+          "Female_Death",
+          "Female_Idle",
+          "Female_Jump",
+          "Female_Punch",
+          "Female_Roll",
+          "Female_Run",
+          "Female_RunningJump",
+          "Female_Sitting",
+          "Female_Standing",
+          "Female_SwordSlash",
+          "Female_Walk"
+        ]
+      }
+    },
+    "totalBytesHigh": 8690520,
+    "totalBytesLow": 4533836
   }
 }

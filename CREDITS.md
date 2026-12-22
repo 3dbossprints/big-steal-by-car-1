@@ -6,7 +6,7 @@ They may be used, changed and redistributed in commercial projects. Attribution 
 required; this file records the sources anyway. Licence copies are kept in
 `public/assets/licenses/`.
 
-Total size of `public/assets/`: about 24 MB (well under the 60 MB target).
+Total size of `public/assets/`: about 23 MB (well under the 60 MB target).
 
 ## Vehicle models — Kenney "Car Kit" 3.1
 
@@ -31,7 +31,10 @@ Total size of `public/assets/`: about 24 MB (well under the 60 MB target).
 
 `models/cars/Textures/colormap.png` is the shared colour palette texture referenced by the GLB files (external URI `Textures/colormap.png`), copied from the same CC0 Kenney Car Kit zip.
 
-## Human characters — KayKit "Adventurers Character Pack" 1.0
+## Human characters (pass 1, removed in pass 2) — KayKit "Adventurers Character Pack" 1.0
+
+> These fantasy characters are no longer shipped: the four `models/humans/*.glb` files were deleted in pass 2
+> and replaced by the modern Quaternius people below. The licence record stays for provenance.
 
 - Author: Kay Lousberg (www.kaylousberg.com), KayKit
 - Source: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0
@@ -78,3 +81,29 @@ code; no third-party file is used for it.
 
 `public/assets/manifest.json` lists every model and texture path, mesh and animation
 names, bounding boxes, forward axes, scale hints and licence fields.
+
+## Urban characters (pass 2)
+
+Modern urban pedestrians and player rigs replace the fantasy KayKit characters as visible in-game people.
+
+- Author / site: Quaternius (https://quaternius.com)
+- Source pages: https://quaternius.com/packs/animatedmen.html (Animated Men Pack) and https://quaternius.com/packs/animatedwomen.html (Animated Women Pack)
+- Download mirror used: https://huggingface.co/datasets/codepawl/quaternius-glb (engine GLB files: `Smooth_Male_*`, `Smooth_Female_*` for high, `Male_*`, `Female_*` for low)
+- Licence: CC0 1.0 — `public/assets/licenses/quaternius-animated-people-CC0.txt`
+- Files: `public/assets/models/people/*.glb` (high, about 8k triangles each) and `public/assets/models/people/low/*.glb` (low, about 2k triangles each). Total 13.2 MB (8.7 MB high + 4.5 MB low).
+- Modification: root `HumanArmature` has a Y translation baked in so bind-pose feet sit at y = 0. Forward = +Z, up = +Y. Flat-colour materials (no textures), meant to be tinted per character: `Skin`, `Eyes`, `Hair`, `HairBase`, `Hair2`, `Eyebrows`, `Shirt`, `Shirt2`, `Jacket`, `LightJacket`, `Dress`, `Details`, `TieTexture`, `Pants`, `Socks`, `Shoes`.
+- Clips (12 per file): `Man_Idle`/`Female_Idle`, `Man_Walk`/`Female_Walk`, `Man_Run`/`Female_Run`, `Man_Jump`/`Female_Jump`, `Man_Punch`/`Female_Punch`, `Man_Death`/`Female_Death`, plus Roll, RunningJump, Sitting, Standing, SwordSlash and Clapping. There are no dedicated aim or hit-reaction clips; the game re-skins each model per look (skin, hair, top, pants, shoes) and uses a procedural bone overlay for aiming, fighting and flinching (idle/walk/run clips keep playing underneath), plus `*_Death` for knockdowns.
+- Game use: 8 models on high quality (`models/people/*.glb`) and 4 on low (`models/people/low/*.glb`), used for the player, 14 pedestrian/cop/thug looks with per-variant heights (about 1.65–1.88 m) and colours, and 8 player outfit variants cycled with `V`.
+- Scale: grounded model height is about 4.65–4.84 units; scale about 0.385 for a 1.8 m person (exact per-file `scaleFor178m` is in `public/assets/manifest.json`).
+- Tint parts: skin = `Skin`; hair = `Hair`, `HairBase`, `Hair2`, `Eyebrows`; top = `Shirt`, `Shirt2`, `Jacket`, `LightJacket`, `Dress`, `Details`, `TieTexture`; pants = `Pants`; shoes = `Shoes`, `Socks`.
+
+| File in `public/assets/` | Pack file | Animation clips |
+| --- | --- | --- |
+| `models/people/male_casual.glb` (high, 1,105,764 B) / `low/male_casual.glb` (549,632 B) | Smooth_Male_Casual | Man_Clapping, Man_Death, Man_Idle, Man_Jump, Man_Punch, Man_Roll, Man_Run, Man_RunningJump, Man_Sitting, Man_Standing, Man_SwordSlash, Man_Walk |
+| `models/people/male_shirt.glb` (high, 1,111,156 B) / `low/male_shirt.glb` (553,020 B) | Smooth_Male_Shirt | Man_Clapping, Man_Death, Man_Idle, Man_Jump, Man_Punch, Man_Roll, Man_Run, Man_RunningJump, Man_Sitting, Man_Standing, Man_SwordSlash, Man_Walk |
+| `models/people/male_suit.glb` (high, 1,189,992 B) / `low/male_suit.glb` (574,780 B) | Smooth_Male_Suit | Man_Clapping, Man_Death, Man_Idle, Man_Jump, Man_Punch, Man_Roll, Man_Run, Man_RunningJump, Man_Sitting, Man_Standing, Man_SwordSlash, Man_Walk |
+| `models/people/male_longsleeve.glb` (high, 1,149,220 B) / `low/male_longsleeve.glb` (559,644 B) | Smooth_Male_LongSleeve | Man_Clapping, Man_Death, Man_Idle, Man_Jump, Man_Punch, Man_Roll, Man_Run, Man_RunningJump, Man_Sitting, Man_Standing, Man_SwordSlash, Man_Walk |
+| `models/people/female_casual.glb` (high, 1,050,308 B) / `low/female_casual.glb` (634,020 B) | Smooth_Female_Casual | Female_Clapping, Female_Death, Female_Idle, Female_Jump, Female_Punch, Female_Roll, Female_Run, Female_RunningJump, Female_Sitting, Female_Standing, Female_SwordSlash, Female_Walk |
+| `models/people/female_alternative.glb` (high, 1,033,524 B) / `low/female_alternative.glb` (563,456 B) | Smooth_Female_Alternative | Female_Clapping, Female_Death, Female_Idle, Female_Jump, Female_Punch, Female_Roll, Female_Run, Female_RunningJump, Female_Sitting, Female_Standing, Female_SwordSlash, Female_Walk |
+| `models/people/female_dress.glb` (high, 1,080,316 B) / `low/female_dress.glb` (539,312 B) | Smooth_Female_Dress | Female_Clapping, Female_Death, Female_Idle, Female_Jump, Female_Punch, Female_Roll, Female_Run, Female_RunningJump, Female_Sitting, Female_Standing, Female_SwordSlash, Female_Walk |
+| `models/people/female_tanktop.glb` (high, 970,240 B) / `low/female_tanktop.glb` (559,972 B) | Smooth_Female_TankTop | Female_Clapping, Female_Death, Female_Idle, Female_Jump, Female_Punch, Female_Roll, Female_Run, Female_RunningJump, Female_Sitting, Female_Standing, Female_SwordSlash, Female_Walk |

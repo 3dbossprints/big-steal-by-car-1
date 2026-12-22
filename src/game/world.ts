@@ -1651,6 +1651,15 @@ export class World {
     }
     const e = 0.05 + night * 1.35;
     for (const m of this.facadeMats) m.emissiveColor.set(e, e, e);
+    // tower curtain-wall glass: windows stay dark glass by day and warm lit interiors at night
+    const cw = (this as any).cityWindows as { window: StandardMaterial; windowLit: StandardMaterial } | undefined;
+    if (cw) {
+      const day = 1 - night;
+      cw.window.emissiveColor.set(0.02 + night * 0.07, 0.03 + night * 0.1, 0.05 + night * 0.16);
+      cw.window.diffuseColor.set(0.1 + day * 0.08, 0.16 + day * 0.1, 0.25 + day * 0.12);
+      cw.windowLit.emissiveColor.set(0.05 + night * 1.3, 0.04 + night * 0.92, 0.02 + night * 0.42);
+      cw.windowLit.diffuseColor.set(0.2 + night * 0.65, 0.19 + night * 0.5, 0.16 + night * 0.3);
+    }
     // warm shop windows and lamps come on with the night
     const sh = 0.05 + night * 0.95;
     this.shopLitMat.emissiveColor.set(0.35 + 0.95 * sh, 0.28 + 0.72 * sh, 0.18 + 0.42 * sh);
