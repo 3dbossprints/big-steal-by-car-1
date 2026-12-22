@@ -1,4 +1,4 @@
-import { HALF, NODES, P, nodePos } from './constants';
+import { HALF, HIGHWAY_IN, HIGHWAY_OUT, NODES, P, nodePos } from './constants';
 import type { BuildingInfo } from './world';
 
 export interface MapCar {
@@ -37,7 +37,12 @@ const COLORS: Record<string, string> = {
   red: '#ff4d5a',
 };
 
-/** Hand-drawn canvas minimap (north-up, player-centred). */
+/**
+ * Canvas minimap: north-up (world -Z is up), player-centred.
+ * The game camera looks down the left-handed world axes, so the map mirrors X to match
+ * what the player sees: world +X is on the RIGHT of the screen when looking along +Z.
+ * Map axes: screen right = -X, screen down = +Z.
+ */
 export class Minimap {
   private ctx: CanvasRenderingContext2D;
   private size: number;
@@ -65,15 +70,37 @@ export class Minimap {
     g.fillStyle = '#07101f';
     g.fillRect(0, 0, S, S);
     const scale = (R - 6) / m.range;
-    const sx = (wx: number) => R + (wx - m.px) * scale;
+    // mirrored X: screen right = world -X, screen down = world +Z
+    const sx = (wx: number) => R - (wx - m.px) * scale;
     const sy = (wz: number) => R + (wz - m.pz) * scale;
+    const rect = (minX: number, maxX: number, minZ: number, maxZ: number) => {
+      const x0 = sx(maxX);
+      const y0 = sy(minZ);
+      g.fillRect(x0, y0, (maxX - minX) * scale, (maxZ - minZ) * scale);
+    };
 
     // city land
-    const edge = (HALF + 8 - m.px) * scale + R;
     g.fillStyle = '#12131c';
-    g.fillRect(sx(-(HALF + 8)), sy(-(HALF + 8)), (HALF + 8) * 2 * scale, (HALF + 8) * 2 * scale);
+    rect(-(HALF + 8), HALF + 8, -(HALF + 8), HALF + 8);
 
-    // road grid
+    // park block (green) - block (2,4)
+    g.fillStyle = '#173a25';
+    rect(-HALF + 2 * P + 12, -HALF + 3 * P - 12, -HALF + 4 * P + 12, -HALF + 5 * P - 12);
+
+    // outer highway loop + the two axis connectors
+    g.fillStyle = '#4a5068';
+    const hi = HIGHWAY_IN;
+    const ho = HIGHWAY_OUT;
+    rect(-ho, ho, -ho, -hi);
+    rect(-ho, ho, hi, ho);
+    rect(-ho, -hi, -hi, hi);
+    rect(hi, ho, -hi, hi);
+    g.fillStyle = '#3a3f55';
+    rect(-8, 8, -(hi + 4), -HALF);
+    rect(-8, 8, HALF, hi + 4);
+    rect(-(hi + 4), -HALF, -8, 8);
+    rect(HALF, hi + 4, -8, 8);
+    // main grid streets
     g.strokeStyle = '#3a3f55';
     g.lineWidth = Math.max(3, 16 * scale);
     g.beginPath();
@@ -105,13 +132,12 @@ export class Minimap {
     g.stroke();
 
     // buildings
-    g.fillStyle = '#262a3d';
     for (let i = 0; i < m.buildings.length; i++) {
       const b = m.buildings[i];
       if (b.maxX < m.px - m.range - 20 || b.minX > m.px + m.range + 20 || b.maxZ < m.pz - m.range - 20 || b.minZ > m.pz + m.range + 20) continue;
-      g.fillRect(sx(b.minX), sy(b.minZ), (b.maxX - b.minX) * scale, (b.maxZ - b.minZ) * scale);
+      g.fillStyle = b.h > 60 ? '#3a4568' : '#262a3d';
+      rect(b.minX, b.maxX, b.minZ, b.maxZ);
     }
-    void edge;
 
     // peds (tiny dots)
     g.fillStyle = 'rgba(220,220,235,0.55)';
@@ -168,8 +194,9 @@ export class Minimap {
       g.stroke();
     }
 
-    // player arrow
-    const rot = Math.PI - m.yaw;
+    // player arrow: world forward = (sin yaw, cos yaw) -> map delta (-sin yaw, cos yaw)
+    // arrow at rotation 0 points up (0,-1); rotating by (PI + yaw) gives (-sin yaw, cos yaw)
+    const rot = Math.PI + m.yaw;
     g.save();
     g.translate(R, R);
     g.rotate(rot);
