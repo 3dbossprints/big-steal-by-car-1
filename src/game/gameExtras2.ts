@@ -48,8 +48,8 @@ const r=this.env?this.env.state.night:0;for(const e of this.cars)e.sync(s,r);thi
 null,null,this.time),this.ambientAcc=0)},sim(s){const t=this.input;if(this.hpHurtCd-=s,this.pedHitCd-=s,this.crashCd-=s,this.hornCd-=s,this.copSpawnCd-=s,this.fireCd=Math.max(
 -.001,this.fireCd-s),this.dryClickT-=s,this.recoil*=Math.exp(-9*s),this.hitT>0&&(this.hitT-=s),this.hurtFlash>0&&(this.hurtFlash=Math.max(0,this.hurtFlash-s*1.8)),this.reloadT>0&&(
 this.reloadT-=s,this.reloadT<=0)){this.reloadT=0;const i=v[this.weapon],o=this.arsenal[i.id];if(i.id!=="fists"&&o.owned){const n=i.clipSize-o.clip,u=Math.min(n,o.reserve)
-;o.clip+=u,o.reserve-=u,this.hudDirty=!0}}const r=t.mouseDX,e=t.mouseDY;this.carObj?r||e?(this.camOrbit-=r*.0032,this.camOrbit=C(this.camOrbit,-2.6,2.6),this.camOrbitT=0,
-this.camPitch=C(this.camPitch+e*.0022,.02,.8)):this.camOrbitT>1.4&&(this.camOrbit*=Math.exp(-2.6*s)):(r&&(this.camYaw-=r*.0028*(this.aiming?.6:1)),e&&(this.camPitch=C(this.camPitch+e*.0022*(
+;o.clip+=u,o.reserve-=u,this.hudDirty=!0}}const r=t.mouseDX,e=t.mouseDY;this.carObj?r||e?(this.camOrbit+=r*.0032,this.camOrbit=C(this.camOrbit,-2.6,2.6),this.camOrbitT=0,
+this.camPitch=C(this.camPitch+e*.0022,.02,.8)):this.camOrbitT>1.4&&(this.camOrbit*=Math.exp(-2.6*s)):(r&&(this.camYaw+=r*.0028*(this.aiming?.6:1)),e&&(this.camPitch=C(this.camPitch+e*.0022*(
 this.aiming?.6:1),-.22,1.05)));const h=Math.hypot(this.player.x-this.storePos.x,this.player.z-this.storePos.z),a=!this.carObj&&h<3.8;if(t.wasPressed("KeyF"))if(this.carObj)
 this.exitCar();else{const i=this.findNearCar();i&&this.enterCar(i)}if(t.wasPressed("KeyE"))if(this.carObj)this.exitCar();else if(a)this.buyAtStore();else{const i=this.findNearCar(
 );i&&this.enterCar(i)}if(t.wasPressed("KeyM")){this.cb.onOpenJobs();return}this.carObj&&t.wasPressed("KeyH")&&this.hornCd<=0&&(this.audio.horn(),this.hornCd=.5),t.wasPressed(
