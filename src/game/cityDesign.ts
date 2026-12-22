@@ -1,8 +1,9 @@
 /* Designed city districts and the outer highway loop, mixed into World (see world.ts). */
 import * as THREE from 'three';
 import { Color3, Mesh, MeshBuilder, StandardMaterial, Vector4 } from './needle';
-import { CITY_EDGE, HIGHWAY_IN, HIGHWAY_OUT, N, P, HALF, clamp } from './constants';
+import { CITY_EDGE, HIGHWAY_IN, HIGHWAY_OUT, LANE, N, P, HALF, clamp } from './constants';
 import { asGameTexture, textureVariant } from './assets';
+import { createNeonTexture } from './textures';
 
 type Kind = 'brick' | 'concrete' | 'glass' | 'warehouse';
 
@@ -147,6 +148,181 @@ function addHouse(W: any, cx: number, cz: number, w: number, d: number, rng: any
   addTree(W, cx + w / 2 + 2.6, cz + rng.range(-3, 3), 0.14, rng, rng.chance(0.3));
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Pass 2 city detail helpers (all parts are merged by material)       */
+/* ------------------------------------------------------------------ */
+
+const SHOP_SIGNS: [string, string][] = [
+  ['CAFE', '#ffd166'],
+  ['PIZZA', '#ff6b4a'],
+  ['MARKET', '#45ff8e'],
+  ['BOOKS', '#7db3ff'],
+  ['BAR', '#ff4fa3'],
+  ['BAKERY', '#ffb347'],
+  ['CLEANERS', '#4de3ff'],
+  ['RECORDS', '#b388ff'],
+];
+
+const shopSignMats = new Map<string, StandardMaterial>();
+function shopSignMat(W: any, text: string, color: string): StandardMaterial {
+  const key = text + '|' + color;
+  let mat = shopSignMats.get(key);
+  if (mat) return mat;
+  const s = W.scene;
+  const tex = createNeonTexture(s, text, color, false);
+  mat = new StandardMaterial('shopSign_' + text, s);
+  mat.emissiveTexture = tex as any;
+  mat.diffuseColor = new Color3(0, 0, 0);
+  mat.specularColor = new Color3(0, 0, 0);
+  mat.emissiveColor = new Color3(1, 1, 1);
+  mat.useAlphaFromDiffuseTexture = false;
+  (mat.emissiveTexture as any).hasAlpha = true;
+  mat.useEmissiveAsIllumination = true;
+  mat.backFaceCulling = false;
+  W.neonMats.push({ mat, base: new Color3(1, 1, 1), phase: Math.random() * 10 });
+  shopSignMats.set(key, mat);
+  return mat;
+}
+
+/** Flat shop sign pushed into the merged detail mesh (one draw call per unique sign texture). */
+function addShopSign(W: any, cx: number, cz: number, w: number, d: number, side: 'north' | 'south' | 'west' | 'east', text: string, color: string, y: number, maxW: number) {
+  const mat = shopSignMat(W, text, color);
+  const texW = 2.4 + text.length * 2.05;
+  const texH = texW * (148 / (96 * text.length + 80));
+  const ph = Math.min(1.05, maxW * (texH / texW));
+  const pw = ph * (texW / texH);
+  const plane = MeshBuilder.CreatePlane('shopSign', { width: pw, height: ph }, W.scene);
+  plane.material = mat;
+  plane.isPickable = false;
+  const yPos = y + ph / 2;
+  const lip = 4.4;
+  if (side === 'north') {
+    plane.position.set(cx, yPos, cz - d / 2 - lip);
+  } else if (side === 'south') {
+    plane.position.set(cx, yPos, cz + d / 2 + lip);
+    plane.rotation.y = Math.PI;
+  } else if (side === 'west') {
+    plane.position.set(cx - w / 2 - 0.45, yPos, cz);
+    plane.rotation.y = -Math.PI / 2;
+  } else {
+    plane.position.set(cx + w / 2 + 0.45, yPos, cz);
+    plane.rotation.y = Math.PI / 2;
+  }
+  W.detailParts.push(plane);
+}
+
+/** Street clutter along the city grid sidewalks plus manhole covers on the roadway. */
+function addStreetClutter(W: any) {
+  const s = W.scene;
+  const pbr = W.pbr;
+  const rng = W.rng;
+  const parts = W.detailParts;
+  const Y = 0.14;
+  const add = (_name: string, m: any, x: number, y: number, z: number, mat: any) => {
+    m.position.set(x, y, z);
+    m.material = mat;
+    m.isPickable = false;
+    parts.push(m);
+    return m;
+  };
+  const bin = (x: number, z: number) => {
+    add('clBinBody', MeshBuilder.CreateCylinder('clBin', { diameter: 0.58, height: 0.92, tessellation: 10 }, s), x, Y + 0.46, z, pbr.containers[2]);
+    add('clBinLid', MeshBuilder.CreateCylinder('clBinLid', { diameterTop: 0.5, diameterBottom: 0.66, height: 0.14, tessellation: 10 }, s), x, Y + 0.98, z, W.metalMat);
+  };
+  const hydrant = (x: number, z: number) => {
+    add('clHydrant', MeshBuilder.CreateCylinder('clHyd', { diameter: 0.3, height: 0.72, tessellation: 8 }, s), x, Y + 0.36, z, W.matsRed);
+    add('clHydCap', MeshBuilder.CreateCylinder('clHydCap', { diameterTop: 0.16, diameterBottom: 0.34, height: 0.2, tessellation: 8 }, s), x, Y + 0.8, z, W.matsRed);
+    add('clHydArm', MeshBuilder.CreateBox('clHydArm', { width: 0.62, height: 0.15, depth: 0.16 }, s), x, Y + 0.52, z, W.matsRed);
+  };
+  const bollard = (x: number, z: number, alongX: boolean) => {
+    for (let i = -1; i <= 1; i++) {
+      add('clBollard', MeshBuilder.CreateCylinder('clBol', { diameterTop: 0.16, diameterBottom: 0.22, height: 0.82, tessellation: 8 }, s), x + (alongX ? i * 1.3 : 0), Y + 0.41, z + (alongX ? 0 : i * 1.3), W.metalMat);
+    }
+  };
+  const bench = (x: number, z: number, alongX: boolean) => {
+    add('clBenchSeat', MeshBuilder.CreateBox('clSeat', { width: alongX ? 1.9 : 0.62, height: 0.1, depth: alongX ? 0.62 : 1.9 }, s), x, Y + 0.48, z, W.woodMat);
+    add('clBenchBack', MeshBuilder.CreateBox('clBack', { width: alongX ? 1.9 : 0.12, height: 0.52, depth: alongX ? 0.12 : 1.9 }, s), x + (alongX ? 0 : 0.3), Y + 0.82, z + (alongX ? 0.3 : 0), W.woodMat);
+    add('clBenchLegA', MeshBuilder.CreateBox('clLeg', { width: alongX ? 0.12 : 0.56, height: 0.44, depth: alongX ? 0.56 : 0.12 }, s), x + (alongX ? 0.65 : 0), Y + 0.22, z + (alongX ? 0 : 0.65), W.metalMat);
+    add('clBenchLegB', MeshBuilder.CreateBox('clLeg', { width: alongX ? 0.12 : 0.56, height: 0.44, depth: alongX ? 0.56 : 0.12 }, s), x - (alongX ? 0.65 : 0), Y + 0.22, z - (alongX ? 0 : 0.65), W.metalMat);
+  };
+  const planter = (x: number, z: number) => {
+    add('clPlanter', MeshBuilder.CreateBox('clPlanter', { width: 1.5, height: 0.62, depth: 1.5 }, s), x, Y + 0.31, z, pbr.concrete);
+    add('clPlanterBush', MeshBuilder.CreateBox('clBush', { width: 1.28, height: 0.55, depth: 1.28 }, s), x, Y + 0.86, z, W.leafMat);
+  };
+  const roadSign = (x: number, z: number, alongX: boolean, green: boolean) => {
+    add('clSignPole', MeshBuilder.CreateCylinder('clSignPole', { diameter: 0.13, height: 3.1, tessellation: 6 }, s), x, Y + 1.55, z, W.metalMat);
+    add('clSignPlate', MeshBuilder.CreateBox('clSignPlate', { width: alongX ? 0.14 : 1.5, height: 0.55, depth: alongX ? 1.5 : 0.14 }, s), x, Y + 2.85, z, green ? pbr.signGreen : pbr.laneWhite);
+  };
+  const busStop = (x: number, z: number, alongX: boolean) => {
+    const w = alongX ? 5.4 : 2.2;
+    const d = alongX ? 2.2 : 5.4;
+    add('clStopRoof', MeshBuilder.CreateBox('clStopRoof', { width: w, height: 0.14, depth: d }, s), x, Y + 2.62, z, W.metalMat);
+    const bw = alongX ? 5.2 : 0.1;
+    const bd = alongX ? 0.1 : 5.2;
+    add('clStopBack', MeshBuilder.CreateBox('clStopBack', { width: bw, height: 1.9, depth: bd }, s), x + (alongX ? 0 : 1.0), Y + 1.42, z + (alongX ? 1.0 : 0), pbr.glass);
+    for (const k of [-1, 1]) {
+      add('clStopPost', MeshBuilder.CreateBox('clStopPost', { width: 0.12, height: 2.55, depth: 0.12 }, s), x + (alongX ? k * 2.5 : 1.0), Y + 1.28, z + (alongX ? 1.0 : k * 2.5), W.metalMat);
+    }
+    add('clStopSeat', MeshBuilder.CreateBox('clStopSeat', { width: alongX ? 3.2 : 0.5, height: 0.1, depth: alongX ? 0.5 : 3.2 }, s), x, Y + 0.5, z + (alongX ? 0.6 : 0), W.woodMat);
+    add('clStopAd', MeshBuilder.CreateBox('clStopAd', { width: alongX ? 0.9 : 0.14, height: 1.6, depth: alongX ? 0.14 : 0.9 }, s), x - (alongX ? 2.4 : 0), Y + 1.35, z - (alongX ? 0 : 2.4), W.matsYellow);
+  };
+  const lamp = (x: number, z: number, dx: number, dz: number) => {
+    add('clLampPole', MeshBuilder.CreateCylinder('clLampPole', { diameter: 0.2, height: 7.4, tessellation: 6 }, s), x, Y + 3.7, z, W.metalMat);
+    add('clLampArm', MeshBuilder.CreateBox('clLampArm', { width: dx ? 2.2 : 0.16, height: 0.16, depth: dz ? 2.2 : 0.16 }, s), x - dx * 1.0, Y + 7.35, z - dz * 1.0, W.metalMat);
+    add('clLampHead', MeshBuilder.CreateBox('clLampHead', { width: dx ? 1.0 : 0.42, height: 0.16, depth: dz ? 1.0 : 0.42 }, s), x - dx * 1.9, Y + 7.22, z - dz * 1.9, W.lampMat);
+  };
+  const manhole = (x: number, z: number) => {
+    add('clManhole', MeshBuilder.CreateCylinder('clManhole', { diameter: 0.95, height: 0.035, tessellation: 12 }, s), x, 0.055, z, W.metalMat);
+  };
+
+  const off = 10.2; // 2.2 m onto the sidewalk from the road edge
+  for (let k = 0; k < N + 1; k++) {
+    const c = k * P - HALF;
+    for (let j = 0; j < N; j++) {
+      const a = j * P - HALF + 12;
+      const b = a + P - 24;
+      // road running along Z at x = c (both sidewalks)
+      for (const side of [-1, 1]) {
+        const sx = c + side * off;
+        if (Math.abs(sx) > HALF - 4) continue;
+        for (let i = 0; i < 5; i++) {
+          const z = a + ((i + 0.5) * (b - a)) / 5;
+          const kind = (k * 3 + j * 5 + i * 2 + (side > 0 ? 1 : 0)) % 10;
+          if (kind === 0) bin(sx, z);
+          else if (kind === 1) hydrant(sx + side * 0.3, z);
+          else if (kind === 2) bench(sx + side * 0.35, z, false);
+          else if (kind === 3) planter(sx + side * 0.5, z);
+          else if (kind === 6) lamp(sx + side * 0.2, z, side, 0);
+          else if (kind === 7) roadSign(sx, z, false, i % 2 === 0);
+          else if (kind === 8 && i === 2) busStop(sx + side * 0.3, z, false);
+          else if (kind === 9) bollard(sx + side * 0.2, z - 2.2, false);
+          if ((k + j + i) % 4 === 0) manhole(c + (i % 2 ? 3.6 : -3.6), z + 2);
+        }
+      }
+      // road running along X at z = c (both sidewalks)
+      for (const side of [-1, 1]) {
+        const sz = c + side * off;
+        if (Math.abs(sz) > HALF - 4) continue;
+        for (let i = 0; i < 5; i++) {
+          const x = a + ((i + 0.5) * (b - a)) / 5;
+          const kind = (k * 7 + j * 3 + i * 4 + (side > 0 ? 2 : 0)) % 10;
+          if (kind === 0) bin(x, sz);
+          else if (kind === 1) hydrant(x, sz + side * 0.3);
+          else if (kind === 2) bench(x, sz + side * 0.35, true);
+          else if (kind === 3) planter(x, sz + side * 0.5);
+          else if (kind === 6) lamp(x, sz + side * 0.2, 0, side);
+          else if (kind === 7) roadSign(x, sz, true, i % 2 === 0);
+          else if (kind === 8 && i === 2) busStop(x, sz + side * 0.3, true);
+          else if (kind === 9) bollard(x - 2.2, sz + side * 0.2, true);
+          if ((k + j + i) % 4 === 1) manhole(x + 3, c + (i % 2 ? 3.4 : -3.4));
+        }
+      }
+    }
+  }
+  void rng;
+}
+
 export const CityDesign = {
   pbr: null as any,
 
@@ -191,7 +367,8 @@ export const CityDesign = {
     glass.diffuseColor = new Color3(0.1, 0.16, 0.25);
     glass.specularColor = new Color3(0.85, 0.93, 1);
     glass.specularPower = 260;
-    glass.alpha = 0.94;
+    glass.alpha = 1;
+    glass.backFaceCulling = true;
     glass.emissiveColor = new Color3(0.035, 0.06, 0.11);
     const windowMat = new StandardMaterial('cityWindow', s);
     windowMat.diffuseColor = new Color3(0.13, 0.2, 0.3);
@@ -223,6 +400,7 @@ export const CityDesign = {
     signGreen.diffuseColor = new Color3(0.05, 0.32, 0.2);
     signGreen.emissiveColor = new Color3(0.02, 0.12, 0.08);
     this.pbr = { brick, concrete, glass, warehouse, window: windowMat, windowLit, grass, containers, laneWhite, laneYellow, signGreen };
+    this.cityWindows = { window: windowMat, windowLit };
     for (const m of [glass, windowMat]) this.reflectiveMats.push(m);
   },
 
@@ -278,19 +456,42 @@ export const CityDesign = {
       return true;
     }
     if (district === 'highstreet') {
-      // two rows of narrow shops facing the street, with a lane gap between
+      // two rows of narrow shops facing the High Street lane, with signs and awnings
+      let signIdx = (bx * 3 + bz * 5) % SHOP_SIGNS.length;
       for (let row = 0; row < 2; row++) {
         let x = bx0;
         const zc = row === 0 ? bz0 + 12 : bz0 + 74;
         const depth = 26;
+        const face: 'north' | 'south' = row === 0 ? 'south' : 'north';
+        const frontZ = row === 0 ? zc + depth / 2 : zc - depth / 2;
+        const faceDir = row === 0 ? 1 : -1;
         while (x < bx0 + size - 8) {
           let w = rng.range(15, 24);
           if (x + w > bx0 + size) w = bx0 + size - x;
           if (w < 9) break;
           const h = row === 0 ? rng.range(10, 20) : rng.range(12, 28);
           const mats = [pbr.brick, pbr.concrete, pbr.brick];
-          addCityBox(W, x + w / 2, zc, w - 0.8, depth, h, mats[rng.int(0, 2)], { detail: true, sign: rng.chance(0.8), name: 'shop' });
-          if (h > 14) windowsOn(W, x + w / 2, zc, w - 0.8, depth, h, Math.floor((h - 6) / 4), pbr.window);
+          const sw = w - 0.8;
+          const cx = x + w / 2;
+          addCityBox(W, cx, zc, sw, depth, h, mats[rng.int(0, 2)], { detail: true, sign: false, name: 'shop' });
+          if (h > 14) windowsOn(W, cx, zc, sw, depth, h, Math.floor((h - 6) / 4), pbr.window);
+          // shopfront: dark fascia, glazing and door at street level
+          const fascia = MeshBuilder.CreateBox('hsFascia', { width: sw, height: 1.1, depth: 0.35 }, W.scene);
+          fascia.position.set(cx, 4.0, frontZ + faceDir * 0.16);
+          fascia.material = W.trimMat;
+          fascia.isPickable = false;
+          W.detailParts.push(fascia);
+          // awning over the pavement (tilted, colour from the palette)
+          const aw = MeshBuilder.CreateBox('awning', { width: sw * 0.8, height: 0.16, depth: 2.5 }, W.scene);
+          aw.position.set(cx, 3.55, frontZ + faceDir * 1.35);
+          aw.rotation.x = faceDir * 0.2;
+          aw.material = W.awningMats[(signIdx + row) % W.awningMats.length] ?? pbr.concrete;
+          aw.isPickable = false;
+          W.detailParts.push(aw);
+          // lit shop sign above the fascia
+          const [text, color] = SHOP_SIGNS[signIdx % SHOP_SIGNS.length];
+          addShopSign(W, cx, zc, sw, depth, face, text, color, 4.55, sw * 0.66);
+          signIdx++;
           x += w;
         }
       }
@@ -315,16 +516,31 @@ export const CityDesign = {
         dl.isPickable = false;
         W.detailParts.push(dl);
       }
-      // awnings strip along the street-side shop row
-      const awnCols = ['#7d1f24', '#1f5f4a', '#1f3f7a', '#a37a26'];
+      // pavement clutter along the lane: bins, planters and benches
       for (let i = 0; i < 6; i++) {
-        const a = MeshBuilder.CreateBox('awning', { width: 7.5, height: 0.22, depth: 2.6 }, W.scene);
-        a.position.set(bx0 + 8 + (i % 3) * 28, 3.6, bz0 + 12 - 13 - 1.3);
-        a.rotation.x = 0.18;
-        a.material = W.awningMats[i % W.awningMats.length] ?? pbr.concrete;
-        a.isPickable = false;
-        W.detailParts.push(a);
-        void awnCols;
+        const px = bx0 + 8 + i * 15.5;
+        const side = i % 2 === 0 ? -1 : 1;
+        const pz = bz0 + 43 + side * 9.6;
+        if (i % 3 === 0) {
+          const pl = MeshBuilder.CreateBox('hsPlanter', { width: 1.6, height: 0.7, depth: 1.6 }, W.scene);
+          pl.position.set(px, 0.5, pz);
+          pl.material = pbr.concrete;
+          W.detailParts.push(pl);
+          const bush = MeshBuilder.CreateBox('hsBush', { width: 1.35, height: 0.55, depth: 1.35 }, W.scene);
+          bush.position.set(px, 1.08, pz);
+          bush.material = W.leafMat;
+          W.detailParts.push(bush);
+        } else if (i % 3 === 1) {
+          const bn = MeshBuilder.CreateCylinder('hsBin', { diameter: 0.58, height: 0.9, tessellation: 10 }, W.scene);
+          bn.position.set(px, 0.6, pz);
+          bn.material = W.metalMat;
+          W.detailParts.push(bn);
+        } else {
+          const bn = MeshBuilder.CreateBox('hsBench', { width: 1.9, height: 0.12, depth: 0.6 }, W.scene);
+          bn.position.set(px, 0.6, pz);
+          bn.material = W.woodMat;
+          W.detailParts.push(bn);
+        }
       }
       return true;
     }
@@ -420,36 +636,113 @@ export const CityDesign = {
 
   addTower(this: any, cx: number, cz: number, w: number, d: number, h: number) {
     const W = this;
+    const s = W.scene;
     const pbr = W.pbr;
-    const h1 = Math.min(34, h * 0.26);
+    const parts = W.detailParts;
+    const h1 = Math.min(30, h * 0.22);
     const h2 = h * 0.44;
     const h3 = Math.max(8, h - h1 - h2 - 6);
-    // concrete podium (collision footprint)
+    const yP = 0.14;
+    const box = (mat: any, bw: number, bh: number, bd: number, x: number, y: number, z: number) => {
+      const m = MeshBuilder.CreateBox('twPart', { width: bw, height: bh, depth: bd }, s);
+      m.position.set(x, y, z);
+      m.material = mat;
+      m.isPickable = false;
+      parts.push(m);
+    };
+    // concrete podium (collision footprint) with a glazed shopfront band and pier mullions
     addCityBox(W, cx, cz, w, d, h1, pbr.concrete, { name: 'tower' });
-    // glass shaft (set back)
-    addCityBox(W, cx, cz, w * 0.82, d * 0.82, h2, pbr.glass, { baseY: 0.14 + h1, register: false });
-    // upper tier + crown
-    addCityBox(W, cx, cz, w * 0.58, d * 0.58, h3, pbr.glass, { baseY: 0.14 + h1 + h2, register: false });
-    const crown = MeshBuilder.CreateBox('towerCrown', { width: w * 0.58 + 1.2, height: 1.2, depth: d * 0.58 + 1.2 }, W.scene);
-    crown.position.set(cx, 0.14 + h1 + h2 + h3 + 0.6, cz);
-    crown.material = W.metalMat;
-    W.detailParts.push(crown);
-    const spire = MeshBuilder.CreateCylinder('spire', { diameterTop: 0.12, diameterBottom: 0.5, height: 12, tessellation: 6 }, W.scene);
-    spire.position.set(cx, 0.14 + h1 + h2 + h3 + 7, cz);
-    spire.material = W.metalMat;
-    W.detailParts.push(spire);
-    // horizontal floor bands on the glass shaft for scale
-    for (let i = 1; i < 5; i++) {
-      const band = MeshBuilder.CreateBox('towerBand', { width: w * 0.825, height: 0.35, depth: d * 0.825 }, W.scene);
-      band.position.set(cx, 0.14 + h1 + (h2 * i) / 5, cz);
-      band.material = pbr.concrete;
-      W.detailParts.push(band);
+    const glassBandH = Math.min(4.4, h1 - 2.4);
+    if (glassBandH > 1.5) {
+      const gy = yP + 1.15 + glassBandH / 2;
+      box(pbr.glass, w * 0.86, glassBandH, 0.18, cx, gy, cz + d / 2 + 0.1);
+      box(pbr.glass, w * 0.86, glassBandH, 0.18, cx, gy, cz - d / 2 - 0.1);
+      box(pbr.glass, 0.18, glassBandH, d * 0.86, cx + w / 2 + 0.1, gy, cz);
+      box(pbr.glass, 0.18, glassBandH, d * 0.86, cx - w / 2 - 0.1, gy, cz);
+      const piers = Math.max(3, Math.round(w / 5.5));
+      for (let i = 0; i <= piers; i++) {
+        const t = -w * 0.43 + (i * w * 0.86) / piers;
+        for (const sz of [-1, 1]) box(W.metalMat, 0.45, glassBandH + 0.5, 0.34, cx + t, gy, cz + sz * (d / 2 + 0.16));
+        const tz = -d * 0.43 + (i * d * 0.86) / piers;
+        for (const sx of [-1, 1]) box(W.metalMat, 0.34, glassBandH + 0.5, 0.45, cx + sx * (w / 2 + 0.16), gy, cz + tz);
+      }
+      box(W.metalMat, w + 1.4, 0.35, d + 1.4, cx, yP + 1.15 + glassBandH + 0.3, cz);
     }
-    // rooftop beacons
-    const beacon = MeshBuilder.CreateSphere('beacon', { diameter: 0.8, segments: 6 }, W.scene);
-    beacon.position.set(cx, 0.14 + h + 13, cz);
+
+    // glass shaft (set back) with floor bands, mullions and lit interior panels
+    const sw = w * 0.82;
+    const sd = d * 0.82;
+    addCityBox(W, cx, cz, sw, sd, h2, pbr.glass, { baseY: yP + h1, register: false });
+    const floorH = 3.7 + ((Math.round(cx * 7 + cz * 3) & 3) * 0.35);
+    const floors = Math.max(3, Math.floor(h2 / floorH));
+    const seed = Math.abs(Math.round(cx * 13 + cz * 7 + h));
+    const mullX = Math.max(3, Math.round(sw / 4.6));
+    for (let i = 0; i <= mullX; i++) {
+      const t = -sw / 2 + (i * sw) / mullX;
+      for (const szn of [-1, 1]) box(W.metalMat, 0.36, h2, 0.28, cx + t, yP + h1 + h2 / 2, cz + szn * (sd / 2 + 0.12));
+    }
+    const mullZ = Math.max(3, Math.round(sd / 4.6));
+    for (let i = 0; i <= mullZ; i++) {
+      const t = -sd / 2 + (i * sd) / mullZ;
+      for (const sxn of [-1, 1]) box(W.metalMat, 0.28, h2, 0.36, cx + sxn * (sw / 2 + 0.12), yP + h1 + h2 / 2, cz + t);
+    }
+    for (let f = 0; f < floors; f++) {
+      const yb = yP + h1 + f * floorH;
+      const bandMat = f % 4 === 3 ? W.metalMat : pbr.concrete;
+      box(bandMat, sw + 0.55, 0.5, sd + 0.55, cx, yb + 0.25, cz);
+      box(W.metalMat, sw + 0.62, 0.14, sd + 0.62, cx, yb + 0.56, cz);
+      const panelH = Math.min(2.5, floorH - 0.95);
+      if (panelH < 1.1) continue;
+      for (let i = 0; i < mullX; i++) {
+        const t = -sw / 2 + ((i + 0.5) * sw) / mullX;
+        for (const szn of [-1, 1]) {
+          const lit = (seed + f * 5 + i * 3 + (szn > 0 ? 2 : 0)) % 9 === 0;
+          box(lit ? pbr.windowLit : pbr.window, (sw / mullX) * 0.72, panelH, 0.1, cx + t, yb + 0.62 + panelH / 2, cz + szn * (sd / 2 + 0.06));
+        }
+      }
+      for (let i = 0; i < mullZ; i++) {
+        const t = -sd / 2 + ((i + 0.5) * sd) / mullZ;
+        for (const sxn of [-1, 1]) {
+          const lit = (seed + f * 7 + i * 3 + (sxn > 0 ? 3 : 1)) % 10 === 0;
+          box(lit ? pbr.windowLit : pbr.window, 0.1, panelH, (sd / mullZ) * 0.72, cx + sxn * (sw / 2 + 0.06), yb + 0.62 + panelH / 2, cz + t);
+        }
+      }
+    }
+
+    // upper tier + crown: tighter inset, corner fins, lit corner windows
+    const uw = w * 0.58;
+    const ud = d * 0.58;
+    const yU = yP + h1 + h2;
+    addCityBox(W, cx, cz, uw, ud, h3, pbr.glass, { baseY: yU, register: false });
+    const uFloors = Math.max(2, Math.floor(h3 / floorH));
+    for (let f = 1; f <= uFloors; f++) {
+      const y = yU + (h3 * f) / (uFloors + 0.3);
+      box(f % 3 === 0 ? W.metalMat : pbr.concrete, uw + 0.4, 0.42, ud + 0.4, cx, y, cz);
+    }
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        box(W.metalMat, 0.5, h3, 0.5, cx + sx * (uw / 2 + 0.1), yU + h3 / 2, cz + sz * (ud / 2 + 0.1));
+      }
+    }
+    for (let f = 0; f < uFloors; f++) {
+      const y = yU + ((f + 0.5) * h3) / (uFloors + 0.3);
+      for (const szn of [-1, 1]) {
+        const lit = (seed + f * 11 + 3) % 5 === 0;
+        box(lit ? pbr.windowLit : pbr.window, uw * 0.5, Math.min(2.3, h3 / uFloors - 1), 0.1, cx, y, cz + szn * (ud / 2 + 0.06));
+      }
+    }
+    const crown = MeshBuilder.CreateBox('towerCrown', { width: uw + 1.2, height: 1.2, depth: ud + 1.2 }, s);
+    crown.position.set(cx, yU + h3 + 0.6, cz);
+    crown.material = W.metalMat;
+    parts.push(crown);
+    const spire = MeshBuilder.CreateCylinder('spire', { diameterTop: 0.12, diameterBottom: 0.5, height: 12, tessellation: 6 }, s);
+    spire.position.set(cx, yU + h3 + 7, cz);
+    spire.material = W.metalMat;
+    parts.push(spire);
+    const beacon = MeshBuilder.CreateSphere('beacon', { diameter: 0.8, segments: 6 }, s);
+    beacon.position.set(cx, yP + h + 13, cz);
     beacon.material = W.matsRed;
-    W.detailParts.push(beacon);
+    parts.push(beacon);
   },
 
   buildCityPark(this: any, cx: number, cz: number) {
@@ -592,18 +885,68 @@ export const CityDesign = {
       m.isPickable = false;
       W.detailParts.push(m);
     };
+    // one-way ring: white dashed lane divider + white edge lines, no yellow median
     for (let t = -outer + 4; t <= outer - 4; t += 9) {
-      for (const off of [-width * 0.22, width * 0.22]) {
+      dash(t, -mid, true, pbr.laneWhite);
+      dash(t, mid, true, pbr.laneWhite);
+      dash(-mid, t, false, pbr.laneWhite);
+      dash(mid, t, false, pbr.laneWhite);
+      for (const off of [-width * 0.46, width * 0.46]) {
         dash(t, -mid + off, true, pbr.laneWhite);
         dash(t, mid - off, true, pbr.laneWhite);
         dash(-mid + off, t, false, pbr.laneWhite);
         dash(mid - off, t, false, pbr.laneWhite);
       }
-      dash(t, -mid, true, pbr.laneYellow);
-      dash(t, mid, true, pbr.laneYellow);
-      dash(-mid, t, false, pbr.laneYellow);
-      dash(mid, t, false, pbr.laneYellow);
     }
+    // connectors: yellow centre line down each ramp
+    for (let d = 4; d < conn - 6; d += 8) {
+      for (const sgn of [-1, 1]) {
+        const p = sgn * (CITY_EDGE + d);
+        dash(0, p, false, pbr.laneYellow);
+        dash(p, 0, true, pbr.laneYellow);
+      }
+    }
+
+    // merge / diverge tapers at the four ring junctions: flared asphalt fillets so a turning
+    // car always has road under it, plus gore chevrons and lane arrows at each ramp mouth
+    const yFillet = 0.035;
+    for (const side of [0, 1, 2, 3] as const) {
+      const jx = side === 0 ? 0 : side === 1 ? inner : side === 2 ? 0 : -inner;
+      const jz = side === 0 ? -inner : side === 1 ? 0 : side === 2 ? inner : 0;
+      const alongZ = side === 0 || side === 2;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const fill = MeshBuilder.CreateBox('hwFillet', { width: alongZ ? 13 : 10, height: 0.04, depth: alongZ ? 10 : 13 }, s);
+          fill.position.set(jx + (alongZ ? sx * 10.5 : 0), yFillet + (sx + sz === 0 ? 0.002 : 0), jz + (alongZ ? 0 : sz * 10.5));
+          fill.rotation.y = alongZ ? sx * 0.62 : -sz * 0.62;
+          fill.material = W.asphaltMat;
+          fill.receiveShadows = true;
+          fill.isPickable = false;
+          W.detailParts.push(fill);
+        }
+      }
+      const dir = side === 0 ? -1 : side === 1 ? 1 : side === 2 ? 1 : -1;
+      for (let d = 6; d < 34; d += 6) {
+        const ax = alongZ ? -LANE : jx - dir * d;
+        const az = alongZ ? jz - dir * d : -LANE;
+        const arrow = MeshBuilder.CreateBox('hwArrow', { width: alongZ ? 0.34 : 2.6, height: 0.02, depth: alongZ ? 2.6 : 0.34 }, s);
+        arrow.position.set(ax, 0.07, az);
+        arrow.material = pbr.laneWhite;
+        arrow.isPickable = false;
+        W.detailParts.push(arrow);
+      }
+      for (let g = 0; g < 3; g++) {
+        const gx = alongZ ? -LANE - 2 - g * 1.5 : jx - dir * (10 + g * 3.5);
+        const gz = alongZ ? jz - dir * (10 + g * 3.5) : -LANE - 2 - g * 1.5;
+        const gore = MeshBuilder.CreateBox('hwGore', { width: 0.5, height: 0.02, depth: 0.5 }, s);
+        gore.position.set(gx, 0.068, gz);
+        gore.rotation.y = Math.PI / 4;
+        gore.material = pbr.laneYellow;
+        gore.isPickable = false;
+        W.detailParts.push(gore);
+      }
+    }
+
     // street lamps along the ring
     for (let t = -outer + 18; t <= outer - 18; t += 46) {
       for (const [x, z] of [[t, -outer - 2.2], [t, outer + 2.2], [-outer - 2.2, t], [outer + 2.2, t]] as const) {
@@ -634,5 +977,9 @@ export const CityDesign = {
         W.detailParts.push(post);
       }
     }
+    // street clutter along the city grid sidewalks (bins, benches, hydrants, bollards, bus stops, signs, planters, manholes)
+    addStreetClutter(W);
+    // merge every highway + clutter part into the material batches (one draw call per material)
+    (W as any).flushBuildingDetails?.();
   },
 };

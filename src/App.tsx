@@ -64,6 +64,8 @@ const CONTROLS: [string, string][] = [
   ['E', 'Get out of the car · Buy ammo or armour at the GUNS store'],
   ['H', 'Horn'],
   ['M', 'Open the job phone'],
+  ['Z', 'Minimap zoom: near / far / street'],
+  ['V', 'Change player outfit'],
   ['Esc / P', 'Pause'],
 ];
 

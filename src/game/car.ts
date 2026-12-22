@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ModelCarVisual } from './carModels';
 import {
   Color3,
   CubeTexture,
@@ -51,6 +52,10 @@ export interface CarInput {
   throttle: number; // -1..1
   steer: number; // -1 left .. +1 right
   handbrake: boolean;
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
 export const NO_INPUT: CarInput = { throttle: 0, steer: 0, handbrake: false };
@@ -109,6 +114,17 @@ export class Car {
   aiReversed = 0;
   aiHorn = 0;
   aiTurn = 0;
+  /** Outer ring-road traffic state (one-way clockwise loop). */
+  ring = false;
+  ringT = 0;
+  ringLane = 7;
+  /** Set while a car drives a connector ramp toward the ring: 0=N, 1=E, 2=S, 3=W. */
+  rampSide = -1;
+  /** 0..1 visual damage state (dents, cracked glass) and variant bits. */
+  damageK = 0;
+  variant = 0;
+  visual: ModelCarVisual | null = null;
+  private dmgShown = -1;
 
   // identity
   isPlayer = false;
@@ -180,8 +196,21 @@ export class Car {
   sync(dt: number, night = 0) {
     this.root.position.set(this.x, 0, this.z);
     this.root.rotation.y = this.yaw;
-    this.body.rotation.z = this.roll;
-    this.body.rotation.x = this.pitch;
+    // damage lean: a badly hit car sits lower and slightly askew
+    const dmg = clamp01(1 - this.health / Math.max(1, this.maxHealth));
+    this.damageK += (dmg - this.damageK) * Math.min(1, dt * 6);
+    const k = this.damageK;
+    this.body.rotation.z = this.roll + (this.wrecked ? 0.05 : k * 0.05 * (this.id % 2 ? 1 : -1));
+    this.body.rotation.x = this.pitch + k * 0.025;
+    this.body.position.y = -0.035 * k;
+    // cracked windows appear at heavy damage
+    if (this.visual) {
+      const show = this.wrecked || k > 0.42;
+      if (this.dmgShown !== (show ? 1 : 0)) {
+        this.dmgShown = show ? 1 : 0;
+        for (const c of this.visual.cracks) c.visible = show;
+      }
+    }
     this.wheelT += dt;
     const wr = this.spec.wheelRadius;
     const spin = (this.vf / wr) * dt;
@@ -679,7 +708,8 @@ export class CarFactory {
     const spec = CAR_SPECS[kind];
     const s = this.scene;
     const color = colorHex ?? (kind === 'police' ? '#141a2e' : kind === 'taxi' ? '#f2b705' : kind === 'gt' ? '#ff4fa3' : PAINT_COLORS[this.nextId % PAINT_COLORS.length]);
-    const mv = buildModelCarVisual(s, kind, spec, kind === 'police' || kind === 'taxi' || kind === 'gt' ? '#ffffff' : color);
+    const mvVariant = this.nextId % 7;
+    const mv = buildModelCarVisual(s, kind, spec, kind === 'police' ? '#ffffff' : color, mvVariant);
     if (mv) {
       const tailMat = new StandardMaterial(`tail${this.nextId}`, s);
       tailMat.disableLighting = true;
@@ -687,6 +717,8 @@ export class CarFactory {
       const car = new Car(this.nextId++, spec, color, role, mv.root, mv.body, [], tailMat);
       car.amberBus = this.amberBus;
       car.gltfWheels = mv.wheels;
+      car.visual = mv;
+      car.variant = mvVariant;
       if (kind === 'police') {
         const red = new Mesh('barRed', s, new THREE.BoxGeometry(0.42, 0.12, 0.24));
         red.parent = mv.root;

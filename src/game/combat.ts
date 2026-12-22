@@ -1,104 +1,1488 @@
-// @ts-nocheck
-// Second part of combat.ts. The first part is in combatBase.ts.
-import{Color3 as h,Mesh as C,MeshBuilder as p,StandardMaterial as x,Texture as w,Vector3 as I}
-from"./needle";
-import{createBloodSplatTexture as P,createPuffTexture as y}from"./skins";
-import{makeRng as z}from"./rng";
-import{D,E,T,L,R,B,A,F,W}from'./combatBase';
-import{
-__combatExtra0}from'./combatBase';
-interface _{[k:string]:any}
-class _{constructor(e,t=!1){this.scene=e;this.low=t,this.tracerMat=new x("fxTracer",e),this.tracerMat.disableLighting=!0,
-this.tracerMat.diffuseColor=new h(0,0,0),this.tracerMat.specularColor=new h(0,0,0),this.tracerMat.emissiveTexture=D(e),this.tracerMat.emissiveColor=new h(3.6,2.9,1.5),this.tracerMat.alphaMode=1,
-this.tracerMat.backFaceCulling=!1,this.tracerMat.disableDepthWrite=!0,this.flashMat=new x("fxFlash",e),this.flashMat.disableLighting=!0,this.flashMat.emissiveTexture=E(e)
-,this.flashMat.emissiveColor=new h(2.8,2.2,1.3),this.flashMat.diffuseColor=new h(0,0,0),this.flashMat.specularColor=new h(0,0,0),this.flashMat.alphaMode=1,this.flashMat.backFaceCulling=!1,
-this.flashMat.disableDepthWrite=!0,this.glowMat=new x("fxGlow",e),this.glowMat.disableLighting=!0,this.glowMat.emissiveTexture=T(e),this.glowMat.emissiveColor=new h(1.9,1.4,
-.8),this.glowMat.diffuseColor=new h(0,0,0),this.glowMat.specularColor=new h(0,0,0),this.glowMat.alphaMode=1,this.glowMat.backFaceCulling=!1,this.glowMat.disableDepthWrite=!0,
-this.bloodMat=new x("fxBlood",e),this.bloodMat.disableLighting=!0,this.bloodMat.emissiveTexture=y(e,"#b3111b"),this.bloodMat.emissiveColor=new h(1.2,.15,.13),this.bloodMat.diffuseColor=new h(
-0,0,0),this.bloodMat.specularColor=new h(0,0,0),this.bloodMat.disableDepthWrite=!0,this.sparkMat=new x("fxSpark",e),this.sparkMat.disableLighting=!0,this.sparkMat.emissiveTexture=y(
-e,"#ffe2a0"),this.sparkMat.emissiveColor=new h(3.4,2.6,1.3),this.sparkMat.diffuseColor=new h(0,0,0),this.sparkMat.specularColor=new h(0,0,0),this.sparkMat.alphaMode=1,this.sparkMat.disableDepthWrite=!0,
-this.dustMat=new x("fxDust",e),this.dustMat.disableLighting=!0,this.dustMat.emissiveTexture=y(e,"#c9b9a2"),this.dustMat.emissiveColor=new h(.5,.46,.4),this.dustMat.diffuseColor=new h(
-0,0,0),this.dustMat.specularColor=new h(0,0,0),this.dustMat.disableDepthWrite=!0;const s=L(e);this.smokeMat=new x("fxSmoke",e),this.smokeMat.disableLighting=!0,this.smokeMat.emissiveTexture=s,
-this.smokeMat.emissiveColor=new h(.3,.3,.32),this.smokeMat.diffuseColor=new h(0,0,0),this.smokeMat.specularColor=new h(0,0,0),this.smokeMat.disableDepthWrite=!0,this.flameMat=new x(
-"fxFlame",e),this.flameMat.disableLighting=!0,this.flameMat.emissiveTexture=R(e),this.flameMat.emissiveColor=new h(2.4,2,1.4),this.flameMat.diffuseColor=new h(0,0,0),this.flameMat.specularColor=new h(
-0,0,0),this.flameMat.alphaMode=1,this.flameMat.backFaceCulling=!1,this.flameMat.disableDepthWrite=!0,this.ringMat=new x("fxRing",e),this.ringMat.disableLighting=!0,this.ringMat.emissiveTexture=B(
-e),this.ringMat.emissiveColor=new h(1.6,1.2,.7),this.ringMat.diffuseColor=new h(0,0,0),this.ringMat.specularColor=new h(0,0,0),this.ringMat.alphaMode=1,this.ringMat.backFaceCulling=!1,
-this.ringMat.disableDepthWrite=!0,this.holeMat=new x("fxHole",e),this.holeMat.disableLighting=!0,this.holeMat.diffuseTexture=A(e),this.holeMat.diffuseColor=new h(1,1,1),this.holeMat.specularColor=new h(
-0,0,0),this.holeMat.backFaceCulling=!1,this.holeMat.disableDepthWrite=!0,this.scorchMat=new x("fxScorch",e),this.scorchMat.disableLighting=!0,this.scorchMat.diffuseTexture=F(
-e),this.scorchMat.diffuseColor=new h(1,1,1),this.scorchMat.specularColor=new h(0,0,0),this.scorchMat.backFaceCulling=!1,this.scorchMat.disableDepthWrite=!0,this.skidMat=new x(
-"fxSkid",e),this.skidMat.disableLighting=!0,this.skidMat.diffuseTexture=W(e),this.skidMat.diffuseColor=new h(1,1,1),this.skidMat.specularColor=new h(0,0,0),this.skidMat.backFaceCulling=!1,
-this.skidMat.disableDepthWrite=!0,this.shellMat=new x("fxShell",e),this.shellMat.diffuseColor=new h(.85,.62,.22),this.shellMat.emissiveColor=new h(.3,.2,.05),this.shellMat.specularColor=new h(
-1,.9,.6),this.shellMat.specularPower=90,this.glassMat=new x("fxGlass",e),this.glassMat.disableLighting=!0,this.glassMat.emissiveTexture=y(e,"#dff2ff"),this.glassMat.emissiveColor=new h(
-1.7,2,2.3),this.glassMat.diffuseColor=new h(0,0,0),this.glassMat.specularColor=new h(0,0,0),this.glassMat.alphaMode=1,this.glassMat.disableDepthWrite=!0,this.debrisMat=new x(
-"fxDebris",e),this.debrisMat.diffuseColor=new h(.07,.07,.08),this.debrisMat.specularColor=new h(.3,.3,.32),this.debrisMat.specularPower=40,this.tyreSmokeMat=new x("fxTyreSmoke",
-e),this.tyreSmokeMat.disableLighting=!0,this.tyreSmokeMat.emissiveTexture=s,this.tyreSmokeMat.emissiveColor=new h(.62,.62,.63),this.tyreSmokeMat.diffuseColor=new h(0,0,0)
-,this.tyreSmokeMat.specularColor=new h(0,0,0),this.tyreSmokeMat.disableDepthWrite=!0;const i=t?2:4;for(let o=0;o<i;o++){const n=new x("fxSplat"+o,e),S=P(e,300+o*17);n.diffuseTexture=S,
-n.emissiveTexture=S,n.emissiveColor=new h(.32,.02,.02),n.diffuseColor=new h(.55,.55,.55),n.specularColor=new h(.25,.1,.1),n.useAlphaFromDiffuseTexture=!0,n.backFaceCulling=!1,
-n.disableDepthWrite=!0,this.splatMats.push(n)}const a=t?10:20;for(let o=0;o<a;o++){const n=p.CreateBox("fxTracer"+o,{width:.045,height:.045,depth:1},e);n.material=this.tracerMat,
-n.isPickable=!1,n.setEnabled(!1),this.tracers.push({mesh:n,life:0,max:.06})}const r=t?5:8;for(let o=0;o<r;o++){const n=p.CreatePlane("fxFlash"+o,{size:.62},e);n.material=this.flashMat,
-n.billboardMode=C.BILLBOARDMODE_ALL,n.isPickable=!1,n.setEnabled(!1);const S=p.CreatePlane("fxFlashGlow"+o,{size:.62},e);S.material=this.glowMat,S.billboardMode=C.BILLBOARDMODE_ALL,
-S.isPickable=!1,S.setEnabled(!1),this.muzzle.push({star:n,glow:S,life:0,size:1,max:.06})}const l=t?44:110;for(let o=0;o<l;o++){const n=p.CreatePlane("fxBlood"+o,{size:1},
-e);n.material=this.bloodMat,n.billboardMode=C.BILLBOARDMODE_ALL,n.isPickable=!1,n.setEnabled(!1),this.blood.push({mesh:n,vx:0,vy:0,vz:0,life:0,max:1,size:.12,grav:12,drag:0,
-bounce:0,grow:1})}const c=t?18:48;for(let o=0;o<c;o++){const n=p.CreatePlane("fxSpark"+o,{size:1},e);n.material=this.sparkMat,n.billboardMode=C.BILLBOARDMODE_ALL,n.isPickable=!1,
-n.setEnabled(!1),this.sparks.push({mesh:n,vx:0,vy:0,vz:0,life:0,max:1,size:.08,grav:16,drag:0,bounce:.35,grow:.25})}this.makePuffs(this.dust,"fxDust",t?12:34,this.dustMat,
-e),this.makePuffs(this.smoke,"fxSmoke",t?34:96,this.smokeMat,e),this.makePuffs(this.flames,"fxFlame",t?12:26,this.flameMat,e);for(let o=0;o<5;o++){const n=p.CreatePlane("fxBlast"+o,
-{size:1},e);n.material=this.glowMat,n.billboardMode=C.BILLBOARDMODE_ALL,n.isPickable=!1,n.setEnabled(!1),this.blasts.push({mesh:n,life:0,max:.16,size:3,grow:1.5})}for(let o=0;
-o<2;o++){const n=p.CreateGround("fxRing"+o,{width:1,height:1},e);n.material=this.ringMat,n.isPickable=!1,n.setEnabled(!1),this.rings.push({mesh:n,life:0,max:.5,size:4,grow:3.2}
-)}const d=t?12:24;for(let o=0;o<d;o++){const n=p.CreateCylinder("fxShell"+o,{diameter:.024,height:.055,tessellation:8},e);n.material=this.shellMat,n.isPickable=!1,n.setEnabled(
-!1),this.shells.push({mesh:n,vx:0,vy:0,vz:0,life:0,spin:0,bounces:0,rest:!1})}const f=t?24:48;for(let o=0;o<f;o++){const n=p.CreateGround("fxDecal"+o,{width:1,height:1},e)
-;n.material=this.splatMats[o%this.splatMats.length],n.isPickable=!1,n.setEnabled(!1),n.position.y=.025+o*6e-4,this.decals.push({mesh:n,life:0,max:45})}const b=t?18:44;for(
-let o=0;o<b;o++){const n=p.CreatePlane("fxHole"+o,{size:1},e);n.material=this.holeMat,n.isPickable=!1,n.setEnabled(!1),this.marks.push({mesh:n,life:0,max:14})}for(let o=0;
-o<6;o++){const n=p.CreateGround("fxScorch"+o,{width:1,height:1},e);n.material=this.scorchMat,n.isPickable=!1,n.setEnabled(!1),n.position.y=.036+o*8e-4,this.scorches.push(
-{mesh:n,life:0,max:40})}const g=t?160:300;for(let o=0;o<g;o++){const n=p.CreateGround("fxSkid"+o,{width:1,height:1},e);n.material=this.skidMat,n.isPickable=!1,n.setEnabled(
-!1),n.position.y=.046+o%24*9e-4,this.skids.push({mesh:n,life:0,max:24,width:.28})}const m=t?20:44;this.makePuffs(this.glass,"fxGlass",m,this.glassMat,e);const M=t?12:26;for(
-let o=0;o<M;o++){const n=p.CreateBox("fxDebris"+o,{width:.12,height:.07,depth:.16},e);n.material=this.debrisMat,n.isPickable=!1,n.setEnabled(!1),this.debrisChunks.push({mesh:n,
-vx:0,vy:0,vz:0,life:0,max:3.2,spin:0,bounces:0,size:1})}this.makePuffs(this.tyrePuffs,"fxTyreSmoke",t?18:40,this.tyreSmokeMat,e)}scene;tracers=[];muzzle=[];blood=[];sparks=[];
-dust=[];smoke=[];flames=[];blasts=[];rings=[];shells=[];decals=[];marks=[];scorches=[];skids=[];glass=[];debrisChunks=[];tyrePuffs=[];tracerMat;glassMat;debrisMat;tyreSmokeMat;
-flashMat;glowMat;bloodMat;sparkMat;dustMat;smokeMat;flameMat;ringMat;holeMat;scorchMat;skidMat;shellMat;splatMats=[];rng=z(9001);tmp=new I;tracerIdx=0;bloodIdx=0;sparkIdx=0;
-dustIdx=0;smokeIdx=0;flameIdx=0;blastIdx=0;ringIdx=0;shellIdx=0;decalIdx=0;markIdx=0;scorchIdx=0;skidIdx=0;muzzleIdx=0;glassIdx=0;debrisIdx=0;tyreIdx=0;footCd=0;smokeAcc=0;
-flameAcc=0;tyreAcc=0;low;bloodEnabled=!0;counts={tracers:0,blood:0,decals:0,shells:0,muzzle:0,sparks:0,smoke:0,skids:0,explosions:0,glass:0,debris:0};makePuffs(e,t,s,i,a)
-{for(let r=0;r<s;r++){const l=p.CreatePlane(t+r,{size:1},a);l.material=i,l.billboardMode=C.BILLBOARDMODE_ALL,l.isPickable=!1,l.setEnabled(!1),e.push({mesh:l,vx:0,vy:0,vz:0,
-life:0,max:1,size:.2,grav:0,drag:0,bounce:0,grow:1})}}emit(e,t,s,i,a,r,l,c,d,f,b,g,m,M){const o=e[t%e.length];o.mesh.position.set(s,i,a),o.vx=r,o.vy=l,o.vz=c,o.life=o.max=d,
-o.size=f,o.grav=b,o.drag=g,o.bounce=m,o.grow=M,o.mesh.scaling.set(f,f,1),o.mesh.setEnabled(!0)}tracer(e,t){const s=this.tracers[this.tracerIdx++%this.tracers.length],i=t.subtract(
-e),a=i.length();a<.05||(s.mesh.position.copyFrom(e).addInPlace(i.scale(.5)),s.mesh.lookAt(t),s.mesh.scaling.set(1,1,a),s.mesh.setEnabled(!0),s.life=s.max,this.counts.tracers++)
-}shell(e,t,s,i=0,a=0){const r=this.shells[this.shellIdx++%this.shells.length];r.mesh.position.copyFrom(e),r.vx=t*(1.8+this.rng.next()*1.4)+i*.8,r.vy=2+this.rng.next()*1.4,
-r.vz=s*(1.8+this.rng.next()*1.4)+a*.8,r.life=2.4,r.spin=10+this.rng.next()*14,r.bounces=0,r.rest=!1,r.mesh.rotationQuaternion=null,r.mesh.setEnabled(!0),this.counts.shells++}
-sparkBurst(e,t=6){const s=this.low?Math.max(2,Math.round(t*.6)):t;for(let i=0;i<s;i++)this.sparkIdx++,this.emit(this.sparks,this.sparkIdx,e.x,e.y,e.z,(this.rng.next()-.5)
-*6,this.rng.next()*3.5,(this.rng.next()-.5)*6,.16+this.rng.next()*.22,.07+this.rng.next()*.06,16,0,.35,.25);this.counts.sparks+=s}sparkSpray(e,t,s,i,a=8){const r=this.low?Math.max(
-3,Math.round(a*.5)):a;for(let l=0;l<r;l++){const c=3+this.rng.next()*8;this.sparkIdx++,this.emit(this.sparks,this.sparkIdx,e.x+t*.06,e.y+s*.06,e.z+i*.06,t*c+(this.rng.next(
-)-.5)*4.5,s*c+.8+this.rng.next()*2.4,i*c+(this.rng.next()-.5)*4.5,.16+this.rng.next()*.3,.07+this.rng.next()*.07,17,0,.4,.2)}this.counts.sparks+=r}glassBurst(e,t=0,s=0){if(
-this.glass.length===0)return;const i=this.low?7:15;for(let a=0;a<i;a++){const r=1.6+this.rng.next()*4.2;this.glassIdx++,this.emit(this.glass,this.glassIdx,e.x+(this.rng.next(
-)-.5)*.3,e.y+(this.rng.next()-.5)*.3,e.z+(this.rng.next()-.5)*.3,t*r+(this.rng.next()-.5)*3.4,.8+this.rng.next()*3,s*r+(this.rng.next()-.5)*3.4,.45+this.rng.next()*.55,.045+this.rng.next(
-)*.055,13,.4,.25,.55)}this.counts.glass+=i}footDust(e,t,s){this.footCd>0||(this.footCd=this.low?.42:.16,this.dustIdx++,this.emit(this.dust,this.dustIdx,e+(this.rng.next()
--.5)*.1,t+.04,s+(this.rng.next()-.5)*.1,(this.rng.next()-.5)*.5,.25+this.rng.next()*.3,(this.rng.next()-.5)*.5,.35+this.rng.next()*.2,.1+this.rng.next()*.06,-.1,2.2,0,2.2)
-)}dustPuff(e,t,s,i,a=2){const r=this.low?1:a;for(let l=0;l<r;l++)this.dustIdx++,this.emit(this.dust,this.dustIdx,e.x+(this.rng.next()-.5)*.12,e.y+(this.rng.next()-.5)*.12,
-e.z+(this.rng.next()-.5)*.12,t*(.6+this.rng.next())+(this.rng.next()-.5)*.9,.3+this.rng.next()*.7+Math.max(0,s)*.6,i*(.6+this.rng.next())+(this.rng.next()-.5)*.9,.45+this.rng.next(
-)*.35,.14+this.rng.next()*.1,.4,1.8,0,2.4)}smokePuff(e,t=1,s=.5){this.smokeIdx++,this.emit(this.smoke,this.smokeIdx,e.x+(this.rng.next()-.5)*.3,e.y+this.rng.next()*.2,e.z+(
-this.rng.next()-.5)*.3,(this.rng.next()-.5)*.7,1+this.rng.next()*1.2,(this.rng.next()-.5)*.7,1.2+this.rng.next()*1.1,s*(.75+this.rng.next()*.5)*(.8+.25*t),0,.7,0,2.8),this.counts.smoke++}
-impact(e,t,s,i,a="concrete"){const r=Math.hypot(t,s,i)||1,l=t/r,c=s/r,d=i/r;a==="metal"?(this.sparkSpray(e,l,c,d,9),this.low||this.smokePuff(e,1.4,.16),this.impactMark(e,
-l,c,d,.1)):a==="glass"?(this.sparkSpray(e,l,c,d,4),this.impactMark(e,l,c,d,.12)):(this.dustPuff(e,l,c,d,3),this.sparkBurst(e,2),this.impactMark(e,l,c,d,.12))}bloodDecal(e,
-t,s=1.4,i=0){if(!this.bloodEnabled)return;const a=this.decals[this.decalIdx++%this.decals.length];a.mesh.position.x=e,a.mesh.position.z=t,a.mesh.position.y=i+.028+this.decalIdx%40*4e-4,
-a.mesh.rotation.y=this.rng.next()*Math.PI*2;const r=s*(.8+this.rng.next()*.6);a.mesh.scaling.set(r,1,r),a.mesh.setEnabled(!0),a.life=a.max,this.counts.decals++}carSmoke(e,
-t,s,i){const a=Math.max(0,Math.min(1,i));if(a<=.02)return;this.smokeAcc+=a*(this.low?.16:.34);let r=0;for(;this.smokeAcc>=1&&r++<3;)this.smokeAcc-=1,this.smokeIdx++,this.emit(
-this.smoke,this.smokeIdx,e+(this.rng.next()-.5)*.35,t+this.rng.next()*.2,s+(this.rng.next()-.5)*.35,(this.rng.next()-.5)*.5,1+this.rng.next()*1.3+a*.9,(this.rng.next()-.5)
-*.5,1.3+this.rng.next()*1.2,.34+this.rng.next()*.24+a*.2,0,.7,0,2.8),this.counts.smoke++;if(a>.68){this.flameAcc+=(a-.68)*(this.low?.5:1);let l=0;for(;this.flameAcc>=1&&l++<2;
-)this.flameAcc-=1,this.flameIdx++,this.emit(this.flames,this.flameIdx,e+(this.rng.next()-.5)*.55,t+.05,s+(this.rng.next()-.5)*.55,(this.rng.next()-.5)*.5,1.5+this.rng.next(
-)*1.5,(this.rng.next()-.5)*.5,.26+this.rng.next()*.3,.32+this.rng.next()*.22,0,1,0,.35)}}skidSegment(e,t,s,i,a=.28,r=1){const l=s-e,c=i-t,d=Math.hypot(l,c);if(d<.05||d>14)
-return;const f=this.skids[this.skidIdx++%this.skids.length];f.mesh.position.set((e+s)*.5,f.mesh.position.y,(t+i)*.5),f.mesh.rotation.y=Math.atan2(l,c),f.width=a*(.72+.28*Math.max(
-0,Math.min(1,r))),f.mesh.scaling.set(f.width,1,d+.08),f.mesh.setEnabled(!0),f.life=f.max,this.counts.skids++}skid(e,t,s,i=.28,a=1){const r=Math.sin(s)*.3,l=Math.cos(s)*.3;
-this.skidSegment(e-r,t-l,e+r,t+l,i,a)}update(e){this.footCd>0&&(this.footCd-=e);for(const t of this.tracers)t.life<=0||(t.life-=e,t.life<=0&&t.mesh.setEnabled(!1));for(const t of this.muzzle)
-{if(t.life<=0)continue;if(t.life-=e,t.life<=0){t.star.setEnabled(!1),t.glow.setEnabled(!1);continue}const s=t.life/t.max,i=t.size*(.45+.55*s);t.star.scaling.set(i,i,i);const a=i*1.7;
-t.glow.scaling.set(a,a,a)}for(const t of this.blasts){if(t.life<=0)continue;if(t.life-=e,t.life<=0){t.mesh.setEnabled(!1);continue}const s=t.life/t.max,i=t.size*(1+(1-s)*(
-t.grow-1));t.mesh.scaling.set(i,i,i)}for(const t of this.rings){if(t.life<=0)continue;if(t.life-=e,t.life<=0){t.mesh.setEnabled(!1);continue}const s=t.life/t.max,i=t.size*(
-1+(1-s)*(t.grow-1));t.mesh.scaling.set(i,1,i)}this.stepPuffs(this.blood,e),this.stepPuffs(this.sparks,e),this.stepPuffs(this.dust,e),this.stepPuffs(this.smoke,e),this.stepPuffs(
-this.flames,e),this.stepPuffs(this.glass,e),this.stepPuffs(this.tyrePuffs,e);for(const t of this.debrisChunks){if(t.life<=0)continue;if(t.life-=e,t.life<=0){t.mesh.setEnabled(
-!1);continue}t.vy-=20*e;const s=t.mesh.position;s.x+=t.vx*e,s.y+=t.vy*e,s.z+=t.vz*e,t.mesh.rotation.x+=t.spin*e,t.mesh.rotation.z+=t.spin*.6*e,s.y<.05&&t.vy<0&&(s.y=.05,t.bounces++,
-t.bounces>2||Math.abs(t.vy)<1.2?(t.vy=0,t.vx*=.3,t.vz*=.3,t.spin*=.3):(t.vy=-t.vy*.32,t.vx*=.6,t.vz*=.6,t.spin*=.6));const i=t.life/t.max,a=t.size*(i<.2?i/.2:1);t.mesh.scaling.set(
-a,a,a)}for(const t of this.shells){if(t.life<=0)continue;if(t.life-=e,t.life<=0){t.mesh.setEnabled(!1);continue}if(t.rest)continue;t.vy-=14*e;const s=t.mesh.position;s.x+=t.vx*e,
-s.y+=t.vy*e,s.z+=t.vz*e,t.mesh.rotation.x+=t.spin*e,t.mesh.rotation.z+=t.spin*.4*e,s.y<.03&&(s.y=.03,t.bounces++,t.bounces>2||Math.abs(t.vy)<.9?(t.vy=0,t.vx=0,t.vz=0,t.rest=!0,
-t.mesh.rotation.x=Math.PI/2):(t.vy=Math.abs(t.vy)*.32,t.vx*=.55,t.vz*=.55,t.spin*=.5))}for(const t of this.decals)t.life<=0||(t.life-=e,t.life<=0&&t.mesh.setEnabled(!1));
-for(const t of this.marks)t.life<=0||(t.life-=e,t.life<=0&&t.mesh.setEnabled(!1));for(const t of this.scorches)t.life<=0||(t.life-=e,t.life<=0&&t.mesh.setEnabled(!1));for(
-const t of this.skids){if(t.life<=0)continue;if(t.life-=e,t.life<=0){t.mesh.setEnabled(!1);continue}const s=3;if(t.life<s){const i=t.life/s;t.mesh.scaling.x=t.width*(.3+.7*i)
-}}}}
-Object.assign(_.prototype,__combatExtra0);
-export{_ as CombatFx};
+import {
+  Color3,
+  Mesh,
+  MeshBuilder,
+  Scene,
+  StandardMaterial,
+  Texture,
+  Vector3,
+} from './needle';
+import { createBloodSplatTexture, createPuffTexture } from './skins';
+import { makeRng } from './rng';
+
+interface Tracer {
+  mesh: Mesh;
+  life: number;
+  max: number;
+}
+
+interface MuzzleSlot {
+  star: Mesh;
+  glow: Mesh;
+  life: number;
+  size: number;
+  max: number;
+}
+
+interface Puff {
+  mesh: Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  max: number;
+  size: number;
+  grav: number;
+  /** horizontal air drag (per second) */
+  drag: number;
+  /** 0 = stick/stop on the ground, >0 = bounce factor */
+  bounce: number;
+  /** size multiplier at the end of life (1 = constant, >1 grows, <1 shrinks) */
+  grow: number;
+}
+
+interface Flash {
+  mesh: Mesh;
+  life: number;
+  max: number;
+  size: number;
+  /** expansion multiplier over the lifetime */
+  grow: number;
+}
+
+interface Shell {
+  mesh: Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  spin: number;
+  bounces: number;
+  rest: boolean;
+}
+
+interface Decal {
+  mesh: Mesh;
+  life: number;
+  max: number;
+}
+
+interface Mark {
+  mesh: Mesh;
+  life: number;
+  max: number;
+}
+
+interface Skid {
+  mesh: Mesh;
+  life: number;
+  max: number;
+  width: number;
+}
+
+interface Debris {
+  mesh: Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  max: number;
+  spin: number;
+  bounces: number;
+  size: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Small procedural sprites (drawn once at load)                        */
+/* ------------------------------------------------------------------ */
+
+function cv(w: number, h: number) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  return { c, g };
+}
+
+function tex(scene: Scene, c: HTMLCanvasElement, alpha = true, aniso = 4): Texture {
+  const t = new Texture(c.toDataURL('image/png'), scene, false, true, Texture.TRILINEAR_SAMPLINGMODE);
+  t.wrapU = Texture.CLAMP_ADDRESSMODE;
+  t.wrapV = Texture.CLAMP_ADDRESSMODE;
+  t.anisotropicFilteringLevel = aniso;
+  if (alpha) t.hasAlpha = true;
+  return t;
+}
+
+/** 7-point sparkle with a hot core: the muzzle flash. */
+function createFlashTexture(scene: Scene): Texture {
+  const S = 128;
+  const { c, g } = cv(S, S);
+  const rng = makeRng(313);
+  g.clearRect(0, 0, S, S);
+  g.globalCompositeOperation = 'lighter';
+  const spikes = 7;
+  for (let i = 0; i < spikes; i++) {
+    const a = (i / spikes) * Math.PI * 2 + (rng.next() - 0.5) * 0.55;
+    const len = (i % 2 ? 0.32 : 0.5) * S * (0.8 + rng.next() * 0.4);
+    const wdt = 0.05 * S * (0.8 + rng.next() * 0.5);
+    const cx = S / 2;
+    const cy = S / 2;
+    const tx = cx + Math.cos(a) * len;
+    const ty = cy + Math.sin(a) * len;
+    const px = -Math.sin(a) * wdt;
+    const py = Math.cos(a) * wdt;
+    const gr = g.createLinearGradient(cx, cy, tx, ty);
+    gr.addColorStop(0, 'rgba(255,246,210,0.95)');
+    gr.addColorStop(0.5, 'rgba(255,198,100,0.5)');
+    gr.addColorStop(1, 'rgba(255,140,40,0)');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(cx + px, cy + py);
+    g.lineTo(tx, ty);
+    g.lineTo(cx - px, cy - py);
+    g.closePath();
+    g.fill();
+  }
+  const core = g.createRadialGradient(S / 2, S / 2, 1, S / 2, S / 2, S * 0.3);
+  core.addColorStop(0, 'rgba(255,255,242,1)');
+  core.addColorStop(0.35, 'rgba(255,226,156,0.85)');
+  core.addColorStop(1, 'rgba(255,150,60,0)');
+  g.fillStyle = core;
+  g.fillRect(0, 0, S, S);
+  return tex(scene, c, true);
+}
+
+/** Soft round glow, used behind the flash and for small blast flashes. */
+function createGlowTexture(scene: Scene): Texture {
+  const S = 96;
+  const { c, g } = cv(S, S);
+  g.clearRect(0, 0, S, S);
+  const gr = g.createRadialGradient(S / 2, S / 2, 1, S / 2, S / 2, S / 2);
+  gr.addColorStop(0, 'rgba(255,240,205,0.95)');
+  gr.addColorStop(0.3, 'rgba(255,196,110,0.55)');
+  gr.addColorStop(0.65, 'rgba(255,140,60,0.18)');
+  gr.addColorStop(1, 'rgba(255,110,40,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, S, S);
+  return tex(scene, c, true);
+}
+
+/** Thin hot streak, bright in the middle and fading at both ends. */
+function createStreakTexture(scene: Scene): Texture {
+  const W = 16;
+  const H = 64;
+  const { c, g } = cv(W, H);
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, 'rgba(255,214,140,0)');
+  gr.addColorStop(0.22, 'rgba(255,232,180,0.7)');
+  gr.addColorStop(0.5, 'rgba(255,255,240,1)');
+  gr.addColorStop(0.78, 'rgba(255,232,180,0.7)');
+  gr.addColorStop(1, 'rgba(255,214,140,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'destination-in';
+  const side = g.createLinearGradient(0, 0, W, 0);
+  side.addColorStop(0, 'rgba(0,0,0,0)');
+  side.addColorStop(0.35, 'rgba(0,0,0,1)');
+  side.addColorStop(0.65, 'rgba(0,0,0,1)');
+  side.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = side;
+  g.fillRect(0, 0, W, H);
+  return tex(scene, c, true);
+}
+
+/** Cauliflower smoke puff with soft edges. */
+function createSmokeTexture(scene: Scene): Texture {
+  const S = 96;
+  const { c, g } = cv(S, S);
+  const rng = makeRng(4242);
+  g.clearRect(0, 0, S, S);
+  for (let i = 0; i < 9; i++) {
+    const r = 15 + rng.next() * 17;
+    const x = S / 2 + (rng.next() - 0.5) * 28;
+    const y = S / 2 + (rng.next() - 0.5) * 28;
+    const v = 160 + Math.floor(rng.next() * 70);
+    const gr = g.createRadialGradient(x, y, 1, x, y, r);
+    gr.addColorStop(0, `rgba(${v},${v},${v},0.5)`);
+    gr.addColorStop(0.6, `rgba(${v - 26},${v - 26},${v - 24},0.24)`);
+    gr.addColorStop(1, 'rgba(70,70,74,0)');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  return tex(scene, c, true);
+}
+
+/** Teardrop fire: white-hot core, orange body, red rim. */
+function createFlameTexture(scene: Scene): Texture {
+  const S = 128;
+  const { c, g } = cv(S, S);
+  g.clearRect(0, 0, S, S);
+  const gr = g.createRadialGradient(S * 0.5, S * 0.6, 2, S * 0.5, S * 0.52, S * 0.5);
+  gr.addColorStop(0, 'rgba(255,250,224,0.96)');
+  gr.addColorStop(0.22, 'rgba(255,214,96,0.9)');
+  gr.addColorStop(0.52, 'rgba(255,124,34,0.58)');
+  gr.addColorStop(0.8, 'rgba(196,44,10,0.22)');
+  gr.addColorStop(1, 'rgba(120,20,0,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, S, S);
+  return tex(scene, c, true);
+}
+
+/** Dark scorch / bullet hole with a chipped rim. */
+function createHoleTexture(scene: Scene): Texture {
+  const S = 64;
+  const { c, g } = cv(S, S);
+  const rng = makeRng(818);
+  g.clearRect(0, 0, S, S);
+  const gr = g.createRadialGradient(S / 2, S / 2, 1, S / 2, S / 2, S / 2);
+  gr.addColorStop(0, 'rgba(8,8,10,0.95)');
+  gr.addColorStop(0.28, 'rgba(16,15,17,0.9)');
+  gr.addColorStop(0.46, 'rgba(64,58,52,0.5)');
+  gr.addColorStop(0.7, 'rgba(30,28,26,0.18)');
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 7; i++) {
+    const a = rng.next() * 6.283;
+    const r = 9 + rng.next() * 17;
+    g.strokeStyle = 'rgba(12,11,12,0.5)';
+    g.lineWidth = 1 + rng.next();
+    g.beginPath();
+    g.moveTo(S / 2, S / 2);
+    g.lineTo(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r);
+    g.stroke();
+  }
+  return tex(scene, c, true);
+}
+
+/** Wide soft black blob for explosion scorch marks. */
+function createScorchTexture(scene: Scene): Texture {
+  const S = 64;
+  const { c, g } = cv(S, S);
+  g.clearRect(0, 0, S, S);
+  const gr = g.createRadialGradient(S / 2, S / 2, 2, S / 2, S / 2, S / 2);
+  gr.addColorStop(0, 'rgba(6,6,8,0.82)');
+  gr.addColorStop(0.45, 'rgba(10,10,12,0.62)');
+  gr.addColorStop(0.8, 'rgba(14,13,14,0.2)');
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, S, S);
+  return tex(scene, c, true);
+}
+
+/** Tyre mark strip: dark rubber with soft left/right edges (tiles along its length). */
+function createSkidTexture(scene: Scene): Texture {
+  const W = 64;
+  const H = 8;
+  const { c, g } = cv(W, H);
+  g.clearRect(0, 0, W, H);
+  const gr = g.createLinearGradient(0, 0, W, 0);
+  gr.addColorStop(0, 'rgba(8,8,10,0)');
+  gr.addColorStop(0.16, 'rgba(8,8,10,0.5)');
+  gr.addColorStop(0.5, 'rgba(10,10,12,0.68)');
+  gr.addColorStop(0.84, 'rgba(8,8,10,0.5)');
+  gr.addColorStop(1, 'rgba(8,8,10,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, W, H);
+  // faint tread grooves across the width
+  g.fillStyle = 'rgba(0,0,0,0.22)';
+  for (const x of [0.34, 0.62]) g.fillRect(Math.round(W * x), 0, 2, H);
+  return tex(scene, c, true, 8);
+}
+
+/** Expanding shockwave ring on the ground. */
+function createRingTexture(scene: Scene): Texture {
+  const S = 128;
+  const { c, g } = cv(S, S);
+  g.clearRect(0, 0, S, S);
+  const gr = g.createRadialGradient(S / 2, S / 2, S * 0.16, S / 2, S / 2, S * 0.5);
+  gr.addColorStop(0, 'rgba(255,220,160,0)');
+  gr.addColorStop(0.5, 'rgba(255,214,150,0.5)');
+  gr.addColorStop(0.78, 'rgba(255,180,110,0.34)');
+  gr.addColorStop(1, 'rgba(255,150,80,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, S, S);
+  return tex(scene, c, true);
+}
+
+/**
+ * All weapon and gore effects: tracers, muzzle flashes, shell casings,
+ * blood mist and droplets, sparks, dust, smoke, fire, explosions, bullet
+ * holes, blood and scorch decals and tyre skid marks. Pooled meshes only.
+ */
+export class CombatFx {
+  private tracers: Tracer[] = [];
+  private muzzle: MuzzleSlot[] = [];
+  private blood: Puff[] = [];
+  private sparks: Puff[] = [];
+  private dust: Puff[] = [];
+  private smoke: Puff[] = [];
+  private flames: Puff[] = [];
+  private blasts: Flash[] = [];
+  private rings: Flash[] = [];
+  private shells: Shell[] = [];
+  private decals: Decal[] = [];
+  private marks: Mark[] = [];
+  private scorches: Decal[] = [];
+  private skids: Skid[] = [];
+  private glass: Puff[] = [];
+  private debrisChunks: Debris[] = [];
+  private tyrePuffs: Puff[] = [];
+  private tracerMat: StandardMaterial;
+  private glassMat: StandardMaterial;
+  private debrisMat: StandardMaterial;
+  private tyreSmokeMat: StandardMaterial;
+  private flashMat: StandardMaterial;
+  private glowMat: StandardMaterial;
+  private bloodMat: StandardMaterial;
+  private sparkMat: StandardMaterial;
+  private dustMat: StandardMaterial;
+  private smokeMat: StandardMaterial;
+  private flameMat: StandardMaterial;
+  private ringMat: StandardMaterial;
+  private holeMat: StandardMaterial;
+  private scorchMat: StandardMaterial;
+  private skidMat: StandardMaterial;
+  private shellMat: StandardMaterial;
+  private splatMats: StandardMaterial[] = [];
+  private rng = makeRng(9001);
+  private tmp = new Vector3();
+  private tracerIdx = 0;
+  private bloodIdx = 0;
+  private sparkIdx = 0;
+  private dustIdx = 0;
+  private smokeIdx = 0;
+  private flameIdx = 0;
+  private blastIdx = 0;
+  private ringIdx = 0;
+  private shellIdx = 0;
+  private decalIdx = 0;
+  private markIdx = 0;
+  private scorchIdx = 0;
+  private skidIdx = 0;
+  private muzzleIdx = 0;
+  private glassIdx = 0;
+  private debrisIdx = 0;
+  private tyreIdx = 0;
+  private footCd = 0;
+  private smokeAcc = 0;
+  private flameAcc = 0;
+  private tyreAcc = 0;
+  private low: boolean;
+  bloodEnabled = true;
+  counts = { tracers: 0, blood: 0, decals: 0, shells: 0, muzzle: 0, sparks: 0, smoke: 0, skids: 0, explosions: 0, glass: 0, debris: 0 };
+
+  constructor(private scene: Scene, low = false) {
+    this.low = low;
+
+    /* ---------------- materials ---------------- */
+    this.tracerMat = new StandardMaterial('fxTracer', scene);
+    this.tracerMat.disableLighting = true;
+    this.tracerMat.diffuseColor = new Color3(0, 0, 0);
+    this.tracerMat.specularColor = new Color3(0, 0, 0);
+    this.tracerMat.emissiveTexture = createStreakTexture(scene);
+    this.tracerMat.emissiveColor = new Color3(3.6, 2.9, 1.5);
+    this.tracerMat.alphaMode = 1; // additive
+    this.tracerMat.backFaceCulling = false;
+    this.tracerMat.disableDepthWrite = true;
+
+    this.flashMat = new StandardMaterial('fxFlash', scene);
+    this.flashMat.disableLighting = true;
+    this.flashMat.emissiveTexture = createFlashTexture(scene);
+    this.flashMat.emissiveColor = new Color3(2.8, 2.2, 1.3);
+    this.flashMat.diffuseColor = new Color3(0, 0, 0);
+    this.flashMat.specularColor = new Color3(0, 0, 0);
+    this.flashMat.alphaMode = 1;
+    this.flashMat.backFaceCulling = false;
+    this.flashMat.disableDepthWrite = true;
+
+    this.glowMat = new StandardMaterial('fxGlow', scene);
+    this.glowMat.disableLighting = true;
+    this.glowMat.emissiveTexture = createGlowTexture(scene);
+    this.glowMat.emissiveColor = new Color3(1.9, 1.4, 0.8);
+    this.glowMat.diffuseColor = new Color3(0, 0, 0);
+    this.glowMat.specularColor = new Color3(0, 0, 0);
+    this.glowMat.alphaMode = 1;
+    this.glowMat.backFaceCulling = false;
+    this.glowMat.disableDepthWrite = true;
+
+    this.bloodMat = new StandardMaterial('fxBlood', scene);
+    this.bloodMat.disableLighting = true;
+    this.bloodMat.emissiveTexture = createPuffTexture(scene, '#b3111b');
+    this.bloodMat.emissiveColor = new Color3(1.2, 0.15, 0.13);
+    this.bloodMat.diffuseColor = new Color3(0, 0, 0);
+    this.bloodMat.specularColor = new Color3(0, 0, 0);
+    this.bloodMat.disableDepthWrite = true;
+
+    this.sparkMat = new StandardMaterial('fxSpark', scene);
+    this.sparkMat.disableLighting = true;
+    this.sparkMat.emissiveTexture = createPuffTexture(scene, '#ffe2a0');
+    this.sparkMat.emissiveColor = new Color3(3.4, 2.6, 1.3);
+    this.sparkMat.diffuseColor = new Color3(0, 0, 0);
+    this.sparkMat.specularColor = new Color3(0, 0, 0);
+    this.sparkMat.alphaMode = 1;
+    this.sparkMat.disableDepthWrite = true;
+
+    this.dustMat = new StandardMaterial('fxDust', scene);
+    this.dustMat.disableLighting = true;
+    this.dustMat.emissiveTexture = createPuffTexture(scene, '#c9b9a2');
+    this.dustMat.emissiveColor = new Color3(0.5, 0.46, 0.4);
+    this.dustMat.diffuseColor = new Color3(0, 0, 0);
+    this.dustMat.specularColor = new Color3(0, 0, 0);
+    this.dustMat.disableDepthWrite = true;
+
+    const smokeTex = createSmokeTexture(scene);
+    this.smokeMat = new StandardMaterial('fxSmoke', scene);
+    this.smokeMat.disableLighting = true;
+    this.smokeMat.emissiveTexture = smokeTex;
+    this.smokeMat.emissiveColor = new Color3(0.3, 0.3, 0.32);
+    this.smokeMat.diffuseColor = new Color3(0, 0, 0);
+    this.smokeMat.specularColor = new Color3(0, 0, 0);
+    this.smokeMat.disableDepthWrite = true;
+
+    this.flameMat = new StandardMaterial('fxFlame', scene);
+    this.flameMat.disableLighting = true;
+    this.flameMat.emissiveTexture = createFlameTexture(scene);
+    this.flameMat.emissiveColor = new Color3(2.4, 2.0, 1.4);
+    this.flameMat.diffuseColor = new Color3(0, 0, 0);
+    this.flameMat.specularColor = new Color3(0, 0, 0);
+    this.flameMat.alphaMode = 1;
+    this.flameMat.backFaceCulling = false;
+    this.flameMat.disableDepthWrite = true;
+
+    this.ringMat = new StandardMaterial('fxRing', scene);
+    this.ringMat.disableLighting = true;
+    this.ringMat.emissiveTexture = createRingTexture(scene);
+    this.ringMat.emissiveColor = new Color3(1.6, 1.2, 0.7);
+    this.ringMat.diffuseColor = new Color3(0, 0, 0);
+    this.ringMat.specularColor = new Color3(0, 0, 0);
+    this.ringMat.alphaMode = 1;
+    this.ringMat.backFaceCulling = false;
+    this.ringMat.disableDepthWrite = true;
+
+    this.holeMat = new StandardMaterial('fxHole', scene);
+    this.holeMat.disableLighting = true;
+    this.holeMat.diffuseTexture = createHoleTexture(scene);
+    this.holeMat.diffuseColor = new Color3(1, 1, 1);
+    this.holeMat.specularColor = new Color3(0, 0, 0);
+    this.holeMat.backFaceCulling = false;
+    this.holeMat.disableDepthWrite = true;
+
+    this.scorchMat = new StandardMaterial('fxScorch', scene);
+    this.scorchMat.disableLighting = true;
+    this.scorchMat.diffuseTexture = createScorchTexture(scene);
+    this.scorchMat.diffuseColor = new Color3(1, 1, 1);
+    this.scorchMat.specularColor = new Color3(0, 0, 0);
+    this.scorchMat.backFaceCulling = false;
+    this.scorchMat.disableDepthWrite = true;
+
+    this.skidMat = new StandardMaterial('fxSkid', scene);
+    this.skidMat.disableLighting = true;
+    this.skidMat.diffuseTexture = createSkidTexture(scene);
+    this.skidMat.diffuseColor = new Color3(1, 1, 1);
+    this.skidMat.specularColor = new Color3(0, 0, 0);
+    this.skidMat.backFaceCulling = false;
+    this.skidMat.disableDepthWrite = true;
+
+    this.shellMat = new StandardMaterial('fxShell', scene);
+    this.shellMat.diffuseColor = new Color3(0.85, 0.62, 0.22);
+    this.shellMat.emissiveColor = new Color3(0.3, 0.2, 0.05);
+    this.shellMat.specularColor = new Color3(1, 0.9, 0.6);
+    this.shellMat.specularPower = 90;
+
+    // glass shards: cool white-blue specks that glint in the light
+    this.glassMat = new StandardMaterial('fxGlass', scene);
+    this.glassMat.disableLighting = true;
+    this.glassMat.emissiveTexture = createPuffTexture(scene, '#dff2ff');
+    this.glassMat.emissiveColor = new Color3(1.7, 2.0, 2.3);
+    this.glassMat.diffuseColor = new Color3(0, 0, 0);
+    this.glassMat.specularColor = new Color3(0, 0, 0);
+    this.glassMat.alphaMode = 1;
+    this.glassMat.disableDepthWrite = true;
+
+    // explosion debris: dark chunks of bodywork that tumble and bounce
+    this.debrisMat = new StandardMaterial('fxDebris', scene);
+    this.debrisMat.diffuseColor = new Color3(0.07, 0.07, 0.08);
+    this.debrisMat.specularColor = new Color3(0.3, 0.3, 0.32);
+    this.debrisMat.specularPower = 40;
+
+    // light grey tyre smoke (burnouts, hard skids, flat tyres)
+    this.tyreSmokeMat = new StandardMaterial('fxTyreSmoke', scene);
+    this.tyreSmokeMat.disableLighting = true;
+    this.tyreSmokeMat.emissiveTexture = smokeTex;
+    this.tyreSmokeMat.emissiveColor = new Color3(0.62, 0.62, 0.63);
+    this.tyreSmokeMat.diffuseColor = new Color3(0, 0, 0);
+    this.tyreSmokeMat.specularColor = new Color3(0, 0, 0);
+    this.tyreSmokeMat.disableDepthWrite = true;
+
+    const splat = low ? 2 : 4;
+    for (let i = 0; i < splat; i++) {
+      const m = new StandardMaterial('fxSplat' + i, scene);
+      const t: Texture = createBloodSplatTexture(scene, 300 + i * 17);
+      m.diffuseTexture = t;
+      m.emissiveTexture = t;
+      m.emissiveColor = new Color3(0.32, 0.02, 0.02);
+      m.diffuseColor = new Color3(0.55, 0.55, 0.55);
+      m.specularColor = new Color3(0.25, 0.1, 0.1);
+      m.useAlphaFromDiffuseTexture = true;
+      m.backFaceCulling = false;
+      m.disableDepthWrite = true;
+      this.splatMats.push(m);
+    }
+
+    /* ---------------- pools ---------------- */
+    const nTracer = low ? 10 : 20;
+    for (let i = 0; i < nTracer; i++) {
+      const m = MeshBuilder.CreateBox('fxTracer' + i, { width: 0.045, height: 0.045, depth: 1 }, scene);
+      m.material = this.tracerMat;
+      m.isPickable = false;
+      m.setEnabled(false);
+      this.tracers.push({ mesh: m, life: 0, max: 0.06 });
+    }
+    const nFlash = low ? 5 : 8;
+    for (let i = 0; i < nFlash; i++) {
+      const p = MeshBuilder.CreatePlane('fxFlash' + i, { size: 0.62 }, scene);
+      p.material = this.flashMat;
+      p.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      p.isPickable = false;
+      p.setEnabled(false);
+      const glow = MeshBuilder.CreatePlane('fxFlashGlow' + i, { size: 0.62 }, scene);
+      glow.material = this.glowMat;
+      glow.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      glow.isPickable = false;
+      glow.setEnabled(false);
+      this.muzzle.push({ star: p, glow, life: 0, size: 1, max: 0.06 });
+    }
+    const nBlood = low ? 44 : 110;
+    for (let i = 0; i < nBlood; i++) {
+      const p = MeshBuilder.CreatePlane('fxBlood' + i, { size: 1 }, scene);
+      p.material = this.bloodMat;
+      p.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      p.isPickable = false;
+      p.setEnabled(false);
+      this.blood.push({ mesh: p, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0.12, grav: 12, drag: 0, bounce: 0, grow: 1 });
+    }
+    const nSpark = low ? 18 : 48;
+    for (let i = 0; i < nSpark; i++) {
+      const p = MeshBuilder.CreatePlane('fxSpark' + i, { size: 1 }, scene);
+      p.material = this.sparkMat;
+      p.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      p.isPickable = false;
+      p.setEnabled(false);
+      this.sparks.push({ mesh: p, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0.08, grav: 16, drag: 0, bounce: 0.35, grow: 0.25 });
+    }
+    this.makePuffs(this.dust, 'fxDust', low ? 12 : 34, this.dustMat, scene);
+    this.makePuffs(this.smoke, 'fxSmoke', low ? 34 : 96, this.smokeMat, scene);
+    this.makePuffs(this.flames, 'fxFlame', low ? 12 : 26, this.flameMat, scene);
+    for (let i = 0; i < 5; i++) {
+      const p = MeshBuilder.CreatePlane('fxBlast' + i, { size: 1 }, scene);
+      p.material = this.glowMat;
+      p.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      p.isPickable = false;
+      p.setEnabled(false);
+      this.blasts.push({ mesh: p, life: 0, max: 0.16, size: 3, grow: 1.5 });
+    }
+    for (let i = 0; i < 2; i++) {
+      const p = MeshBuilder.CreateGround('fxRing' + i, { width: 1, height: 1 }, scene);
+      p.material = this.ringMat;
+      p.isPickable = false;
+      p.setEnabled(false);
+      this.rings.push({ mesh: p, life: 0, max: 0.5, size: 4, grow: 3.2 });
+    }
+    const nShell = low ? 12 : 24;
+    for (let i = 0; i < nShell; i++) {
+      const m = MeshBuilder.CreateCylinder('fxShell' + i, { diameter: 0.024, height: 0.055, tessellation: 8 }, scene);
+      m.material = this.shellMat;
+      m.isPickable = false;
+      m.setEnabled(false);
+      this.shells.push({ mesh: m, vx: 0, vy: 0, vz: 0, life: 0, spin: 0, bounces: 0, rest: false });
+    }
+    const nDecal = low ? 24 : 48;
+    for (let i = 0; i < nDecal; i++) {
+      const g = MeshBuilder.CreateGround('fxDecal' + i, { width: 1, height: 1 }, scene);
+      g.material = this.splatMats[i % this.splatMats.length];
+      g.isPickable = false;
+      g.setEnabled(false);
+      g.position.y = 0.025 + i * 0.0006;
+      this.decals.push({ mesh: g, life: 0, max: 45 });
+    }
+    const nMarks = low ? 18 : 44;
+    for (let i = 0; i < nMarks; i++) {
+      const p = MeshBuilder.CreatePlane('fxHole' + i, { size: 1 }, scene);
+      p.material = this.holeMat;
+      p.isPickable = false;
+      p.setEnabled(false);
+      this.marks.push({ mesh: p, life: 0, max: 14 });
+    }
+    for (let i = 0; i < 6; i++) {
+      const g = MeshBuilder.CreateGround('fxScorch' + i, { width: 1, height: 1 }, scene);
+      g.material = this.scorchMat;
+      g.isPickable = false;
+      g.setEnabled(false);
+      g.position.y = 0.036 + i * 0.0008;
+      this.scorches.push({ mesh: g, life: 0, max: 40 });
+    }
+    const nSkid = low ? 160 : 300;
+    for (let i = 0; i < nSkid; i++) {
+      const g = MeshBuilder.CreateGround('fxSkid' + i, { width: 1, height: 1 }, scene);
+      g.material = this.skidMat;
+      g.isPickable = false;
+      g.setEnabled(false);
+      g.position.y = 0.046 + (i % 24) * 0.0009;
+      this.skids.push({ mesh: g, life: 0, max: 24, width: 0.28 });
+    }
+    // glass shards, debris chunks and light tyre smoke share small ring pools
+    const nGlass = low ? 20 : 44;
+    this.makePuffs(this.glass, 'fxGlass', nGlass, this.glassMat, scene);
+    const nDebris = low ? 12 : 26;
+    for (let i = 0; i < nDebris; i++) {
+      const m = MeshBuilder.CreateBox('fxDebris' + i, { width: 0.12, height: 0.07, depth: 0.16 }, scene);
+      m.material = this.debrisMat;
+      m.isPickable = false;
+      m.setEnabled(false);
+      this.debrisChunks.push({ mesh: m, vx: 0, vy: 0, vz: 0, life: 0, max: 3.2, spin: 0, bounces: 0, size: 1 });
+    }
+    this.makePuffs(this.tyrePuffs, 'fxTyreSmoke', low ? 18 : 40, this.tyreSmokeMat, scene);
+  }
+
+  private makePuffs(pool: Puff[], name: string, n: number, mat: StandardMaterial, scene: Scene): void {
+    for (let i = 0; i < n; i++) {
+      const p = MeshBuilder.CreatePlane(name + i, { size: 1 }, scene);
+      p.material = mat;
+      p.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      p.isPickable = false;
+      p.setEnabled(false);
+      pool.push({ mesh: p, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0.2, grav: 0, drag: 0, bounce: 0, grow: 1 });
+    }
+  }
+
+  private emit(
+    pool: Puff[],
+    idx: number,
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    life: number,
+    size: number,
+    grav: number,
+    drag: number,
+    bounce: number,
+    grow: number,
+  ): void {
+    const p = pool[idx % pool.length];
+    p.mesh.position.set(x, y, z);
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.life = p.max = life;
+    p.size = size;
+    p.grav = grav;
+    p.drag = drag;
+    p.bounce = bounce;
+    p.grow = grow;
+    p.mesh.scaling.set(size, size, 1);
+    p.mesh.setEnabled(true);
+  }
+
+  /* ------------------------------ weapons ------------------------------ */
+
+  /** Bullet trail from the muzzle to the impact point. */
+  tracer(from: Vector3, to: Vector3) {
+    const t = this.tracers[this.tracerIdx++ % this.tracers.length];
+    const dir = to.subtract(from);
+    const len = dir.length();
+    if (len < 0.05) return;
+    t.mesh.position.copyFrom(from).addInPlace(dir.scale(0.5));
+    t.mesh.lookAt(to);
+    t.mesh.scaling.set(1, 1, len);
+    t.mesh.setEnabled(true);
+    t.life = t.max;
+    this.counts.tracers++;
+  }
+
+  /** Star-shaped muzzle flash + soft glow behind it, with a few forward sparks. */
+  muzzleFlash(pos: Vector3, big = false) {
+    const m = this.muzzle[this.muzzleIdx++ % this.muzzle.length];
+    const s = (big ? 2.0 : 1.3) * (0.85 + this.rng.next() * 0.3);
+    m.star.position.copyFrom(pos);
+    m.star.scaling.set(s, s, s);
+    m.star.setEnabled(true);
+    m.glow.position.copyFrom(pos);
+    const gs = s * 1.7;
+    m.glow.scaling.set(gs, gs, gs);
+    m.glow.setEnabled(true);
+    m.size = s;
+    m.max = m.life = big ? 0.07 : 0.05;
+    this.counts.muzzle++;
+    // hot sparks thrown forward
+    const n = this.low ? 2 : big ? 5 : 3;
+    for (let i = 0; i < n; i++) {
+      const sp = 5 + this.rng.next() * (big ? 9 : 5);
+      this.sparkIdx++;
+      this.emit(
+        this.sparks,
+        this.sparkIdx,
+        pos.x,
+        pos.y,
+        pos.z,
+        (this.rng.next() - 0.5) * sp,
+        (this.rng.next() - 0.2) * sp * 0.4,
+        (this.rng.next() - 0.5) * sp,
+        0.1 + this.rng.next() * 0.12,
+        0.07 + this.rng.next() * 0.05,
+        9,
+        0,
+        0.3,
+        0.25,
+      );
+    }
+    // thin wisp of propellant smoke
+    if (!this.low) {
+      this.smokeIdx++;
+      this.emit(
+        this.smoke,
+        this.smokeIdx,
+        pos.x,
+        pos.y + 0.05,
+        pos.z,
+        (this.rng.next() - 0.5) * 0.5,
+        0.5 + this.rng.next() * 0.4,
+        (this.rng.next() - 0.5) * 0.5,
+        0.4 + this.rng.next() * 0.25,
+        big ? 0.2 : 0.14,
+        0,
+        1.2,
+        0,
+        2.4,
+      );
+    }
+  }
+
+  /** Ejected brass casing that spins, bounces and settles. */
+  shell(pos: Vector3, rightX: number, rightZ: number, fwdX = 0, fwdZ = 0) {
+    const s = this.shells[this.shellIdx++ % this.shells.length];
+    s.mesh.position.copyFrom(pos);
+    s.vx = rightX * (1.8 + this.rng.next() * 1.4) + fwdX * 0.8;
+    s.vy = 2 + this.rng.next() * 1.4;
+    s.vz = rightZ * (1.8 + this.rng.next() * 1.4) + fwdZ * 0.8;
+    s.life = 2.4;
+    s.spin = 10 + this.rng.next() * 14;
+    s.bounces = 0;
+    s.rest = false;
+    s.mesh.rotationQuaternion = null;
+    s.mesh.setEnabled(true);
+    this.counts.shells++;
+  }
+
+  /* ------------------------------ impacts ------------------------------ */
+
+  /** Red mist plus heavier droplets that fall to the ground. heavy = bigger splatter. */
+  bloodBurst(pos: Vector3, dirX: number, dirZ: number, heavy = false) {
+    if (!this.bloodEnabled) return;
+    const n = this.low ? (heavy ? 9 : 5) : heavy ? 18 : 9;
+    for (let i = 0; i < n; i++) {
+      const sp = heavy ? 3.2 : 2.2;
+      this.bloodIdx++;
+      this.emit(
+        this.blood,
+        this.bloodIdx,
+        pos.x + (this.rng.next() - 0.5) * 0.3,
+        pos.y + (this.rng.next() - 0.5) * 0.5,
+        pos.z + (this.rng.next() - 0.5) * 0.3,
+        dirX * sp * (0.4 + this.rng.next()) + (this.rng.next() - 0.5) * 2.2,
+        0.6 + this.rng.next() * (heavy ? 2.6 : 1.8),
+        dirZ * sp * (0.4 + this.rng.next()) + (this.rng.next() - 0.5) * 2.2,
+        0.32 + this.rng.next() * 0.38,
+        (heavy ? 0.17 : 0.12) * (0.7 + this.rng.next() * 0.7),
+        3.2,
+        1.5,
+        0,
+        2.0,
+      );
+    }
+    // droplets that arc and hit the floor
+    const nd = this.low ? (heavy ? 5 : 3) : heavy ? 10 : 5;
+    for (let i = 0; i < nd; i++) {
+      const sp = heavy ? 4.4 : 3.2;
+      this.bloodIdx++;
+      this.emit(
+        this.blood,
+        this.bloodIdx,
+        pos.x + (this.rng.next() - 0.5) * 0.15,
+        pos.y + (this.rng.next() - 0.3) * 0.3,
+        pos.z + (this.rng.next() - 0.5) * 0.15,
+        dirX * sp * (0.3 + this.rng.next()) + (this.rng.next() - 0.5) * 1.8,
+        0.8 + this.rng.next() * 2.2,
+        dirZ * sp * (0.3 + this.rng.next()) + (this.rng.next() - 0.5) * 1.8,
+        0.55 + this.rng.next() * 0.4,
+        0.05 + this.rng.next() * 0.03,
+        17,
+        0,
+        0.2,
+        0.8,
+      );
+    }
+    this.counts.blood += n + nd;
+  }
+
+  /** Random spark shower around a point. */
+  sparkBurst(pos: Vector3, n = 6) {
+    const k = this.low ? Math.max(2, Math.round(n * 0.6)) : n;
+    for (let i = 0; i < k; i++) {
+      this.sparkIdx++;
+      this.emit(
+        this.sparks,
+        this.sparkIdx,
+        pos.x,
+        pos.y,
+        pos.z,
+        (this.rng.next() - 0.5) * 6,
+        this.rng.next() * 3.5,
+        (this.rng.next() - 0.5) * 6,
+        0.16 + this.rng.next() * 0.22,
+        0.07 + this.rng.next() * 0.06,
+        16,
+        0,
+        0.35,
+        0.25,
+      );
+    }
+    this.counts.sparks += k;
+  }
+
+  /** Directional spark spray around a surface normal (richer metal hits). */
+  sparkSpray(pos: Vector3, nx: number, ny: number, nz: number, n = 8) {
+    const k = this.low ? Math.max(3, Math.round(n * 0.5)) : n;
+    for (let i = 0; i < k; i++) {
+      const sp = 3 + this.rng.next() * 8;
+      this.sparkIdx++;
+      this.emit(
+        this.sparks,
+        this.sparkIdx,
+        pos.x + nx * 0.06,
+        pos.y + ny * 0.06,
+        pos.z + nz * 0.06,
+        nx * sp + (this.rng.next() - 0.5) * 4.5,
+        ny * sp + 0.8 + this.rng.next() * 2.4,
+        nz * sp + (this.rng.next() - 0.5) * 4.5,
+        0.16 + this.rng.next() * 0.3,
+        0.07 + this.rng.next() * 0.07,
+        17,
+        0,
+        0.4,
+        0.2,
+      );
+    }
+    this.counts.sparks += k;
+  }
+
+  /** Shower of glass shards (windscreens, side windows) thrown along (dx,dz). */
+  glassBurst(pos: Vector3, dx = 0, dz = 0) {
+    if (this.glass.length === 0) return;
+    const n = this.low ? 7 : 15;
+    for (let i = 0; i < n; i++) {
+      const sp = 1.6 + this.rng.next() * 4.2;
+      this.glassIdx++;
+      this.emit(
+        this.glass,
+        this.glassIdx,
+        pos.x + (this.rng.next() - 0.5) * 0.3,
+        pos.y + (this.rng.next() - 0.5) * 0.3,
+        pos.z + (this.rng.next() - 0.5) * 0.3,
+        dx * sp + (this.rng.next() - 0.5) * 3.4,
+        0.8 + this.rng.next() * 3.0,
+        dz * sp + (this.rng.next() - 0.5) * 3.4,
+        0.45 + this.rng.next() * 0.55,
+        0.045 + this.rng.next() * 0.055,
+        13,
+        0.4,
+        0.25,
+        0.55,
+      );
+    }
+    this.counts.glass += n;
+  }
+
+  /** Dark chunks of bodywork thrown out of an explosion. */
+  debris(pos: Vector3, n = 14) {
+    if (this.debrisChunks.length === 0) return;
+    const k = this.low ? Math.max(4, Math.round(n * 0.45)) : n;
+    for (let i = 0; i < k; i++) {
+      const d = this.debrisChunks[this.debrisIdx++ % this.debrisChunks.length];
+      const a = this.rng.next() * 6.283;
+      const sp = 3 + this.rng.next() * 9;
+      d.mesh.position.set(pos.x + (this.rng.next() - 0.5) * 0.4, pos.y + 0.25 + this.rng.next() * 0.5, pos.z + (this.rng.next() - 0.5) * 0.4);
+      d.mesh.rotation.set(this.rng.next() * 3, this.rng.next() * 3, this.rng.next() * 3);
+      d.vx = Math.cos(a) * sp;
+      d.vy = 3 + this.rng.next() * 7;
+      d.vz = Math.sin(a) * sp;
+      d.life = d.max = 2.4 + this.rng.next() * 1.6;
+      d.spin = 6 + this.rng.next() * 12;
+      d.bounces = 0;
+      d.size = 0.6 + this.rng.next() * 0.9;
+      d.mesh.scaling.set(d.size, d.size, d.size);
+      d.mesh.setEnabled(true);
+    }
+    this.counts.debris += k;
+  }
+
+  /** Tiny puff of dust kicked up by a running footstep (rate-capped). */
+  footDust(x: number, y: number, z: number) {
+    if (this.footCd > 0) return;
+    this.footCd = this.low ? 0.42 : 0.16;
+    this.dustIdx++;
+    this.emit(
+      this.dust,
+      this.dustIdx,
+      x + (this.rng.next() - 0.5) * 0.1,
+      y + 0.04,
+      z + (this.rng.next() - 0.5) * 0.1,
+      (this.rng.next() - 0.5) * 0.5,
+      0.25 + this.rng.next() * 0.3,
+      (this.rng.next() - 0.5) * 0.5,
+      0.35 + this.rng.next() * 0.2,
+      0.1 + this.rng.next() * 0.06,
+      -0.1,
+      2.2,
+      0,
+      2.2,
+    );
+  }
+
+  /** Light grey tyre smoke from a hard skid / burnout / flat tyre. strength 0..1. */
+  tyreSmoke(x: number, y: number, z: number, strength = 1) {
+    const k = Math.max(0, Math.min(1, strength));
+    if (k <= 0.02 || this.tyrePuffs.length === 0) return;
+    this.tyreAcc += k * (this.low ? 0.2 : 0.42);
+    let guard = 0;
+    while (this.tyreAcc >= 1 && guard++ < 2) {
+      this.tyreAcc -= 1;
+      this.tyreIdx++;
+      this.emit(
+        this.tyrePuffs,
+        this.tyreIdx,
+        x + (this.rng.next() - 0.5) * 0.2,
+        y + 0.05,
+        z + (this.rng.next() - 0.5) * 0.2,
+        (this.rng.next() - 0.5) * 0.8,
+        0.5 + this.rng.next() * 0.9,
+        (this.rng.next() - 0.5) * 0.8,
+        0.7 + this.rng.next() * 0.6,
+        (0.3 + this.rng.next() * 0.2) * (0.7 + 0.35 * k),
+        -0.15,
+        1.4,
+        0,
+        2.6,
+      );
+      this.counts.smoke++;
+    }
+  }
+
+  /** Puff of dust / debris kicked up where a bullet hits concrete or dirt. */
+  dustPuff(pos: Vector3, nx: number, ny: number, nz: number, n = 2) {
+    const k = this.low ? 1 : n;
+    for (let i = 0; i < k; i++) {
+      this.dustIdx++;
+      this.emit(
+        this.dust,
+        this.dustIdx,
+        pos.x + (this.rng.next() - 0.5) * 0.12,
+        pos.y + (this.rng.next() - 0.5) * 0.12,
+        pos.z + (this.rng.next() - 0.5) * 0.12,
+        nx * (0.6 + this.rng.next()) + (this.rng.next() - 0.5) * 0.9,
+        0.3 + this.rng.next() * 0.7 + Math.max(0, ny) * 0.6,
+        nz * (0.6 + this.rng.next()) + (this.rng.next() - 0.5) * 0.9,
+        0.45 + this.rng.next() * 0.35,
+        0.14 + this.rng.next() * 0.1,
+        0.4,
+        1.8,
+        0,
+        2.4,
+      );
+    }
+  }
+
+  /** Grey smoke at a point (explosions, wrecked cars, big crashes). */
+  smokePuff(pos: Vector3, dark = 1, size = 0.5) {
+    this.smokeIdx++;
+    this.emit(
+      this.smoke,
+      this.smokeIdx,
+      pos.x + (this.rng.next() - 0.5) * 0.3,
+      pos.y + this.rng.next() * 0.2,
+      pos.z + (this.rng.next() - 0.5) * 0.3,
+      (this.rng.next() - 0.5) * 0.7,
+      1.0 + this.rng.next() * 1.2,
+      (this.rng.next() - 0.5) * 0.7,
+      1.2 + this.rng.next() * 1.1,
+      size * (0.75 + this.rng.next() * 0.5) * (0.8 + 0.25 * dark),
+      0,
+      0.7,
+      0,
+      2.8,
+    );
+    this.counts.smoke++;
+  }
+
+  /**
+   * Bullet hole / chip mark on a surface. Call once per impact.
+   * kind: 'metal' sprays hot sparks, 'concrete' throws dust, 'glass' is a small burst.
+   */
+  impact(pos: Vector3, nx: number, ny: number, nz: number, kind: 'metal' | 'concrete' | 'glass' = 'concrete') {
+    const l = Math.hypot(nx, ny, nz) || 1;
+    const x = nx / l;
+    const y = ny / l;
+    const z = nz / l;
+    if (kind === 'metal') {
+      this.sparkSpray(pos, x, y, z, 9);
+      if (!this.low) this.smokePuff(pos, 1.4, 0.16);
+      this.impactMark(pos, x, y, z, 0.1);
+    } else if (kind === 'glass') {
+      this.sparkSpray(pos, x, y, z, 4);
+      this.impactMark(pos, x, y, z, 0.12);
+    } else {
+      this.dustPuff(pos, x, y, z, 3);
+      this.sparkBurst(pos, 2);
+      this.impactMark(pos, x, y, z, 0.12);
+    }
+  }
+
+  /** Small dark bullet-hole decal stuck to a surface (fades after ~14 s). */
+  impactMark(pos: Vector3, nx: number, ny: number, nz: number, size = 0.12) {
+    const m = this.marks[this.markIdx++ % this.marks.length];
+    const l = Math.hypot(nx, ny, nz) || 1;
+    const x = nx / l;
+    const y = ny / l;
+    const z = nz / l;
+    m.mesh.rotationQuaternion = null;
+    if (Math.abs(y) > 0.85) {
+      m.mesh.position.set(pos.x, pos.y + (y > 0 ? 0.03 : -0.03), pos.z);
+      m.mesh.rotation.set(y > 0 ? Math.PI / 2 : -Math.PI / 2, 0, 0);
+    } else {
+      m.mesh.position.set(pos.x + x * 0.03, pos.y + y * 0.03, pos.z + z * 0.03);
+      m.mesh.rotation.set(0, 0, 0);
+      this.tmp.set(pos.x + x, pos.y + y, pos.z + z);
+      m.mesh.lookAt(this.tmp);
+    }
+    const s = size * (0.8 + this.rng.next() * 0.5);
+    m.mesh.scaling.set(s, s, s);
+    m.mesh.setEnabled(true);
+    m.life = m.max;
+  }
+
+  /** Blood pool on the ground. */
+  bloodDecal(x: number, z: number, size = 1.4, groundY = 0) {
+    if (!this.bloodEnabled) return;
+    const d = this.decals[this.decalIdx++ % this.decals.length];
+    d.mesh.position.x = x;
+    d.mesh.position.z = z;
+    d.mesh.position.y = groundY + 0.028 + (this.decalIdx % 40) * 0.0004;
+    d.mesh.rotation.y = this.rng.next() * Math.PI * 2;
+    const s = size * (0.8 + this.rng.next() * 0.6);
+    d.mesh.scaling.set(s, 1, s);
+    d.mesh.setEnabled(true);
+    d.life = d.max;
+    this.counts.decals++;
+  }
+
+  /* ------------------------------ fire / smoke ------------------------------ */
+
+  /**
+   * Wreck / explosion: fireball with a flash and shockwave ring, a column of
+   * dark smoke, flying sparks and a scorch mark on the ground.
+   */
+  explosion(pos: Vector3, scale = 1) {
+    const S = Math.max(0.5, scale);
+    // flash + hot core
+    const b = this.blasts[this.blastIdx++ % this.blasts.length];
+    b.mesh.position.copyFrom(pos);
+    b.mesh.setEnabled(true);
+    b.life = b.max = 0.17;
+    b.size = 3.2 * S;
+    b.grow = 1.6;
+    b.mesh.scaling.set(b.size, b.size, b.size);
+    // short hot white-out halo around the flash, then a second faint wave
+    const halo = this.blasts[this.blastIdx++ % this.blasts.length];
+    halo.mesh.position.copyFrom(pos);
+    halo.mesh.setEnabled(true);
+    halo.life = halo.max = 0.11;
+    halo.size = 6.4 * S;
+    halo.grow = 1.25;
+    halo.mesh.scaling.set(halo.size, halo.size, halo.size);
+
+    // bodywork chunks thrown across the road
+    this.debris(pos, 16);
+
+    const ring = this.rings[this.ringIdx++ % this.rings.length];
+    ring.mesh.position.set(pos.x, 0.09, pos.z);
+    ring.mesh.setEnabled(true);
+    ring.life = ring.max = 0.5;
+    ring.size = 1.6 * S;
+    ring.grow = 4.2;
+    ring.mesh.scaling.set(ring.size, 1, ring.size);
+
+    // fireball: several teardrop flames that rise and swell
+    const nf = this.low ? 5 : 11;
+    for (let i = 0; i < nf; i++) {
+      const a = this.rng.next() * 6.283;
+      const r = this.rng.next() * 0.9 * S;
+      this.flameIdx++;
+      this.emit(
+        this.flames,
+        this.flameIdx,
+        pos.x + Math.cos(a) * r,
+        pos.y + 0.2 + this.rng.next() * 0.7 * S,
+        pos.z + Math.sin(a) * r,
+        Math.cos(a) * 1.2,
+        1.4 + this.rng.next() * 2.6,
+        Math.sin(a) * 1.2,
+        0.32 + this.rng.next() * 0.5,
+        (0.9 + this.rng.next() * 0.9) * S,
+        0,
+        1.2,
+        0,
+        0.35,
+      );
+    }
+    // column of smoke that lingers
+    const ns = this.low ? 8 : 18;
+    for (let i = 0; i < ns; i++) {
+      const a = this.rng.next() * 6.283;
+      const r = this.rng.next() * 1.1 * S;
+      this.smokeIdx++;
+      this.emit(
+        this.smoke,
+        this.smokeIdx,
+        pos.x + Math.cos(a) * r,
+        pos.y + 0.3 + this.rng.next() * 1.4 * S,
+        pos.z + Math.sin(a) * r,
+        Math.cos(a) * (0.5 + this.rng.next()),
+        1.3 + this.rng.next() * 2.2,
+        Math.sin(a) * (0.5 + this.rng.next()),
+        1.8 + this.rng.next() * 1.6,
+        (0.7 + this.rng.next() * 0.7) * S,
+        0,
+        0.8,
+        0,
+        3.0,
+      );
+      this.counts.smoke++;
+    }
+    // sparks flying out
+    const nsp = this.low ? 14 : 32;
+    for (let i = 0; i < nsp; i++) {
+      const a = this.rng.next() * 6.283;
+      const sp = 5 + this.rng.next() * 13;
+      this.sparkIdx++;
+      this.emit(
+        this.sparks,
+        this.sparkIdx,
+        pos.x,
+        pos.y + 0.3,
+        pos.z,
+        Math.cos(a) * sp,
+        2 + this.rng.next() * 8,
+        Math.sin(a) * sp,
+        0.3 + this.rng.next() * 0.6,
+        0.08 + this.rng.next() * 0.08,
+        15,
+        0.4,
+        0.4,
+        0.2,
+      );
+    }
+    this.counts.sparks += nsp;
+    // scorch mark on the road
+    const sc = this.scorches[this.scorchIdx++ % this.scorches.length];
+    sc.mesh.position.x = pos.x;
+    sc.mesh.position.z = pos.z;
+    const ss = 4.2 * S;
+    sc.mesh.scaling.set(ss, 1, ss);
+    sc.mesh.rotation.y = this.rng.next() * 6.283;
+    sc.mesh.setEnabled(true);
+    sc.life = sc.max;
+    this.counts.explosions++;
+  }
+
+  /**
+   * Call every frame for a damaged/wrecked car. intensity 0..1: light grey
+   * smoke at low values, thick dark smoke and flames above ~0.7.
+   */
+  carSmoke(x: number, y: number, z: number, intensity: number) {
+    const k = Math.max(0, Math.min(1, intensity));
+    if (k <= 0.02) return;
+    this.smokeAcc += k * (this.low ? 0.16 : 0.34);
+    let guard = 0;
+    while (this.smokeAcc >= 1 && guard++ < 3) {
+      this.smokeAcc -= 1;
+      this.smokeIdx++;
+      this.emit(
+        this.smoke,
+        this.smokeIdx,
+        x + (this.rng.next() - 0.5) * 0.35,
+        y + this.rng.next() * 0.2,
+        z + (this.rng.next() - 0.5) * 0.35,
+        (this.rng.next() - 0.5) * 0.5,
+        1.0 + this.rng.next() * 1.3 + k * 0.9,
+        (this.rng.next() - 0.5) * 0.5,
+        1.3 + this.rng.next() * 1.2,
+        0.34 + this.rng.next() * 0.24 + k * 0.2,
+        0,
+        0.7,
+        0,
+        2.8,
+      );
+      this.counts.smoke++;
+    }
+    if (k > 0.68) {
+      this.flameAcc += (k - 0.68) * (this.low ? 0.5 : 1.0);
+      let fg = 0;
+      while (this.flameAcc >= 1 && fg++ < 2) {
+        this.flameAcc -= 1;
+        this.flameIdx++;
+        this.emit(
+          this.flames,
+          this.flameIdx,
+          x + (this.rng.next() - 0.5) * 0.55,
+          y + 0.05,
+          z + (this.rng.next() - 0.5) * 0.55,
+          (this.rng.next() - 0.5) * 0.5,
+          1.5 + this.rng.next() * 1.5,
+          (this.rng.next() - 0.5) * 0.5,
+          0.26 + this.rng.next() * 0.3,
+          0.32 + this.rng.next() * 0.22,
+          0,
+          1.0,
+          0,
+          0.35,
+        );
+      }
+    }
+  }
+
+  /* ------------------------------ tyre marks ------------------------------ */
+
+  /**
+   * Lay one skid-mark quad from (x1,z1) to (x2,z2). width in metres (≈0.26 per
+   * tyre), strength 0..1 scales the darkness/width. Ring-buffered: old marks
+   * fade out after ~24 s.
+   */
+  skidSegment(x1: number, z1: number, x2: number, z2: number, width = 0.28, strength = 1) {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05 || len > 14) return;
+    const s = this.skids[this.skidIdx++ % this.skids.length];
+    s.mesh.position.set((x1 + x2) * 0.5, s.mesh.position.y, (z1 + z2) * 0.5);
+    s.mesh.rotation.y = Math.atan2(dx, dz);
+    s.width = width * (0.72 + 0.28 * Math.max(0, Math.min(1, strength)));
+    s.mesh.scaling.set(s.width, 1, len + 0.08);
+    s.mesh.setEnabled(true);
+    s.life = s.max;
+    this.counts.skids++;
+  }
+
+  /** Short skid mark at a wheel position (yaw = car heading). */
+  skid(x: number, z: number, yaw: number, width = 0.28, strength = 1) {
+    const hx = Math.sin(yaw) * 0.3;
+    const hz = Math.cos(yaw) * 0.3;
+    this.skidSegment(x - hx, z - hz, x + hx, z + hz, width, strength);
+  }
+
+  /* ------------------------------ update ------------------------------ */
+
+  private stepPuffs(arr: Puff[], dt: number) {
+    for (const p of arr) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.mesh.setEnabled(false);
+        continue;
+      }
+      p.vy -= p.grav * dt;
+      if (p.drag > 0) {
+        const d = Math.max(0, 1 - p.drag * dt);
+        p.vx *= d;
+        p.vz *= d;
+      }
+      const pos = p.mesh.position;
+      pos.x += p.vx * dt;
+      pos.y += p.vy * dt;
+      pos.z += p.vz * dt;
+      if (pos.y < 0.035 && p.vy < 0) {
+        pos.y = 0.035;
+        if (p.bounce > 0) {
+          p.vy = -p.vy * p.bounce;
+          p.vx *= 0.55;
+          p.vz *= 0.55;
+          if (p.vy < 0.55) {
+            p.vy = 0;
+            p.bounce = 0;
+            p.grav = 0;
+            p.vx = 0;
+            p.vz = 0;
+          }
+        } else {
+          p.vy = 0;
+          p.vx *= 0.4;
+          p.vz *= 0.4;
+        }
+      }
+      const k = p.life / p.max;
+      const sz = p.size * (1 + (1 - k) * (p.grow - 1));
+      p.mesh.scaling.set(sz, sz, 1);
+    }
+  }
+
+  update(dt: number) {
+    if (this.footCd > 0) this.footCd -= dt;
+    for (const t of this.tracers) {
+      if (t.life <= 0) continue;
+      t.life -= dt;
+      if (t.life <= 0) t.mesh.setEnabled(false);
+    }
+    for (const f of this.muzzle) {
+      if (f.life <= 0) continue;
+      f.life -= dt;
+      if (f.life <= 0) {
+        f.star.setEnabled(false);
+        f.glow.setEnabled(false);
+        continue;
+      }
+      // shrink the flash as it dies; the sprite sits on a billboard so only scale changes show
+      const k = f.life / f.max;
+      const s = f.size * (0.45 + 0.55 * k);
+      f.star.scaling.set(s, s, s);
+      const gs = s * 1.7;
+      f.glow.scaling.set(gs, gs, gs);
+    }
+    for (const b of this.blasts) {
+      if (b.life <= 0) continue;
+      b.life -= dt;
+      if (b.life <= 0) {
+        b.mesh.setEnabled(false);
+        continue;
+      }
+      const k = b.life / b.max;
+      const sz = b.size * (1 + (1 - k) * (b.grow - 1));
+      b.mesh.scaling.set(sz, sz, sz);
+    }
+    for (const r of this.rings) {
+      if (r.life <= 0) continue;
+      r.life -= dt;
+      if (r.life <= 0) {
+        r.mesh.setEnabled(false);
+        continue;
+      }
+      const k = r.life / r.max;
+      const sz = r.size * (1 + (1 - k) * (r.grow - 1));
+      r.mesh.scaling.set(sz, 1, sz);
+    }
+    this.stepPuffs(this.blood, dt);
+    this.stepPuffs(this.sparks, dt);
+    this.stepPuffs(this.dust, dt);
+    this.stepPuffs(this.smoke, dt);
+    this.stepPuffs(this.flames, dt);
+    this.stepPuffs(this.glass, dt);
+    this.stepPuffs(this.tyrePuffs, dt);
+    for (const d of this.debrisChunks) {
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) {
+        d.mesh.setEnabled(false);
+        continue;
+      }
+      d.vy -= 20 * dt;
+      const pos = d.mesh.position;
+      pos.x += d.vx * dt;
+      pos.y += d.vy * dt;
+      pos.z += d.vz * dt;
+      d.mesh.rotation.x += d.spin * dt;
+      d.mesh.rotation.z += d.spin * 0.6 * dt;
+      if (pos.y < 0.05 && d.vy < 0) {
+        pos.y = 0.05;
+        d.bounces++;
+        if (d.bounces > 2 || Math.abs(d.vy) < 1.2) {
+          d.vy = 0;
+          d.vx *= 0.3;
+          d.vz *= 0.3;
+          d.spin *= 0.3;
+        } else {
+          d.vy = -d.vy * 0.32;
+          d.vx *= 0.6;
+          d.vz *= 0.6;
+          d.spin *= 0.6;
+        }
+      }
+      // shrink away at the end of life
+      const k = d.life / d.max;
+      const s = d.size * (k < 0.2 ? k / 0.2 : 1);
+      d.mesh.scaling.set(s, s, s);
+    }
+    for (const s of this.shells) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.mesh.setEnabled(false);
+        continue;
+      }
+      if (s.rest) continue;
+      s.vy -= 14 * dt;
+      const pos = s.mesh.position;
+      pos.x += s.vx * dt;
+      pos.y += s.vy * dt;
+      pos.z += s.vz * dt;
+      s.mesh.rotation.x += s.spin * dt;
+      s.mesh.rotation.z += s.spin * 0.4 * dt;
+      if (pos.y < 0.03) {
+        pos.y = 0.03;
+        s.bounces++;
+        if (s.bounces > 2 || Math.abs(s.vy) < 0.9) {
+          s.vy = 0;
+          s.vx = 0;
+          s.vz = 0;
+          s.rest = true;
+          s.mesh.rotation.x = Math.PI / 2;
+        } else {
+          s.vy = Math.abs(s.vy) * 0.32;
+          s.vx *= 0.55;
+          s.vz *= 0.55;
+          s.spin *= 0.5;
+        }
+      }
+    }
+    for (const d of this.decals) {
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) d.mesh.setEnabled(false);
+    }
+    for (const m of this.marks) {
+      if (m.life <= 0) continue;
+      m.life -= dt;
+      if (m.life <= 0) m.mesh.setEnabled(false);
+    }
+    for (const sc of this.scorches) {
+      if (sc.life <= 0) continue;
+      sc.life -= dt;
+      if (sc.life <= 0) sc.mesh.setEnabled(false);
+    }
+    for (const s of this.skids) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.mesh.setEnabled(false);
+        continue;
+      }
+      const tail = 3;
+      if (s.life < tail) {
+        const k = s.life / tail;
+        s.mesh.scaling.x = s.width * (0.3 + 0.7 * k);
+      }
+    }
+  }
+}

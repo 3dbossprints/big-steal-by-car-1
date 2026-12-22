@@ -16,6 +16,18 @@ export interface MapMarker {
   color: string;
 }
 
+export type LandmarkKind = 'store' | 'job' | 'police' | 'docks' | 'park';
+
+export interface MapLandmark {
+  x: number;
+  z: number;
+  kind: LandmarkKind;
+  label: string;
+}
+
+/** Minimap zoom factors cycled with Z (1 = default range). */
+export const MAP_ZOOM_LEVELS = [1, 0.55, 1.6];
+
 export interface MapInput {
   px: number;
   pz: number;
@@ -24,10 +36,19 @@ export interface MapInput {
   cars: MapCar[];
   peds: { x: number; z: number }[];
   markers: MapMarker[];
+  landmarks: MapLandmark[];
   buildings: BuildingInfo[];
   time: number;
   range: number;
 }
+
+const LANDMARK_STYLE: Record<string, { color: string; text: string }> = {
+  store: { color: '#2fe37a', text: '#' },
+  job: { color: '#ffcc38', text: '!' },
+  police: { color: '#3b82ff', text: 'P' },
+  docks: { color: '#28c7d8', text: 'D' },
+  park: { color: '#5bd66f', text: 'T' },
+};
 
 const COLORS: Record<string, string> = {
   yellow: '#ffcc38',
@@ -165,6 +186,34 @@ export class Minimap {
         g.fillStyle = c.wrecked ? '#3a3a44' : c.role === 'traffic' ? '#8f97b3' : '#5f6788';
         g.fillRect(x - 2, y - 2, 4, 4);
       }
+    }
+
+    // landmark layer (store, job, police, docks, park) clamped to the rim
+    for (let i = 0; i < m.landmarks.length; i++) {
+      const lm = m.landmarks[i];
+      const style = LANDMARK_STYLE[lm.kind] ?? LANDMARK_STYLE.store;
+      let x = sx(lm.x);
+      let y = sy(lm.z);
+      const dx = x - R;
+      const dy = y - R;
+      const d = Math.hypot(dx, dy);
+      const maxD = R - 16;
+      if (d > maxD && d > 0.001) {
+        x = R + (dx / d) * maxD;
+        y = R + (dy / d) * maxD;
+      }
+      g.fillStyle = style.color;
+      g.strokeStyle = 'rgba(6,8,16,0.85)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.roundRect(x - 6, y - 6, 12, 12, 3);
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#08101c';
+      g.font = 'bold 9px Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(lm.label || style.text, x, y + 0.5);
     }
 
     // mission markers

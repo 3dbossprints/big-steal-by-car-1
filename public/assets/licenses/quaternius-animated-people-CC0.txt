@@ -1,0 +1,13 @@
+Quaternius Animated Men Pack and Animated Women Pack
+Author: Quaternius (www.quaternius.com)
+Source pages: https://quaternius.com/packs/animatedmen.html
+              https://quaternius.com/packs/animatedwomen.html
+Download mirror used: https://huggingface.co/datasets/codepawl/quaternius-glb
+License: CC0 1.0 Universal (Public Domain Dedication)
+         https://creativecommons.org/publicdomain/zero/1.0/
+
+Both packs are released by Quaternius under CC0 1.0. They may be used, changed and
+redistributed in commercial projects without attribution.
+
+Modification made for this repository: the root node HumanArmature received a small
+Y translation so the bind-pose feet sit at y = 0. No other data was changed.
