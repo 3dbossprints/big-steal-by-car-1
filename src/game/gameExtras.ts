@@ -253,6 +253,7 @@ export const GameExtras = {
       return;
     }
     this.fireCd = 1 / spec.fireRate;
+    if (this.aiLastShotAt != null) this.aiLastShotAt = this.time;
     st.clip--;
     const px = this.px();
     const pz = this.pz();
@@ -543,10 +544,61 @@ export const GameExtras = {
     const pz = this.player.z;
     // when the player is out on the ring or at the city edge, also try ring positions
     const outside = Math.max(Math.abs(px), Math.abs(pz)) > 300;
-    for (let tries = 0; tries < 40; tries++) {
+    const make = (x: number, z: number): Car | null => {
+      const d = Math.hypot(x - px, z - pz);
+      if (d < 70 || d > 160) return null;
+      if (this.world.blocked(x, z, 1.4)) return null;
+      if (this.cars.some((c: Car) => !c.wrecked && Math.hypot(c.x - x, c.z - z) < 9)) return null;
+      const car = this.carFactory.create('police', '#141a2e', 'police');
+      car.occupied = true;
+      car.ai = 'police';
+      car.health = car.maxHealth = 140 + this.wanted * 12;
+      car.place(x, z, Math.atan2(px - x, pz - z));
+      // nudge into the correct lane on the approach road
+      car.aiSpeed = 30 + this.wanted * 1.5;
+      this.cars.push(car);
+      return car;
+    };
+    // 1) spawn on the same grid street as the player (clear straight run along the road)
+    for (let tries = 0; tries < 14; tries++) {
+      const alongX = this.rng.chance(0.5);
+      let coordX = px;
+      let coordZ = pz;
+      if (alongX) {
+        let bestI = -1;
+        let bestE = 11;
+        for (let i = 0; i < NODES; i++) {
+          const e = Math.abs(px - nodePos(i));
+          if (e < bestE) { bestE = e; bestI = i; }
+        }
+        if (bestI < 0) break;
+        coordX = nodePos(bestI);
+        let dz = (this.rng.chance(0.5) ? 1 : -1) * this.rng.range(78, 142);
+        if (pz + dz > 362 || pz + dz < -362) dz = -dz;
+        coordZ = pz + dz;
+        if (coordZ > 362 || coordZ < -362) continue;
+      } else {
+        let bestJ = -1;
+        let bestE = 11;
+        for (let j = 0; j < NODES; j++) {
+          const e = Math.abs(pz - nodePos(j));
+          if (e < bestE) { bestE = e; bestJ = j; }
+        }
+        if (bestJ < 0) break;
+        coordZ = nodePos(bestJ);
+        let dx = (this.rng.chance(0.5) ? 1 : -1) * this.rng.range(78, 142);
+        if (px + dx > 362 || px + dx < -362) dx = -dx;
+        coordX = px + dx;
+        if (coordX > 362 || coordX < -362) continue;
+      }
+      const car = make(coordX, coordZ);
+      if (car) return car;
+    }
+    // 2) grid intersections and ring positions; prefer a node with a clear straight line to the player
+    for (let tries = 0; tries < 60; tries++) {
       let x: number;
       let z: number;
-      if (outside && tries >= 16) {
+      if (outside && tries >= 28) {
         const lane = -7;
         const r = 406 + lane;
         const t = this.rng.next() * 8 * r;
@@ -559,17 +611,20 @@ export const GameExtras = {
       }
       const d = Math.hypot(x - px, z - pz);
       if (d < 70 || d > 160) continue;
-      // avoid spawning on top of another car
-      if (this.cars.some((c: Car) => !c.wrecked && Math.hypot(c.x - x, c.z - z) < 9)) continue;
-      const car = this.carFactory.create('police', '#141a2e', 'police');
-      car.occupied = true;
-      car.ai = 'police';
-      car.health = car.maxHealth = 140 + this.wanted * 12;
-      car.place(x, z, Math.atan2(px - x, pz - z));
-      // nudge into the correct lane on the approach road
-      car.aiSpeed = 30 + this.wanted * 1.5;
-      this.cars.push(car);
-      return car;
+      if (tries < 24) {
+        let clear = true;
+        const steps = Math.max(2, Math.ceil(d / 7));
+        for (let k = 1; k < steps; k++) {
+          const t = k / steps;
+          if (this.world.blocked(x + (px - x) * t, z + (pz - z) * t, 2.0)) {
+            clear = false;
+            break;
+          }
+        }
+        if (!clear) continue;
+      }
+      const car = make(x, z);
+      if (car) return car;
     }
     return null;
   },
@@ -684,6 +739,9 @@ export const GameExtras = {
     this.heat = 0;
     this.heatTimer = 0;
     this.health = 100;
+    this.aiStolen = false;
+    this.closeDialogue?.(true);
+    this.closeBark?.();
     this.toasts = [];
     this.result = null;
     this.missions.active = null;
@@ -737,6 +795,8 @@ export const GameExtras = {
 
   pause(this: any) {
     if (this.screen !== 'playing') return;
+    if (this.aiDialogueState?.open) this.closeDialogue(true);
+    this.closeBark?.();
     this.screen = 'paused';
     this.input.exitLock();
     this.audio.suspend();

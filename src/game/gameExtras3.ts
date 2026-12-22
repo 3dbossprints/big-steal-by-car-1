@@ -378,13 +378,13 @@ export const GameExtras3 = {
     for (const c of this.cars) {
       if (c.ai !== 'traffic' || c.isPlayer) continue;
       const d = Math.hypot(c.x - px, c.z - pz);
-      // ring/ramp cars stay on the ring loop; only recycle them when very far away
+      // ring/ramp cars stay on the ring loop: a ramp car always finishes its merge, and ring
+      // cars are only re-spawned near the player when they are very far away
       if (c.ring || c.rampSide >= 0) {
-        if (d > 320) {
+        if (c.ring && d > 520) {
           c.aiTurn = 0;
           c.aiStuck = 0;
-          if (c.ring) placeRingCar(c, this.rng, px, pz, 80, 300);
-          else placeRampCar(c, this.rng, c.rampSide);
+          placeRingCar(c, this.rng, px, pz, 80, 300);
         }
         continue;
       }
@@ -862,6 +862,10 @@ export const GameExtras3 = {
         owned: this.arsenal[id].owned,
         active: id === this.weapon,
       })),
+      ai: this.aiNpc
+        ? this.aiNpc.hud()
+        : { enabled: false, state: 'off', progress: 0, loadedMB: 0, totalMB: 0, device: null, note: '', downloaded: false },
+      dialogue: this.aiView ? this.aiView() : null,
     };
     this.hudDirty = false;
     this.cb.onHud(hud);

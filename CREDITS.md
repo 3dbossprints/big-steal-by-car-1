@@ -113,3 +113,29 @@ Modern urban pedestrians and player rigs replace the fantasy KayKit characters a
 
 All sound in pass 3 is generated at runtime with the browser Web Audio API in `src/game/audio.ts`.
 No audio files, samples, music tracks or external services are used. Engine loop (two oscillators through a low-pass with gear bands), tyre squeal (triangle oscillator through a bandpass), road noise, city ambience hum, distant horns, siren, crash thud and metal clank, gunfire, impacts, pickups and the small synth radio loop are all synthesised from oscillators, filtered noise buffers and gain envelopes created in code. No third-party licence is needed for this audio.
+
+
+## Pass 4 local AI NPC layer (models and speech)
+
+The AI mode is optional and off by default. Nothing below is fetched while AI mode is off.
+
+### Runtime library
+
+| Component | Version | Licence | Source / host |
+| --- | --- | --- | --- |
+| transformers.js (`@huggingface/transformers`) | 3.7.6 | Apache-2.0 | https://github.com/huggingface/transformers.js, https://www.npmjs.com/package/@huggingface/transformers. Loaded at runtime only when AI mode is turned on, from the free public CDN https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.6/dist/transformers.min.js. The ONNX runtime WASM files and ONNX Runtime Web come from the same package/CDN (MIT). |
+
+### Models (free Hugging Face Hub, Apache-2.0)
+
+| Use in game | Model | Licence | Source | Files downloaded once |
+| --- | --- | --- | --- | --- |
+| NPC replies (`text-generation`) | SmolLM2-360M-Instruct (`HuggingFaceTB/SmolLM2-360M-Instruct`), ONNX conversion `onnx-community/SmolLM2-360M-Instruct-ONNX` | Apache-2.0 | https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct and https://huggingface.co/onnx-community/SmolLM2-360M-Instruct-ONNX | WebGPU: `onnx/model_q4f16.onnx` (about 272 MB) + tokenizer/config. CPU: `onnx/model_q8`/quantised weights (about 363 MB) + tokenizer/config. |
+| Matching what the player said (`feature-extraction`) | all-MiniLM-L6-v2, ONNX build `Xenova/all-MiniLM-L6-v2` | Apache-2.0 | https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2 and https://huggingface.co/Xenova/all-MiniLM-L6-v2 | `onnx/model_quantized.onnx` (q8, about 23 MB) + tokenizer/config. |
+
+- No API keys, accounts, paid services or game-owned servers are used. Downloads come from the free public Hugging Face Hub (`huggingface.co`) and jsDelivr CDN, and only after the player presses **Download and turn on**. Files are cached in the browser with the Cache API by transformers.js.
+- Model outputs are generated text and can be wrong or odd. The game sends game facts in the prompt, guards the character, and falls back to the hand-written scripted lines in `src/game/aiNpc.ts` when the model is off, loading, slow, rate limited, fails, or breaks character. Scripted lines and prompt text are original to this project.
+
+### Browser speech APIs
+
+- Spoken replies use the browser's built-in **Speech Synthesis API** (`window.speechSynthesis`, `SpeechSynthesisUtterance`). It uses voices installed on the device or provided by the browser; no audio files are added.
+- Player voice input uses the browser's built-in **Web Speech API** (`SpeechRecognition` / `webkitSpeechRecognition`) where available. The game never receives or stores microphone audio itself; in some browsers (for example Chrome) that built-in API may send audio to the browser vendor's speech recognition service. Typed text is always available and does not use the microphone or network.

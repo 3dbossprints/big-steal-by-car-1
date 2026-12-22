@@ -66,6 +66,7 @@ export const GameExtras2 = {
     this.applySettings();
     if (this.fx) this.fx.bloodEnabled = this.settings.blood;
     if (patch.quality && this.engine?.setPostQuality) this.engine.setPostQuality(patch.quality);
+    if (this.syncAiSetting) this.syncAiSetting();
     this.saveNow(false);
     this.pushHud(true);
   },
@@ -197,6 +198,7 @@ export const GameExtras2 = {
   enterCar(this: any, car: Car) {
     if (car === this.carObj || car.wrecked || car.role === 'rival') return;
     const wasTraffic = car.role === 'traffic' || car.occupied;
+    const wasCop = (car.role as string) === 'police';
     if (car.role === 'police') {
       this.addWanted(2);
       this.toast('You stole a police cruiser!', 'bad');
@@ -222,6 +224,7 @@ export const GameExtras2 = {
     if (car.role !== 'mission') car.role = 'player';
     car.occupied = true;
     this.carObj = car;
+    this.aiStolen = wasTraffic || wasCop;
     this.player.setInCar(true);
     this.stats.stolen++;
     this.camYaw = car.yaw;
@@ -266,6 +269,7 @@ export const GameExtras2 = {
     car.vx *= 0.25;
     car.vz *= 0.25;
     this.carObj = null;
+    this.aiStolen = false;
     this.player.place(px, pz, car.yaw);
     this.player.y = this.world.groundY(px, pz);
     this.camYaw = car.yaw;
@@ -460,6 +464,10 @@ export const GameExtras2 = {
       this.cb.onOpenJobs();
       return;
     }
+    if (input.wasPressed('KeyT')) {
+      this.tryTalk();
+      this.hudDirty = true;
+    }
     if (input.wasPressed('KeyZ')) {
       const i = ((this.mapZoomI ?? 0) + 1) % MAP_ZOOM_LEVELS.length;
       this.mapZoomI = i;
@@ -636,6 +644,7 @@ export const GameExtras2 = {
     for (const car of this.cars) {
       if (car.role === 'police' && !car.wrecked) this.carFactory.setSiren(car, this.time, true);
     }
+    if (this.aiTick) this.aiTick(dt);
     this.nearCar = this.carObj ? null : this.findNearCar();
     if (this.carObj) {
       const wName = WEAPONS[this.weapon as WeaponId].driveBy ? '' : ' · Use pistol or SMG to shoot';
@@ -647,6 +656,8 @@ export const GameExtras2 = {
     } else {
       this.prompt = '';
     }
+    if (this.aiDialogueState?.open) this.prompt = '';
+    else if (this.talkPromptText) this.prompt = this.prompt ? `${this.prompt}   ·   ${this.talkPromptText}` : this.talkPromptText;
 
     // ---- autosave
     this.saveTimer += dt;

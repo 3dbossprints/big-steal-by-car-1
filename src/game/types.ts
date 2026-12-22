@@ -1,3 +1,5 @@
+import type { AiStatus } from './aiNpc';
+
 export type MissionKind = 'delivery' | 'theft' | 'race' | 'getaway' | 'robbery' | 'hit';
 
 export type WeaponId = 'fists' | 'pistol' | 'smg' | 'rifle';
@@ -53,6 +55,22 @@ export interface Settings {
   blood: boolean;
   /** Master volume 0..1. */
   volume: number;
+  /** Local AI NPC layer (off by default; downloads a small model once). */
+  aiNpc?: boolean;
+}
+
+export interface DialogueView {
+  open: boolean;
+  auto: boolean;
+  name: string;
+  role: 'ped' | 'shopkeeper' | 'driver';
+  pitch: number;
+  rate: number;
+  text: string;
+  playerLine: string;
+  thinking: boolean;
+  source: 'ai' | 'scripted' | 'none';
+  canVoice: boolean;
 }
 
 export interface SaveData {
@@ -103,7 +121,10 @@ export interface HudState {
   reloading: boolean;
   aiming: boolean;
   weapons: WeaponSlotView[];
+  /** Pass 4: local AI status and dialogue subtitles. */
+  ai: AiStatus;
+  dialogue: DialogueView | null;
 }
 
 export const DEFAULT_STATS: Stats = { missions: 0, stolen: 0, distance: 0, bestWanted: 0, races: 0, busted: 0, kills: 0 };
-export const DEFAULT_SETTINGS: Settings = { quality: 'high', audio: true, music: true, blood: true, volume: 0.7 };
+export const DEFAULT_SETTINGS: Settings = { quality: 'high', audio: true, music: true, blood: true, volume: 0.7, aiNpc: false };

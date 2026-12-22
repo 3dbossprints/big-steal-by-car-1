@@ -3,6 +3,7 @@ import { Game } from './game/game';
 import { JOBS } from './game/missions';
 import { loadSave } from './game/save';
 import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type Screen, type WeaponId } from './game/types';
+import { AI_SIZE_ASK } from './game/aiNpc';
 
 /** Weapon wheel layout, clockwise from the top. */
 const WHEEL: WeaponId[] = ['pistol', 'smg', 'rifle', 'fists'];
@@ -41,6 +42,8 @@ const INITIAL: HudState = {
   reloading: false,
   aiming: false,
   weapons: [],
+  ai: { enabled: false, state: 'off', progress: 0, loadedMB: 0, totalMB: 0, device: null, note: '', downloaded: false },
+  dialogue: null,
 };
 
 function fmtTime(s: number): string {
@@ -65,6 +68,7 @@ const CONTROLS: [string, string][] = [
   ['H', 'Horn'],
   ['M', 'Open the job phone'],
   ['Z', 'Minimap zoom: near / far / street'],
+  ['T', 'Talk to a nearby pedestrian, shopkeeper or driver (AI or scripted)'],
   ['V', 'Change player outfit'],
   ['Esc / P', 'Pause'],
 ];
@@ -227,6 +231,76 @@ export default function App() {
     const g = gameRef.current;
     if (g) g.updateSettings({ volume: Math.max(0, Math.min(1, v)) });
   };
+
+  // ---------------- Pass 4: local AI dialogue + voice input ----------------
+  const [dlgInput, setDlgInput] = useState('');
+  const [listening, setListening] = useState(false);
+  const listenRef = useRef<{ stop: () => void } | null>(null);
+  const stopVoice = () => {
+    listenRef.current?.stop();
+    listenRef.current = null;
+    setListening(false);
+  };
+  const sendDialogue = () => {
+    const g = gameRef.current;
+    const text = dlgInput.trim();
+    if (!g || !text) return;
+    stopVoice();
+    g.submitDialogue(text);
+    setDlgInput('');
+  };
+  const toggleVoice = () => {
+    const g = gameRef.current;
+    if (!g) return;
+    if (listening) {
+      stopVoice();
+      return;
+    }
+    const h = g.voiceListen(
+      (text, final) => {
+        setDlgInput(text);
+        if (final) {
+          stopVoice();
+          g.submitDialogue(text);
+          setDlgInput('');
+        }
+      },
+      (err) => {
+        listenRef.current = null;
+        setListening(false);
+        if (err && err !== 'no-speech' && err !== 'aborted') g.toast(`Voice input: ${err}. Type your line instead.`, 'info');
+      },
+    );
+    if (h) {
+      listenRef.current = h;
+      setListening(true);
+    } else {
+      g.toast('Voice input is not available in this browser. Type your line instead.', 'info');
+    }
+  };
+  const closeChat = () => {
+    const g = gameRef.current;
+    stopVoice();
+    setDlgInput('');
+    g?.closeDialogue();
+  };
+  useEffect(() => {
+    if (!ui.dialogue?.open) {
+      stopVoice();
+      setDlgInput('');
+    }
+  }, [ui.dialogue?.open]);
+
+  const aiLabel = () => {
+    if (!ui.settings.aiNpc) return 'Off';
+    if (ui.ai.state === 'ready') return 'On';
+    if (ui.ai.state === 'loading') return 'Loading…';
+    if (ui.ai.state === 'ask') return 'On (download…)';
+    if (ui.ai.state === 'error') return 'On (scripted lines)';
+    return 'Off';
+  };
+  const showAiModal = !!ui.ai.enabled && (ui.ai.state === 'ask' || ui.ai.state === 'loading');
+  const roleLabel = (r: string) => (r === 'shopkeeper' ? 'Shopkeeper' : r === 'driver' ? 'Driver' : 'Pedestrian');
 
   const openJobsFromPause = () =>
     pauseAction((g) => {
@@ -419,8 +493,111 @@ export default function App() {
           </div>
         )}
 
-        {screening === 'playing' && <div className="hint">Esc pause · M jobs · 1-4 weapons · Tab wheel · R reload · C cover · Click to capture mouse</div>}
+        {screening === 'playing' && <div className="hint">Esc pause · T talk · M jobs · 1-4 weapons · Tab wheel · R reload · C cover · Click to capture mouse</div>}
       </div>
+
+      {/* ------------------------------ Dialogue / subtitles ------------------------------ */}
+      {showHud && ui.dialogue && (
+        ui.dialogue.open ? (
+          <div className="dialogue-panel" role="dialog" aria-label={`Talking to ${ui.dialogue.name}`}>
+            <div className="dialogue-head">
+              <span className="dialogue-name">{ui.dialogue.name}</span>
+              <span className={`dialogue-role ${ui.dialogue.role}`}>{roleLabel(ui.dialogue.role)}</span>
+              {ui.dialogue.source === 'ai' && <span className="dialogue-ai">AI</span>}
+              {ui.dialogue.source === 'scripted' && ui.settings.aiNpc && <span className="dialogue-ai scripted">scripted fallback</span>}
+            </div>
+            {ui.dialogue.playerLine && <div className="dialogue-player">You: {ui.dialogue.playerLine}</div>}
+            <div className="dialogue-line">{ui.dialogue.thinking && !ui.dialogue.text ? '…' : ui.dialogue.text}</div>
+            <div className="dialogue-input-row">
+              <input
+                className="dialogue-input"
+                value={dlgInput}
+                onChange={(e) => setDlgInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    sendDialogue();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeChat();
+                  }
+                }}
+                placeholder={listening ? 'Listening… speak now' : 'Type what you say…'}
+                maxLength={200}
+                autoFocus
+              />
+              <button className="btn ghost dlg-btn" onClick={sendDialogue}>
+                Say
+              </button>
+              {ui.dialogue.canVoice && (
+                <button className={`btn ghost dlg-btn ${listening ? 'live' : ''}`} onClick={toggleVoice}>
+                  {listening ? 'Stop mic' : 'Speak'}
+                </button>
+              )}
+              <button className="btn ghost dlg-btn" onClick={closeChat}>
+                Close
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="dialogue-bark">
+            <span className="dialogue-bark-name">{ui.dialogue.name}:</span> {ui.dialogue.thinking && !ui.dialogue.text ? '…' : ui.dialogue.text}
+          </div>
+        )
+      )}
+
+      {/* ------------------------------ AI download prompt ------------------------------ */}
+      {showAiModal && (
+        <div className="overlay dim ai-download-overlay">
+          <div className="panel ai-download-panel">
+            <div className="panel-kicker">Local AI NPCs · runs in your browser</div>
+            {ui.ai.state === 'ask' ? (
+              <>
+                <h2>Download local AI?</h2>
+                <p className="ai-lead">
+                  With AI mode on, pedestrians, shopkeepers and drivers answer in their own words and react to guns, stolen cars, police chases and bumps. The small language model runs in your browser. No API key, no account, no cloud calls at runtime.
+                </p>
+                <ul className="ai-points">
+                  <li>One-time download: <b>{AI_SIZE_ASK}</b> from the free Hugging Face model hub.</li>
+                  <li>Uses WebGPU when available, CPU otherwise. Cached after the first download.</li>
+                  <li>On CPU, replies can take a few seconds. Slow or failed replies fall back to scripted lines.</li>
+                </ul>
+                <div className="ai-wifi">Download only over Wi-Fi. The first load is large and mobile data can cost money.</div>
+                <div className="menu-buttons compact center">
+                  <button className="btn primary" onClick={() => pauseAction((g) => g.aiDownload())}>
+                    Download and turn on
+                  </button>
+                  <button className="btn ghost" onClick={() => pauseAction((g) => g.aiCancelDownload())}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>Downloading the local model…</h2>
+                <p className="ai-lead">
+                  {ui.ai.note || 'Loading…'} · {ui.ai.device === 'webgpu' ? 'WebGPU' : ui.ai.device === 'wasm' ? 'CPU (no WebGPU found)' : 'checking device'}
+                </p>
+                <div className="load-bar ai-progress">
+                  <div className="load-fill" style={{ width: `${Math.max(2, Math.round(ui.ai.progress * 100))}%` }} />
+                </div>
+                <div className="ai-progress-meta">
+                  <span>{Math.round(ui.ai.progress * 100)}%</span>
+                  <span>{ui.ai.loadedMB > 0 ? `${ui.ai.loadedMB.toFixed(1)} / ${Math.max(1, Math.round(ui.ai.totalMB))} MB` : AI_SIZE_ASK}</span>
+                </div>
+                <div className="ai-wifi">Keep this tab open. Use Wi-Fi for the download so mobile data is not used.</div>
+                <div className="menu-buttons compact center">
+                  <button className="btn ghost" onClick={() => pauseAction((g) => g.aiCancelDownload())}>
+                    Cancel download
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ------------------------------ Loading ------------------------------ */}
       {ui.loading && (
@@ -475,6 +652,7 @@ export default function App() {
               <span>Police on foot &amp; in cars</span>
               <span>6 job types</span>
               <span>Day / night cycle</span>
+              <span>Optional local AI NPC talk</span>
             </div>
             <div className="title-foot">
               Needle Engine (three.js) · WebGL in your browser. Fan-made game: no assets, names, music or logos from any commercial title.
@@ -508,6 +686,9 @@ export default function App() {
                 </button>
                 <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ audio: !g.settings.audio }))}>
                   Sound: {ui.settings.audio ? 'On' : 'Off'}
+                </button>
+                <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ aiNpc: !g.settings.aiNpc }))}>
+                  AI mode: {aiLabel()}
                 </button>
               </div>
               <label className="vol-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', opacity: 0.9 }}>
@@ -605,6 +786,12 @@ export default function App() {
               <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ blood: !g.settings.blood }))}>
                 Blood: {ui.settings.blood ? 'On' : 'Off'}
               </button>
+              <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ aiNpc: !g.settings.aiNpc }))}>
+                AI mode: {aiLabel()}
+              </button>
+            </div>
+            <div className="panel-note ai-option-note">
+              AI mode loads a small local model (about 300-400 MB, once) for free-form NPC talk and reactions. Off by default. With it off, NPCs use short scripted lines. Voice input uses the browser Web Speech API when available; typing always works.
             </div>
             <div className="row options-row" style={{ maxWidth: '420px', margin: '0 auto 10px' }}>
               <label className="vol-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', opacity: 0.9 }}>
