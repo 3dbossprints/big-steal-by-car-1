@@ -1,0 +1,26 @@
+name: sync-pass1
+on:
+  push:
+    branches: [pass1-gta-rebuild]
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: "!contains(github.event.head_commit.message, '[skip sync]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pass1-gta-rebuild
+      - name: Pull pass 1 bundle from preview
+        run: |
+          curl -fsSL --retry 5 -o /tmp/pass1.tgz https://big-steal-by-car-1-xzgizl-preview.freebuff.site/pass1-bundle.tgz
+          tar -xzf /tmp/pass1.tgz -C .
+          ls -l public/assets/models/cars/sedan.glb public/assets/textures/asphalt/high/diff.jpg src/game/cityDesign.ts
+      - name: Commit files
+        run: |
+          git config user.name "3dbossprints"
+          git config user.email "avijit.tirumalasetti16@gmail.com"
+          git add -A
+          git commit -m "Pass 1: real CC0 assets, designed city districts, PBR textures and minimap fix [skip sync]"
+          git push origin HEAD:pass1-gta-rebuild
