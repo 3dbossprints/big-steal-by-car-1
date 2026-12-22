@@ -184,7 +184,7 @@ export function buildModelCarVisual(scene: any, kind: string, spec: CarSpec, col
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.castShadow = true;
+    mesh.castShadow = /body/i.test(o.name);
     mesh.receiveShadow = true;
     mesh.frustumCulled = true;
     if (/body/i.test(o.name) && mesh.material) {
@@ -225,6 +225,13 @@ export function buildModelCarVisual(scene: any, kind: string, spec: CarSpec, col
   extras.scale.setScalar(1 / scale);
   bodyGroup.add(extras);
   const extraCount = addDetails(extras, kind, spec, height, length, width, variant);
+  // small bolt-on extras do not need their own shadow draw calls
+  extras.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) {
+      (o as THREE.Mesh).castShadow = false;
+      (o as THREE.Mesh).receiveShadow = false;
+    }
+  });
 
   // cracked windscreen / rear glass decals, shown once the car is badly damaged
   const cracks: THREE.Object3D[] = [];

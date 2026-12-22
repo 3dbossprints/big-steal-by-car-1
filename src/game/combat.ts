@@ -204,8 +204,8 @@ function createSmokeTexture(scene: Scene): Texture {
     const y = S / 2 + (rng.next() - 0.5) * 28;
     const v = 160 + Math.floor(rng.next() * 70);
     const gr = g.createRadialGradient(x, y, 1, x, y, r);
-    gr.addColorStop(0, `rgba(${v},${v},${v},0.5)`);
-    gr.addColorStop(0.6, `rgba(${v - 26},${v - 26},${v - 24},0.24)`);
+    gr.addColorStop(0, `rgba(${v},${v},${v},0.82)`);
+    gr.addColorStop(0.6, `rgba(${v - 20},${v - 20},${v - 18},0.46)`);
     gr.addColorStop(1, 'rgba(70,70,74,0)');
     g.fillStyle = gr;
     g.beginPath();
@@ -444,10 +444,11 @@ export class CombatFx {
     this.smokeMat = new StandardMaterial('fxSmoke', scene);
     this.smokeMat.disableLighting = true;
     this.smokeMat.emissiveTexture = smokeTex;
-    this.smokeMat.emissiveColor = new Color3(0.3, 0.3, 0.32);
+    this.smokeMat.emissiveColor = new Color3(0.56, 0.56, 0.6);
     this.smokeMat.diffuseColor = new Color3(0, 0, 0);
     this.smokeMat.specularColor = new Color3(0, 0, 0);
     this.smokeMat.disableDepthWrite = true;
+    this.smokeMat.backFaceCulling = false;
 
     this.flameMat = new StandardMaterial('fxFlame', scene);
     this.flameMat.disableLighting = true;
@@ -519,10 +520,11 @@ export class CombatFx {
     this.tyreSmokeMat = new StandardMaterial('fxTyreSmoke', scene);
     this.tyreSmokeMat.disableLighting = true;
     this.tyreSmokeMat.emissiveTexture = smokeTex;
-    this.tyreSmokeMat.emissiveColor = new Color3(0.62, 0.62, 0.63);
+    this.tyreSmokeMat.emissiveColor = new Color3(1.2, 1.2, 1.25);
     this.tyreSmokeMat.diffuseColor = new Color3(0, 0, 0);
     this.tyreSmokeMat.specularColor = new Color3(0, 0, 0);
     this.tyreSmokeMat.disableDepthWrite = true;
+    this.tyreSmokeMat.backFaceCulling = false;
 
     const splat = low ? 2 : 4;
     for (let i = 0; i < splat; i++) {
@@ -998,8 +1000,8 @@ export class CombatFx {
         (this.rng.next() - 0.5) * 0.8,
         0.5 + this.rng.next() * 0.9,
         (this.rng.next() - 0.5) * 0.8,
-        0.7 + this.rng.next() * 0.6,
-        (0.3 + this.rng.next() * 0.2) * (0.7 + 0.35 * k),
+        1.0 + this.rng.next() * 0.8,
+        (0.6 + this.rng.next() * 0.35) * (0.8 + 0.4 * k),
         -0.15,
         1.4,
         0,
@@ -1242,7 +1244,7 @@ export class CombatFx {
   carSmoke(x: number, y: number, z: number, intensity: number) {
     const k = Math.max(0, Math.min(1, intensity));
     if (k <= 0.02) return;
-    this.smokeAcc += k * (this.low ? 0.16 : 0.34);
+    this.smokeAcc += k * (this.low ? 0.3 : 0.55);
     let guard = 0;
     while (this.smokeAcc >= 1 && guard++ < 3) {
       this.smokeAcc -= 1;
@@ -1256,8 +1258,8 @@ export class CombatFx {
         (this.rng.next() - 0.5) * 0.5,
         1.0 + this.rng.next() * 1.3 + k * 0.9,
         (this.rng.next() - 0.5) * 0.5,
-        1.3 + this.rng.next() * 1.2,
-        0.34 + this.rng.next() * 0.24 + k * 0.2,
+        1.4 + this.rng.next() * 1.2,
+        0.55 + this.rng.next() * 0.3 + k * 0.25,
         0,
         0.7,
         0,

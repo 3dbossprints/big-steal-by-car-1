@@ -388,7 +388,8 @@ export class World {
     ground.receiveShadows = true;
     ground.isPickable = false;
 
-    // roads with lane markings
+    // roads with lane markings (merged into one mesh after UV tiling)
+    const roadParts: Mesh[] = [];
     const len = CITY_EDGE * 2;
     const reps = len / 16;
     for (let k = 0; k < NODES; k++) {
@@ -408,8 +409,17 @@ export class World {
       h.isPickable = false;
       h.rotation.y = Math.PI / 2;
       this.tileGroundUV(h, 1, reps);
+      roadParts.push(v, h);
     }
-    // junctions
+    const roads = merge(roadParts, 'roads');
+    if (roads) {
+      roads.material = this.asphaltMat;
+      roads.receiveShadows = true;
+      roads.isPickable = false;
+      roads.freezeWorldMatrix();
+    }
+    // junctions (one merged mesh)
+    const juncParts: Mesh[] = [];
     for (let i = 0; i < NODES; i++) {
       for (let j = 0; j < NODES; j++) {
         const m = MeshBuilder.CreateGround(`junc${i}_${j}`, { width: 16, height: 16 }, s);
@@ -417,7 +427,15 @@ export class World {
         m.material = this.junctionMat;
         m.receiveShadows = true;
         m.isPickable = false;
+        juncParts.push(m);
       }
+    }
+    const juncs = merge(juncParts, 'junctions');
+    if (juncs) {
+      juncs.material = this.junctionMat;
+      juncs.receiveShadows = true;
+      juncs.isPickable = false;
+      juncs.freezeWorldMatrix();
     }
 
     // ocean
@@ -443,6 +461,7 @@ export class World {
     const s = this.scene;
     const slabSize = P - ROAD_HALF * 2; // 104
     const hv = slabSize / 6;
+    const slabParts: Mesh[] = [];
     for (let bx = 0; bx < N; bx++) {
       for (let bz = 0; bz < N; bz++) {
         const x0 = bx * P - HALF;
@@ -472,7 +491,7 @@ export class World {
         slab.material = this.sidewalkMat;
         slab.receiveShadows = true;
         slab.isPickable = false;
-        slab.freezeWorldMatrix();
+        slabParts.push(slab);
 
         // raised concrete kerb around the block edge
         const kd = slabSize + 0.3;
@@ -496,6 +515,13 @@ export class World {
         }
         this.populateBlock(bx, bz, x0, z0);
       }
+    }
+    const slabs = merge(slabParts, 'sidewalkSlabs');
+    if (slabs) {
+      slabs.material = this.sidewalkMat;
+      slabs.receiveShadows = true;
+      slabs.isPickable = false;
+      slabs.freezeWorldMatrix();
     }
   }
 

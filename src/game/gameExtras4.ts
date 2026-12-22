@@ -524,6 +524,61 @@ export const GameExtras4 = {
     return { x: c.x, z: c.z };
   },
 
+  /** Distance LOD and culling: far pedestrians, traffic, parked cars and signal bulbs cost no draw calls. */
+  perfLod(this: any, dt: number) {
+    const acc = (this.lodAcc || 0) + dt;
+    if (acc < 0.2) {
+      this.lodAcc = acc;
+      return;
+    }
+    this.lodAcc = 0;
+    const px = this.px();
+    const pz = this.pz();
+    const cam = this.scene.activeCamera;
+    const cx = cam ? cam.position.x : px;
+    const cz = cam ? cam.position.z : pz;
+    // pedestrians: hide the skinned model far away, only cast a shadow when relatively close
+    for (const p of this.peds?.peds ?? []) {
+      const h = p.human;
+      if (!h) continue;
+      const d = Math.hypot(p.x - cx, p.z - cz);
+      if (h.model) {
+        const vis = d < 80;
+        if (h.model.visible !== vis) h.model.visible = vis;
+        if (h.merged?.mesh) {
+          const sh = d < 30;
+          if (h.merged.mesh.castShadow !== sh) h.merged.mesh.castShadow = sh;
+        }
+      }
+    }
+    // vehicles: hide far parked and traffic cars, drop wheels and shadows at distance
+    for (const c of this.cars) {
+      if (c.isPlayer) continue;
+      const d = Math.hypot(c.x - cx, c.z - cz);
+      const limit = c.role === 'parked' ? 140 : 240;
+      const vis = d < limit;
+      if (c.root._obj.visible !== vis) c.root._obj.visible = vis;
+      if (!vis) continue;
+      const wheelsVis = d < 65;
+      for (const w of c.gltfWheels) if (w.pivot.visible !== wheelsVis) w.pivot.visible = wheelsVis;
+      for (const w of c.wheels) if (w.mesh.isEnabled !== wheelsVis) w.mesh.setEnabled(wheelsVis);
+      if (c.body?._obj) {
+        c.body._obj.traverse((o: any) => {
+          if (o.isMesh) {
+            const sh = d < 48 && /body/i.test(o.name || '');
+            if (o.castShadow !== sh) o.castShadow = sh;
+          }
+        });
+      }
+    }
+    // traffic-light bulbs: tiny spheres, only drawn near the camera
+    for (const l of this.world?.lights ?? []) {
+      const near = Math.abs(l.ns.position.x - cx) < 135 && Math.abs(l.ns.position.z - cz) < 135;
+      if (l.ns.isEnabled !== near) l.ns.setEnabled(near);
+      if (l.ew.isEnabled !== near) l.ew.setEnabled(near);
+    }
+  },
+
   /** Test hook: run one full scripted/embedded reply synchronously-ish for checks. */
   aiDebug(this: any) {
     const ai: NpcAi | null = this.aiNpc;

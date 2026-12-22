@@ -608,6 +608,7 @@ export const GameExtras2 = {
       onPedPunch: this.onPedPunch,
     };
     this.peds.update(dt, this.player.x, this.player.z, nearFast, director, this.time);
+    this.perfLod(dt);
     this.updatePickups(dt);
     this.updateCash(dt);
 

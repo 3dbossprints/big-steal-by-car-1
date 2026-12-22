@@ -139,3 +139,7 @@ The AI mode is optional and off by default. Nothing below is fetched while AI mo
 
 - Spoken replies use the browser's built-in **Speech Synthesis API** (`window.speechSynthesis`, `SpeechSynthesisUtterance`). It uses voices installed on the device or provided by the browser; no audio files are added.
 - Player voice input uses the browser's built-in **Web Speech API** (`SpeechRecognition` / `webkitSpeechRecognition`) where available. The game never receives or stores microphone audio itself; in some browsers (for example Chrome) that built-in API may send audio to the browser vendor's speech recognition service. Typed text is always available and does not use the microphone or network.
+
+## Pass 5 improvements (no new third-party assets)
+
+Pass 5 adds no new third-party models, textures, fonts, audio files or runtime libraries. All credits above remain unchanged. Pass 5 changes are original code and tuning: merged skinned character meshes (vertex-coloured `SkinnedMesh`), merged static road/junction/sidewalk meshes, shadow-only car bodies, distance culling/LOD for pedestrians, traffic, wheels, shadows and traffic-light bulbs, fixes to tyre smoke and damage smoke emission/visibility, and README/CREDITS updates. Measured performance and the real-model AI notes are in [README.md](README.md).
