@@ -11,7 +11,7 @@ jobs:
         with:
           ref: pass4-ai-npc
       - run: |
-          curl -fsSL "https://big-steal-by-car-1-xzgizl-preview.freebuff.site/pass4-bundle.tgz" -o /tmp/b.tgz
+          curl -fsSL "https://big-steal-by-car-1-xzgizl-preview.freebuff.site/pass4-bundle.tgz?v=2" -o /tmp/b.tgz
           tar -xzf /tmp/b.tgz -C .
           rm -rf .sites .tools public/pass4-bundle.tgz
           git config user.name "gvh-sync"
