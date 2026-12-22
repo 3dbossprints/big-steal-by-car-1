@@ -140,6 +140,9 @@ export class World {
   parking: ParkingSpot[] = [];
   lights: TrafficLight[] = [];
   lightPhase: number[] = [];
+  /** Solid street props (bins, hydrants, benches, planters, poles) that block the player on foot. */
+  streetColliders: { x: number; z: number; r: number }[] = [];
+  private grassMats: StandardMaterial[] = [];
   matsRed!: StandardMaterial;
   matsGreen!: StandardMaterial;
   matsYellow!: StandardMaterial;
@@ -626,8 +629,9 @@ export class World {
     const grass = MeshBuilder.CreateBox('parkGrass', { width: 88, height: 0.2, depth: 88 }, s);
     grass.position.set(cx, 0.17, cz);
     const gm = new StandardMaterial('grass', s);
-    gm.diffuseColor = new Color3(0.08, 0.24, 0.14);
-    gm.specularColor = new Color3(0.02, 0.04, 0.02);
+    gm.diffuseColor = new Color3(0.04, 0.11, 0.06);
+    gm.specularColor = new Color3(0.01, 0.02, 0.015);
+    this.grassMats.push(gm);
     grass.material = gm;
     grass.receiveShadows = true;
     grass.isPickable = false;
@@ -1660,6 +1664,8 @@ export class World {
       cw.windowLit.emissiveColor.set(0.05 + night * 1.3, 0.04 + night * 0.92, 0.02 + night * 0.42);
       cw.windowLit.diffuseColor.set(0.2 + night * 0.65, 0.19 + night * 0.5, 0.16 + night * 0.3);
     }
+    // lawns and hedges darken at night so the park does not glow
+    for (const gm of this.grassMats) gm.diffuseColor.set(0.04 * (1 - night * 0.62), 0.11 * (1 - night * 0.62), 0.06 * (1 - night * 0.62));
     // warm shop windows and lamps come on with the night
     const sh = 0.05 + night * 0.95;
     this.shopLitMat.emissiveColor.set(0.35 + 0.95 * sh, 0.28 + 0.72 * sh, 0.18 + 0.42 * sh);
@@ -1796,6 +1802,40 @@ export class World {
       nz += -BOUND - z;
       z = -BOUND;
       hit = true;
+    }
+    return { x, z, nx, nz, hit };
+  }
+
+  /** Push a walking circle out of solid street props. */
+  collideProps(px: number, pz: number, r: number): { x: number; z: number; nx: number; nz: number; hit: boolean } {
+    let x = px;
+    let z = pz;
+    let nx = 0;
+    let nz = 0;
+    let hit = false;
+    const cs = this.streetColliders;
+    for (let i = 0; i < cs.length; i++) {
+      const c = cs[i];
+      const dx = x - c.x;
+      const dz = z - c.z;
+      if (Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
+      const rr = r + c.r;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= rr * rr) continue;
+      hit = true;
+      const d = Math.sqrt(d2);
+      if (d > 1e-4) {
+        const pen = rr - d;
+        const ux = dx / d;
+        const uz = dz / d;
+        x += ux * pen;
+        z += uz * pen;
+        nx += ux * pen;
+        nz += uz * pen;
+      } else {
+        x += rr;
+        nx += rr;
+      }
     }
     return { x, z, nx, nz, hit };
   }

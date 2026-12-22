@@ -2,6 +2,7 @@ import {
   Color3,
   Mesh,
   MeshBuilder,
+  PointLight,
   Scene,
   StandardMaterial,
   Texture,
@@ -315,6 +316,12 @@ function createRingTexture(scene: Scene): Texture {
 export class CombatFx {
   private tracers: Tracer[] = [];
   private muzzle: MuzzleSlot[] = [];
+  /** Pooled short-lived point lights that flash with each shot. */
+  muzzleLights: PointLight[] = [];
+  muzzleLightLife: number[] = [];
+  private muzzleLightMax: number[] = [];
+  private muzzleLightPower: number[] = [];
+  private muzzleLightIdx = 0;
   private blood: Puff[] = [];
   private sparks: Puff[] = [];
   private dust: Puff[] = [];
@@ -707,6 +714,25 @@ export class CombatFx {
 
   /** Star-shaped muzzle flash + soft glow behind it, with a few forward sparks. */
   muzzleFlash(pos: Vector3, big = false) {
+    if (this.muzzleLights.length === 0) {
+      for (let i = 0; i < 2; i++) {
+        this.muzzleLights.push(new PointLight('fxMuzzleLight' + i, this.scene));
+        this.muzzleLightLife.push(0);
+        this.muzzleLightMax.push(0.001);
+        this.muzzleLightPower.push(0);
+      }
+    }
+    {
+      const li = this.muzzleLightIdx++ % this.muzzleLights.length;
+      const L = this.muzzleLights[li];
+      L.position.copyFrom(pos);
+      L.range = big ? 20 : 13;
+      this.muzzleLightPower[li] = big ? 3.4 : 2.6;
+      this.muzzleLightMax[li] = big ? 0.07 : 0.05;
+      this.muzzleLightLife[li] = this.muzzleLightMax[li];
+      L.intensity = this.muzzleLightPower[li];
+      L.diffuse = new Color3(1.0, 0.78, 0.42);
+    }
     const m = this.muzzle[this.muzzleIdx++ % this.muzzle.length];
     const s = (big ? 2.0 : 1.3) * (0.85 + this.rng.next() * 0.3);
     m.star.position.copyFrom(pos);
@@ -1341,6 +1367,12 @@ export class CombatFx {
 
   update(dt: number) {
     if (this.footCd > 0) this.footCd -= dt;
+    for (let i = 0; i < this.muzzleLights.length; i++) {
+      if (this.muzzleLightLife[i] <= 0) continue;
+      this.muzzleLightLife[i] -= dt;
+      const k = Math.max(0, this.muzzleLightLife[i] / this.muzzleLightMax[i]);
+      this.muzzleLights[i].intensity = this.muzzleLightPower[i] * k * k;
+    }
     for (const t of this.tracers) {
       if (t.life <= 0) continue;
       t.life -= dt;

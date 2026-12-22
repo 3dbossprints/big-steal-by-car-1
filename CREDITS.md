@@ -107,3 +107,9 @@ Modern urban pedestrians and player rigs replace the fantasy KayKit characters a
 | `models/people/female_alternative.glb` (high, 1,033,524 B) / `low/female_alternative.glb` (563,456 B) | Smooth_Female_Alternative | Female_Clapping, Female_Death, Female_Idle, Female_Jump, Female_Punch, Female_Roll, Female_Run, Female_RunningJump, Female_Sitting, Female_Standing, Female_SwordSlash, Female_Walk |
 | `models/people/female_dress.glb` (high, 1,080,316 B) / `low/female_dress.glb` (539,312 B) | Smooth_Female_Dress | Female_Clapping, Female_Death, Female_Idle, Female_Jump, Female_Punch, Female_Roll, Female_Run, Female_RunningJump, Female_Sitting, Female_Standing, Female_SwordSlash, Female_Walk |
 | `models/people/female_tanktop.glb` (high, 970,240 B) / `low/female_tanktop.glb` (559,972 B) | Smooth_Female_TankTop | Female_Clapping, Female_Death, Female_Idle, Female_Jump, Female_Punch, Female_Roll, Female_Run, Female_RunningJump, Female_Sitting, Female_Standing, Female_SwordSlash, Female_Walk |
+
+
+## Pass 3 audio
+
+All sound in pass 3 is generated at runtime with the browser Web Audio API in `src/game/audio.ts`.
+No audio files, samples, music tracks or external services are used. Engine loop (two oscillators through a low-pass with gear bands), tyre squeal (triangle oscillator through a bandpass), road noise, city ambience hum, distant horns, siren, crash thud and metal clank, gunfire, impacts, pickups and the small synth radio loop are all synthesised from oscillators, filtered noise buffers and gain envelopes created in code. No third-party licence is needed for this audio.

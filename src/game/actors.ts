@@ -823,6 +823,12 @@ export class Player {
       nx = col.x;
       nz = col.z;
     }
+    // solid street props (bins, hydrants, benches, planters, poles)
+    const pcol = world.collideProps(nx, nz, 0.36);
+    if (pcol.hit) {
+      nx = pcol.x;
+      nz = pcol.z;
+    }
     // cars (oriented boxes)
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
@@ -945,7 +951,7 @@ export class Player {
 /* Pedestrians                                                         */
 /* ------------------------------------------------------------------ */
 
-export type PedState = 'walk' | 'idle' | 'flee' | 'down' | 'fight' | 'aim';
+export type PedState = 'walk' | 'idle' | 'flee' | 'down' | 'fight' | 'aim' | 'cross';
 export type PedFaction = 'civilian' | 'cop' | 'thug';
 
 export interface Ped {
@@ -964,6 +970,10 @@ export interface Ped {
   phase: number;
   fleeX: number;
   fleeZ: number;
+  /** Crossing target (across the road at a corner crosswalk). */
+  crossX: number;
+  crossZ: number;
+  crossWait: number;
   agg: PhysicsAggregate | null;
   downVx: number;
   downVz: number;
@@ -1063,6 +1073,9 @@ export class PedSystem {
       phase: this.rng.range(0, 6),
       fleeX: 0,
       fleeZ: 0,
+      crossX: 0,
+      crossZ: 0,
+      crossWait: 0,
       agg: null,
       downVx: 0,
       downVz: 0,
@@ -1237,7 +1250,7 @@ export class PedSystem {
   }
 
   scare(ped: Ped, fromX: number, fromZ: number) {
-    if (ped.state === 'walk' || ped.state === 'idle' || ped.state === 'aim') {
+    if (ped.state === 'walk' || ped.state === 'idle' || ped.state === 'aim' || ped.state === 'cross') {
       const dx = ped.x - fromX;
       const dz = ped.z - fromZ;
       const d = Math.hypot(dx, dz) || 1;
@@ -1378,6 +1391,59 @@ export class PedSystem {
         }
         continue;
       }
+      // crossing the road at a corner crosswalk: wait for a gap, then walk straight across
+      if (ped.state === 'cross') {
+        const cdx = ped.crossX - ped.x;
+        const cdz = ped.crossZ - ped.z;
+        const cd = Math.hypot(cdx, cdz);
+        // wait for a gap when a fast car is heading for the crossing
+        let danger = false;
+        if (carSpeedNear && carSpeedNear.speed > 4) {
+          const c = carSpeedNear;
+          const along = (c.vx * cdx + c.vz * cdz) / (cd || 1);
+          const dCar = Math.hypot(c.x - ped.x, c.z - ped.z);
+          const cross = Math.abs((ped.x - c.x) * c.vz - (ped.z - c.z) * c.vx) / (c.speed || 1);
+          if (dCar < 16 && (along < -1 || c.speed < 5) && cross < 4.2) danger = true;
+        }
+        ped.crossWait = Math.max(0, (ped.crossWait || 0) - dt);
+        if (danger && ped.crossWait < 2.2) {
+          ped.crossWait = Math.min(2.2, (ped.crossWait || 0) + dt);
+          ped.yaw = angleLerp(ped.yaw, Math.atan2(cdx, cdz), 1 - Math.exp(-8 * dt));
+          this.factory.pose(ped.human, ped.phase, 0.06, false, lookYaw, 0);
+          ped.human.root.position.set(ped.x, ped.y, ped.z);
+          ped.human.root.rotation.y = ped.yaw;
+          continue;
+        }
+        if (cd < 0.6) {
+          ped.state = 'walk';
+          ped.corner = ped.target;
+          ped.target = (ped.corner + ped.dir + 4) % 4;
+          continue;
+        }
+        const step = Math.min(cd, 3.3 * dt);
+        let nx2 = ped.x + (cdx / cd) * step;
+        let nz2 = ped.z + (cdz / cd) * step;
+        const cc = this.world.collideCircle(nx2, nz2, 0.36);
+        nx2 = cc.x;
+        nz2 = cc.z;
+        const pc = this.world.collideProps(nx2, nz2, 0.36);
+        nx2 = pc.x;
+        nz2 = pc.z;
+        ped.x = nx2;
+        ped.z = nz2;
+        ped.y = this.world.groundY(ped.x, ped.z);
+        ped.yaw = angleLerp(ped.yaw, Math.atan2(cdx, cdz), 1 - Math.exp(-10 * dt));
+        ped.phase += dt * (3.2 + 3.1 * 3.3);
+        this.factory.pose(ped.human, ped.phase, 0.9, false, lookYaw, 0);
+        this.factory.applyFlinch(ped.human, flinchK);
+        ped.human.root.position.set(ped.x, ped.y, ped.z);
+        ped.human.root.rotation.y = ped.yaw;
+        if (carSpeedNear && carSpeedNear.speed > 8) {
+          const d = Math.hypot(ped.x - carSpeedNear.x, ped.z - carSpeedNear.z);
+          if (d < 9) this.scare(ped, carSpeedNear.x, carSpeedNear.z);
+        }
+        continue;
+      }
       // walking the sidewalk ring
       if (ped.state === 'idle') {
         ped.timer -= dt;
@@ -1409,6 +1475,21 @@ export class PedSystem {
           continue;
         }
         if (rng.chance(0.12)) ped.dir = ped.dir === 1 ? -1 : 1;
+        // sometimes cross the road on the zebra crossing at this corner
+        if (rng.chance(0.3)) {
+          const x0 = bx * P - HALF;
+          const z0 = bz * P - HALF;
+          const ox = Math.abs(tx - (x0 + ROAD_HALF + 2)) < 0.5 ? -1 : 1;
+          const oz = Math.abs(tz - (z0 + ROAD_HALF + 2)) < 0.5 ? -1 : 1;
+          // alternate between crossing the N-S street and the E-W street
+          const acrossX = rng.chance(0.5);
+          ped.crossX = acrossX ? tx + ox * 17 : tx;
+          ped.crossZ = acrossX ? tz : tz + oz * 17;
+          ped.state = 'cross';
+          ped.timer = 0;
+          ped.yaw = Math.atan2(ped.crossX - ped.x, ped.crossZ - ped.z);
+          continue;
+        }
         ped.target = (ped.corner + ped.dir + 4) % 4;
         const [nx, nz] = cornerPos(bx, bz, ped.target);
         ped.yaw = Math.atan2(nx - ped.x, nz - ped.z);

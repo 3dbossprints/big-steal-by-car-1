@@ -128,6 +128,16 @@ src/
     save.ts          localStorage save
 ```
 
+## Pass 3 - how it feels
+
+- **Car handling**: grip-limited bicycle model with weight transfer. The body rolls in corners, dives under braking and squats on power, with a small suspension bounce. Steering authority drops with speed and differs per class (sedan, sports, van/suv, taxi, police, GT): sports and GT steer faster and grip harder, vans and SUVs roll more and steer slower. Brakes are strong and linear. Pulling the handbrake loosens the rear grip into a slide that can be held with steering and recovers when released; a car at rest cannot spin on the spot. A drift alignment assist keeps slides controllable and scrub off a little speed.
+- **Camera**: chase camera follows with speed-dependent lag, looks ahead along the velocity and widens FOV slightly with speed. On foot the camera sits over the right shoulder; aiming moves it further right and zooms in slightly. The boom marches toward the camera and stops before walls and street props (lifting over the car roof when pulled in). Follow smoothing is frame-rate independent so the view does not jitter.
+- **Shooting and collision**: each shot kicks the view up and sideways, shakes the camera a little and blooms the crosshair; aiming tightens spread and recoil. A pooled point light flashes at the muzzle with the existing muzzle sprite, sparks hit cars and walls, and blood still sprays on people. The player on foot collides with cars, buildings and solid street props (bins, hydrants, benches, planters, bollards, sign poles, lamps, bus stops).
+- **Traffic and people**: traffic keeps its lane, brakes for the car ahead and stops for red lights. Ring cars stay on the ring carriageway and ramp cars wait for a gap. Pedestrians walk pavements, cross roads at corner crossings after checking for fast cars, and run away from gunfire and speeding cars.
+- **Sound (Web Audio, procedural, no audio files)**: engine note rises through four gear bands and drops on shifts, tyre noise and a warbling squeal follow drifts, crashes have a low thud plus a metal clank on hard hits, gunfire has pistol/SMG/rifle layers, sirens pulse near wanted police cars, and a low city hum with occasional distant horns plays in the background. Pause menu and Controls & Options now include a master **Volume** slider plus Sound and Music toggles, saved with settings.
+- **Pass 2 fixes**: High Street shop signs are opaque dark boards with bright readable lettering, mounted clear of the shopfront fascia (unmirrored for the scene's X mirror). Park lawn grass is darker and dims at night. The ring road now has grass verges inside and outside, hedges, metal guard rails and distant city blocks beyond the ring, with gaps kept open at the four connectors.
+- **Performance (headless software renderer, 1024x576)**: low mode about 1,000-1,200 draw calls and 620-635k triangles at about 40 fps; high mode about 1,500-2,100 draw calls and 1.2M triangles. Extra ring dressing is merged into the existing detail batch so it adds no new draw calls for the geometry itself.
+
 ## Deploy to Vercel
 
 The repository is Vercel-ready (`vercel.json` sets the build command, output folder and SPA rewrite):

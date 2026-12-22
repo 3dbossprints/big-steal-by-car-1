@@ -563,63 +563,73 @@ export const GameExtras3 = {
     let dist: number;
     let fovTarget: number;
     if (car) {
-      // chase camera: yaw follows the car, mouse orbits and recentres
-      const wantYaw = car.yaw + this.camOrbit;
-      this.camYaw = angleLerp(this.camYaw, wantYaw, 1 - Math.exp(-6.5 * dt));
+      // chase camera: yaw follows the car but lags more at speed, mouse orbit recentres
       const sp = clamp(car.speed / car.spec.maxSpeed, 0, 1);
-      dist = 8.2 + sp * 1.9;
-      tx = car.x + car.vx * 0.06;
-      tz = car.z + car.vz * 0.06;
-      ty = 1.5;
-      fovTarget = 0.9 + sp * 0.14;
-      ty += 0;
+      const wantYaw = car.yaw + this.camOrbit;
+      const follow = 8.2 - sp * 2.6;
+      this.camYaw = angleLerp(this.camYaw, wantYaw, 1 - Math.exp(-follow * dt));
+      dist = 7.6 + sp * 2.3;
+      // look slightly ahead of the car along its velocity so fast driving reads well
+      const lead = 0.045 + sp * 0.05;
+      tx = car.x + car.vx * lead;
+      tz = car.z + car.vz * lead;
+      ty = 1.45;
+      // slight FOV widening with speed
+      fovTarget = 0.87 + sp * 0.26;
     } else {
-      dist = 4.9;
-      tx = this.player.x;
-      ty = this.player.y + 1.5;
-      tz = this.player.z;
-      fovTarget = 0.92;
-      // gently recentre the camera behind the player while walking
-      const moving = Math.hypot(this.player.vx, this.player.vz) > 1;
-      if (moving && this.camOrbitT > 2.5) {
-        // no auto recentre on foot: GTA style free look feels better
-      }
+      const aiming = !!this.aiming;
+      dist = aiming ? 3.3 : 4.7;
+      // over-the-shoulder offset: the camera sits to the right of the player
+      const sh = aiming ? 0.74 : 0.42;
+      const shoulderX = Math.cos(this.camYaw) * sh;
+      const shoulderZ = -Math.sin(this.camYaw) * sh;
+      tx = this.player.x + shoulderX;
+      tz = this.player.z + shoulderZ;
+      ty = this.player.y + 1.52;
+      fovTarget = aiming ? 0.8 : 0.92;
     }
     const pitch = clamp(this.camPitch, -0.25, 1.1);
     const cy = Math.cos(pitch);
     const sy = Math.sin(pitch);
-    let d = dist;
     const backX = Math.sin(this.camYaw);
     const backZ = Math.cos(this.camYaw);
-    // keep the camera out of buildings: march from the target toward the camera and stop before a wall
+    // keep the camera out of walls and street props: march along the boom and stop before the first blocker
+    let clear = 1;
+    const steps = 16;
+    for (let i = 2; i <= steps; i++) {
+      const f = i / steps;
+      const mx = tx - backX * dist * cy * f;
+      const mz = tz - backZ * dist * cy * f;
+      if (this.world.blocked(mx, mz, 0.5) || this.world.collideProps(mx, mz, 0.22).hit) {
+        clear = Math.max(0.14, (i - 1) / steps);
+        break;
+      }
+    }
+    let d = dist * clear;
     let dx = tx - backX * d * cy;
     let dz = tz - backZ * d * cy;
-    if (this.world.blocked(dx, dz, 0.5)) {
-      let lo = 0.12;
-      let hi = 1;
-      for (let i = 0; i < 9; i++) {
-        const mid = (lo + hi) / 2;
-        const mx = tx - backX * d * cy * mid;
-        const mz = tz - backZ * d * cy * mid;
-        if (this.world.blocked(mx, mz, 0.5)) hi = mid;
-        else lo = mid;
-      }
-      d *= lo;
-      dx = tx - backX * d * cy;
-      dz = tz - backZ * d * cy;
+    let dy = ty + d * sy + 0.5;
+    if (car && clear < 0.75) {
+      // boom pulled in near a wall: lift the camera over the car roof instead of clipping through it
+      dy += (0.75 - clear) * 3.4;
     }
-    let dy = ty + d * sy + 0.45;
-    if (dy < 0.7) dy = 0.7;
-    // smooth
-    const kp = 1 - Math.exp(-(car ? 11 : 16) * dt);
+    const gy = this.world.groundY ? this.world.groundY(dx, dz) : 0;
+    if (dy < gy + 0.65) dy = gy + 0.65;
+    // smooth follow: heavier than before so the camera settles instead of jittering
+    const kp = 1 - Math.exp(-(car ? 9.5 : 14) * dt);
     const kt = 1 - Math.exp(-(car ? 13 : 20) * dt);
     this.camPos.x += (dx - this.camPos.x) * kp;
     this.camPos.y += (dy - this.camPos.y) * kp;
     this.camPos.z += (dz - this.camPos.z) * kp;
+    // never let the smoothed camera stay inside a wall after a fast turn
+    if (this.world.blocked(this.camPos.x, this.camPos.z, 0.35)) {
+      this.camPos.x = dx;
+      this.camPos.z = dz;
+    }
     this.camTarget.x += (tx - this.camTarget.x) * kt;
     this.camTarget.y += (ty - this.camTarget.y) * kt;
     this.camTarget.z += (tz - this.camTarget.z) * kt;
-    this.camFov += (fovTarget - this.camFov) * Math.min(1, 4 * dt);
+    this.camFov += (fovTarget - this.camFov) * Math.min(1, 4.5 * dt);
     this.camera.position.copyFrom(this.camPos);
     // impact shake: decays fast, a few centimetres of jitter reads as a hard hit
     const shake = this.camShake || 0;
@@ -697,13 +707,30 @@ export const GameExtras3 = {
     let rpm = 0;
     let throttle = 0;
     let slipping = 0;
+    let gear = 0;
+    let speedRatio = 0;
+    let drifting = 0;
     if (car) {
-      const sp = clamp(Math.abs(car.vf) / car.spec.maxSpeed, 0, 1);
-      const gear = Math.abs(car.vf) < 7 ? 0 : Math.abs(car.vf) < 16 ? 1 : Math.abs(car.vf) < 26 ? 2 : 3;
-      const base = [0.1, 0.3, 0.55, 0.8][gear];
-      rpm = clamp(base + sp * 0.4 + (gear === 0 ? sp * 1.4 : 0), 0, 1.2);
-      throttle = this.input.isDown('KeyW') || this.input.isDown('ArrowUp') ? 1 : 0;
-      slipping = clamp((Math.abs(car.steer) * Math.abs(car.vf) * 0.16 + Math.abs(car.vl) * 1.8 + (this.input.isDown('Space') ? Math.abs(car.vf) * 0.2 : 0)) * (Math.abs(car.vf) > 2 ? 1 : 0), 0, 8);
+      const spd = Math.abs(car.vf);
+      speedRatio = clamp(spd / car.spec.maxSpeed, 0, 1);
+      // gears: each gear pulls the revs back a little, so the engine note rises and drops on shifts
+      const bounds = car.spec.kind === 'van' ? [0, 7, 15, 23, 40] : car.spec.kind === 'sports' || car.spec.kind === 'gt' ? [0, 12, 24, 36, 60] : [0, 9, 19, 29, 50];
+      while (gear < 3 && spd > bounds[gear + 1]) gear++;
+      const lo = bounds[gear];
+      const hi = bounds[gear + 1];
+      const frac = clamp((spd - lo) / Math.max(1, hi - lo), 0, 1);
+      rpm = gear === 0 ? 0.1 + frac * 0.78 : 0.24 + frac * 0.72;
+      if (car.gear !== gear) {
+        // brief rev dip when a new gear engages
+        car.heaveV += 0.25;
+        car.gear = gear;
+      }
+      const thr = this.input.isDown('KeyW') || this.input.isDown('ArrowUp') ? 1 : 0;
+      throttle = thr;
+      rpm = clamp(rpm + thr * 0.12, 0, 1.25);
+      const hb = this.input.isDown('Space') ? 1 : 0;
+      slipping = clamp(Math.abs(car.vl) * 1.8 + (hb ? Math.abs(car.vf) * 0.2 : 0), 0, 8);
+      drifting = clamp(car.slipK * 1.2 + (hb && spd > 5 ? 0.55 : 0), 0, 1);
     }
     let siren = false;
     if (this.wanted > 0) {
@@ -714,7 +741,18 @@ export const GameExtras3 = {
         }
       }
     }
-    this.audio.update(dt, { rpm, throttle, slipping, siren, active, sirenPulse: (Math.sin(this.time * 7) + 1) / 2 });
+    this.audio.update(dt, {
+      rpm,
+      throttle,
+      slipping,
+      siren,
+      active,
+      sirenPulse: (Math.sin(this.time * 7) + 1) / 2,
+      gear,
+      speedRatio,
+      drifting,
+      ambience: active || this.screen === 'title',
+    });
   },
 
   /* ------------------------------------------------------------------ */

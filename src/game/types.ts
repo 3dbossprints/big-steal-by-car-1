@@ -51,6 +51,8 @@ export interface Settings {
   audio: boolean;
   music: boolean;
   blood: boolean;
+  /** Master volume 0..1. */
+  volume: number;
 }
 
 export interface SaveData {
@@ -104,4 +106,4 @@ export interface HudState {
 }
 
 export const DEFAULT_STATS: Stats = { missions: 0, stolen: 0, distance: 0, bestWanted: 0, races: 0, busted: 0, kills: 0 };
-export const DEFAULT_SETTINGS: Settings = { quality: 'high', audio: true, music: true, blood: true };
+export const DEFAULT_SETTINGS: Settings = { quality: 'high', audio: true, music: true, blood: true, volume: 0.7 };
