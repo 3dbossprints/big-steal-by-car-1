@@ -137,6 +137,8 @@ export class Car {
   ringLane = 7;
   /** Set while a car drives a connector ramp toward the ring: 0=N, 1=E, 2=S, 3=W. */
   rampSide = -1;
+  /** Seconds a ramp car has waited for a gap (it forces a merge after a few seconds). */
+  rampWait = 0;
   /** 0..1 visual damage state (dents, cracked glass) and variant bits. */
   damageK = 0;
   variant = 0;

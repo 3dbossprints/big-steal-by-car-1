@@ -79,7 +79,8 @@ export const GameExtras3 = {
     const tactic = this.policeTacticInput ? (this.policeTacticInput(car, dt) as CarInput | null) : null;
     if (tactic) return tactic;
 
-    const topSpeed = 27 + this.wanted * 1.8;
+    // keep police speeds city-friendly so they can make corners on the grid
+    const topSpeed = 21 + this.wanted * 1.3;
     if (dist < 9) {
       // close in: park next to a slow suspect, ram a fast one
       if (playerSpeed > 4) {
@@ -92,7 +93,7 @@ export const GameExtras3 = {
       }
       return aiDriveTo(car, tx, tz, Math.min(9, dist * 1.3), true, 2.4);
     }
-    const speed = Math.min(topSpeed, 12 + dist * 0.45);
+    const speed = Math.min(topSpeed, 10 + dist * 0.32);
     return aiDriveTo(car, tx, tz, speed, false, 2.4);
   },
 

@@ -27,7 +27,7 @@ export function aiDriveTo(car: Car, tx: number, tz: number, desiredSpeed: number
   const dist = Math.hypot(dx, dz);
   const desiredYaw = Math.atan2(dx, dz);
   const diff = wrapAngle(desiredYaw - car.yaw);
-  const steer = clamp(diff * gain, -1, 1);
+  const steer = clamp(diff * gain * (1 + Math.min(0.55, Math.abs(car.vf) * 0.014)), -1, 1);
   let target = desiredSpeed;
   if (arrive) target = Math.min(desiredSpeed, Math.max(0, dist * 1.1));
   target *= clamp(1 - Math.abs(diff) * 0.5, 0.3, 1);
@@ -407,6 +407,7 @@ export function driveRamp(car: Car, ctx: AiContext): CarInput {
     car.ringLane = lane;
     car.ringT = tj;
     car.rampSide = -1;
+    car.rampWait = 0;
     return driveRing(car, ctx);
   }
   // gap check: ring cars near the merge point
@@ -429,8 +430,11 @@ export function driveRamp(car: Car, ctx: AiContext): CarInput {
       blockD = Math.min(blockD, -delta);
     }
   }
-  let desired = 13;
-  if (blocked) desired = Math.max(0, (dJ - 6.5) * 0.7);
+  // wait for a gap, but never wait forever: after 2.4 s the ramp car eases in and ring traffic makes room
+  car.rampWait = blocked ? (car.rampWait || 0) + ctx.dt : 0;
+  const forceMerge = (car.rampWait || 0) > 2.4;
+  let desired = forceMerge ? 10 : 13;
+  if (blocked && !forceMerge) desired = Math.max(0, (dJ - 6.5) * 0.7);
   desired = Math.min(desired, Math.max(2, dJ * 0.9 + 4));
   // pure-pursuit straight to the merge point on the ring lane
   const tx = jx;
