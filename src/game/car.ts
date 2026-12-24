@@ -714,11 +714,11 @@ export class CarFactory {
     m.diffuseColor = Color3.FromHexString(hex);
     // detail map multiplies the paint colour: dust low down, fine scratches, chips
     m.diffuseTexture = this.detail;
-    m.specularColor = new Color3(0.82, 0.84, 0.9);
-    m.specularPower = 235;
-    m.emissiveColor = Color3.FromHexString(hex).scale(0.035);
+    m.specularColor = new Color3(0.95, 0.96, 1.0);
+    m.specularPower = 260;
+    m.emissiveColor = Color3.FromHexString(hex).scale(0.05);
     m.reflectionTexture = this.cube;
-    if (m.reflectionTexture) m.reflectionTexture.level = 0.42;
+    if (m.reflectionTexture) m.reflectionTexture.level = 0.58;
     this.paints.set(hex, m);
     return m;
   }

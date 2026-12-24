@@ -12,7 +12,7 @@ export const LANE = 4; // lane centre offset from road centre line
 export const NODES = N + 1; // 7 x 7 intersections
 
 export const DAY_LENGTH = 720; // real seconds for one full 24h cycle
-export const START_HOUR = 18.1; // golden hour
+export const START_HOUR = 10.5; // bright late morning
 
 export const SAVE_KEY = 'gvh_save_v1';
 

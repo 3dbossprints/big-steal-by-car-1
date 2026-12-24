@@ -260,6 +260,10 @@ function addStreetClutter(W: any) {
   const planter = (x: number, z: number) => {
     add('clPlanter', MeshBuilder.CreateBox('clPlanter', { width: 1.5, height: 0.62, depth: 1.5 }, s), x, Y + 0.31, z, pbr.concrete);
     add('clPlanterBush', MeshBuilder.CreateBox('clBush', { width: 1.28, height: 0.55, depth: 1.28 }, s), x, Y + 0.86, z, W.leafMat);
+    // small street tree growing out of the planter
+    add('clPlanterTrunk', MeshBuilder.CreateCylinder('clPTree', { diameterTop: 0.16, diameterBottom: 0.26, height: 2.9, tessellation: 8 }, s), x, Y + 2.4, z, W.trunkMat);
+    add('clPlanterCrownA', MeshBuilder.CreateSphere('clPCrownA', { diameter: 2.5, segments: 8 }, s), x, Y + 4.5, z, W.leafMat);
+    add('clPlanterCrownB', MeshBuilder.CreateSphere('clPCrownB', { diameter: 1.7, segments: 8 }, s), x + 0.55, Y + 4.0, z - 0.35, W.leafMat);
     col(x, z, 0.9);
   };
   const roadSign = (x: number, z: number, alongX: boolean, green: boolean) => {
@@ -351,7 +355,7 @@ export const CityDesign = {
         m.diffuseTexture = asGameTexture(road.map);
         m.normalTexture = asGameTexture(road.normalMap);
         m.roughnessTexture = asGameTexture(road.roughnessMap);
-        m.diffuseColor = new Color3(0.86, 0.87, 0.9);
+        m.diffuseColor = new Color3(0.56, 0.57, 0.62);
         m.normalScale = 0.8;
         m.metalnessFactor = 0.02;
         m.specularPower = 64;
@@ -362,7 +366,7 @@ export const CityDesign = {
       this.sidewalkMat.diffuseTexture = asGameTexture(pave.map);
       this.sidewalkMat.normalTexture = asGameTexture(pave.normalMap);
       this.sidewalkMat.roughnessTexture = asGameTexture(pave.roughnessMap);
-      this.sidewalkMat.diffuseColor = new Color3(0.84, 0.84, 0.86);
+      this.sidewalkMat.diffuseColor = new Color3(0.74, 0.73, 0.72);
       this.sidewalkMat.normalScale = 0.7;
       this.sidewalkMat.specularPower = 44;
     }
@@ -371,7 +375,7 @@ export const CityDesign = {
       this.groundMat.diffuseTexture = asGameTexture(conc.map);
       this.groundMat.normalTexture = asGameTexture(conc.normalMap);
       this.groundMat.roughnessTexture = asGameTexture(conc.roughnessMap);
-      this.groundMat.diffuseColor = new Color3(0.5, 0.52, 0.56);
+      this.groundMat.diffuseColor = new Color3(0.42, 0.44, 0.48);
       this.groundMat.specularPower = 40;
     }
     const brick = pbr(this, 'cityBrick', 'brick', 4, new Color3(0.92, 0.86, 0.82), 30);

@@ -7,6 +7,8 @@
  * of this is imported or fetched: the game keeps using the scripted base.
  */
 
+import type { VoiceEngine } from './voice';
+
 export const TF_VERSION = '3.7.6';
 export const TF_CDN = `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${TF_VERSION}/dist/transformers.min.js`;
 export const LLM_ID = 'onnx-community/SmolLM2-360M-Instruct-ONNX';
@@ -125,6 +127,8 @@ export const GAME_FACTS = [
   'Money: the player starts with $500. Jobs pay cash.',
   'Controls: WASD move or drive, F enter or steal a car, E exit or use the store, M job phone, T talk, H horn, R reload.',
   'The game is called Great Vehicle Heist, GVH for short. The player is a new face in the city.',
+  'Press N for the full city map: click a point on it to plot a GPS route. Press B to change the radio station.',
+  'Sunset Motors on the phone sells six cars to own, and the property tab sells three properties that pay rent every 30 seconds.',
 ];
 export const GAME_FACTS_SHORT = GAME_FACTS.join(' ');
 
@@ -398,6 +402,9 @@ export class NpcAi {
   status: AiStatus = { enabled: false, state: 'off', progress: 0, loadedMB: 0, totalMB: 0, device: null, note: '', downloaded: false };
   onChange: (() => void) | null = null;
   speechOn = true;
+  /** Local neural voice (Phonon 31M). Used when ready and voiceOn is true. */
+  voice: VoiceEngine | null = null;
+  voiceOn = true;
   /** Counters for tests and the HUD/debug view. */
   stats = { calls: 0, aiReplies: 0, scriptedReplies: 0, cancelled: 0, rejected: 0, spoken: 0, callsLastMinute: 0 };
   private generator: any = null;
@@ -824,9 +831,23 @@ export class NpcAi {
     return typeof (w.SpeechRecognition || w.webkitSpeechRecognition) === 'function';
   }
 
-  /** Speak a reply with the browser's built-in speech synthesis. Subtitles are always on separately. */
+  /**
+   * Speak a reply. Uses the local AI voice when it is loaded and enabled,
+   * otherwise the browser's built-in speech synthesis. Subtitles are always separate.
+   */
   speak(text: string, persona: NpcPersona): boolean {
     if (!this.speechOn || !text) return false;
+    if (this.voice && this.voiceOn && this.voice.ready) {
+      try {
+        (window as any).speechSynthesis?.cancel?.();
+      } catch {
+        /* ignore */
+      }
+      if (this.voice.speak(text, persona)) {
+        this.stats.spoken++;
+        return true;
+      }
+    }
     if (!NpcAi.speechSupported()) return false;
     try {
       const synth = (window as any).speechSynthesis;
@@ -856,6 +877,11 @@ export class NpcAi {
   }
 
   stopSpeaking(): void {
+    try {
+      this.voice?.stop();
+    } catch {
+      /* ignore */
+    }
     try {
       (window as any).speechSynthesis?.cancel?.();
     } catch {

@@ -21,6 +21,9 @@ const fresh = (): SaveData => ({
   stats: { ...DEFAULT_STATS },
   settings: { ...DEFAULT_SETTINGS },
   clock: START_HOUR,
+  ownedVehicles: [],
+  properties: [],
+  route: null,
 });
 
 export function loadSave(): SaveData | null {
@@ -37,6 +40,9 @@ export function loadSave(): SaveData | null {
       clock: typeof d.clock === 'number' && isFinite(d.clock) ? d.clock : START_HOUR,
       armour: typeof d.armour === 'number' && isFinite(d.armour) ? Math.max(0, Math.min(100, Math.floor(d.armour))) : 0,
       ammo: cleanAmmo(d.ammo),
+      ownedVehicles: Array.isArray(d.ownedVehicles) ? d.ownedVehicles.filter((k): k is string => typeof k === 'string').slice(0, 12) : [],
+      properties: Array.isArray(d.properties) ? d.properties.filter((k): k is string => typeof k === 'string').slice(0, 12) : [],
+      route: d.route && typeof d.route === 'object' && typeof d.route.x === 'number' && typeof d.route.z === 'number' ? { x: d.route.x, z: d.route.z } : null,
     };
   } catch {
     return null;

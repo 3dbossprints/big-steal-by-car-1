@@ -1291,7 +1291,7 @@ export class World {
       m.diffuseColor = new Color3(0.94, 0.94, 0.94);
       m.emissiveTexture = tex;
       m.emissiveColor = new Color3(0.12, 0.12, 0.12);
-      m.backFaceCulling = false;
+      m.backFaceCulling = true;
       m.useEmissiveAsIllumination = true;
       m.specularColor = new Color3(0, 0, 0);
       return m;
@@ -1306,32 +1306,36 @@ export class World {
       p.isPickable = false;
       metalParts.push(p);
     };
+    // Signs are printed on two back-to-back faces so the text reads correctly from both sides.
+    const addSignFace = (name: string, w: number, h: number, x: number, y: number, z: number, yaw: number, mat: StandardMaterial, parts: Mesh[]) => {
+      for (const back of [0, 1]) {
+        const pl = MeshBuilder.CreatePlane(name, { width: w, height: h }, s);
+        // flip U so the text reads left-to-right from the side the face points to
+        const uv = pl.getVerticesData('uv');
+        if (uv) {
+          for (let i = 0; i < uv.length; i += 2) uv[i] = 1 - uv[i];
+          pl.updateVerticesData('uv', uv);
+        }
+        const nx = Math.sin(yaw + (back ? Math.PI : 0));
+        const nz = Math.cos(yaw + (back ? Math.PI : 0));
+        pl.position.set(x + nx * 0.012, y, z + nz * 0.012);
+        pl.rotation.y = yaw + (back ? Math.PI : 0);
+        pl.material = mat;
+        pl.isPickable = false;
+        parts.push(pl);
+      }
+    };
     const addStopSign = (x: number, z: number, yaw: number) => {
       addPole(x, z, 2.5);
-      const pl = MeshBuilder.CreatePlane('stopSign', { width: 0.72, height: 0.72 }, s);
-      pl.position.set(x, 0.14 + 2.55, z);
-      pl.rotation.y = yaw;
-      pl.material = stopMat;
-      pl.isPickable = false;
-      stopParts.push(pl);
+      addSignFace('stopSign', 0.72, 0.72, x, 0.14 + 2.55, z, yaw, stopMat, stopParts);
     };
     const addStreetSign = (x: number, z: number, yaw: number) => {
       addPole(x, z, 3.1);
-      const pl = MeshBuilder.CreatePlane('streetSign', { width: 1.5, height: 0.38 }, s);
-      pl.position.set(x, 0.14 + 3.05, z);
-      pl.rotation.y = yaw;
-      pl.material = streetMat;
-      pl.isPickable = false;
-      streetParts.push(pl);
+      addSignFace('streetSign', 1.5, 0.38, x, 0.14 + 3.05, z, yaw, streetMat, streetParts);
     };
     const addOneWay = (x: number, z: number, yaw: number) => {
       addPole(x, z, 2.3);
-      const pl = MeshBuilder.CreatePlane('onewaySign', { width: 1.1, height: 0.36 }, s);
-      pl.position.set(x, 0.14 + 2.32, z);
-      pl.rotation.y = yaw;
-      pl.material = onewayMat;
-      pl.isPickable = false;
-      onewayParts.push(pl);
+      addSignFace('onewaySign', 1.1, 0.36, x, 0.14 + 2.32, z, yaw, onewayMat, onewayParts);
     };
 
     const palms: [number, number, number][] = [];
@@ -1350,10 +1354,10 @@ export class World {
         if ((bx + bz) % 3 === 1) palms.push([x0 + P - 10, z0 + mid, 3]);
 
         // street trees on the sidewalks, clear of the palms
-        if (rng.chance(0.6)) addTree(x0 + 30 + rng.range(-3, 3), z0 + 10.2);
-        if (rng.chance(0.6)) addTree(x0 + 90 + rng.range(-3, 3), z0 + P - 10.2);
-        if (rng.chance(0.6)) addTree(x0 + 10.2, z0 + 88 + rng.range(-3, 3));
-        if (rng.chance(0.6)) addTree(x0 + P - 10.2, z0 + 32 + rng.range(-3, 3));
+        if (rng.chance(0.85)) addTree(x0 + 30 + rng.range(-3, 3), z0 + 10.2);
+        if (rng.chance(0.85)) addTree(x0 + 90 + rng.range(-3, 3), z0 + P - 10.2);
+        if (rng.chance(0.85)) addTree(x0 + 10.2, z0 + 88 + rng.range(-3, 3));
+        if (rng.chance(0.85)) addTree(x0 + P - 10.2, z0 + 32 + rng.range(-3, 3));
 
         // benches facing the road
         if (rng.chance(0.6)) {
@@ -1709,11 +1713,11 @@ export class World {
     const wet = rain; // 0 dry .. 1 soaked
     // roads get darker, glossier and mirror the sky more as they get wet
     this.asphaltMat.specularPower = 72 + 84 * wet;
-    this.asphaltMat.diffuseColor.set(1.5 - 0.4 * wet, 1.5 - 0.38 * wet, 1.55 - 0.36 * wet);
+    this.asphaltMat.diffuseColor.set(0.56 - 0.18 * wet, 0.57 - 0.18 * wet, 0.62 - 0.17 * wet);
     this.junctionMat.specularPower = 84 + 72 * wet;
-    this.junctionMat.diffuseColor.set(1.5 - 0.4 * wet, 1.5 - 0.38 * wet, 1.55 - 0.36 * wet);
+    this.junctionMat.diffuseColor.set(0.56 - 0.18 * wet, 0.57 - 0.18 * wet, 0.62 - 0.17 * wet);
     this.sidewalkMat.specularPower = 56 + 70 * wet;
-    this.sidewalkMat.diffuseColor.set(1 - 0.18 * wet, 1 - 0.17 * wet, 1 - 0.15 * wet);
+    this.sidewalkMat.diffuseColor.set(0.74 - 0.12 * wet, 0.73 - 0.12 * wet, 0.72 - 0.11 * wet);
     this.groundMat.specularPower = 70 + 60 * wet;
     if (this.roadCube) this.roadCube.level = 0.3 + 0.5 * wet;
     if (this.puddleMat) {

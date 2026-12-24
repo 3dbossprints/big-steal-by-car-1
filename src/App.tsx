@@ -4,10 +4,30 @@ import { JOBS } from './game/missions';
 import { loadSave } from './game/save';
 import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type Screen, type WeaponId } from './game/types';
 import { AI_SIZE_ASK } from './game/aiNpc';
+import { RADIO_STATIONS } from './game/audio';
+import { PROPERTIES, RENT_INTERVAL, VEHICLE_SHOP } from './game/catalog';
+import { LoadMusic } from './game/loadingMusic';
+import CityMap from './ui/CityMap';
 
 /** Weapon wheel layout, clockwise from the top. */
 const WHEEL: WeaponId[] = ['pistol', 'smg', 'rifle', 'fists'];
 const WHEEL_POS = ['up', 'right', 'down', 'left'];
+const TAGLINE = 'Sunset City, where every car is a loaner and every job pays cash.';
+
+const LOAD_TIPS: string[] = [
+  'Press N for the full city map, then click anywhere to plot a GPS route.',
+  'Press B to switch radio station: Neon FM, Sunset Radio or Static 98.',
+  'The job phone (M) also has a Garage and Property tab. Cars you own are delivered to you free.',
+  'Properties pay rent every 30 seconds, even while you are busy driving around.',
+  'Hold Tab to open the weapon wheel, flick toward a weapon and release to equip it.',
+  'Crouch with C behind a car to make yourself a smaller target for the police.',
+  'Break line of sight and the heat bar fills until your wanted stars cool off.',
+  'Buy ammo and body armour at the cyan GUNS kiosk near your spawn point.',
+  'The pink GPS line on the minimap matches the chevrons on the road in the world.',
+  'With AI mode on, pedestrians, shopkeepers and drivers answer in their own words and speak with a local voice.',
+  'Z cycles the minimap zoom between street, near and city view.',
+  'Marlin GT racers grip better on corners. Use Space for the handbrake.',
+];
 
 const INITIAL: HudState = {
   screen: 'title',
@@ -24,8 +44,8 @@ const INITIAL: HudState = {
   carHealth: 0,
   prompt: '',
   mission: null,
-  clock: '18:06',
-  phase: 'Sunset',
+  clock: '10:30',
+  phase: 'Day',
   district: '',
   toasts: [],
   stats: { ...DEFAULT_STATS },
@@ -44,6 +64,13 @@ const INITIAL: HudState = {
   weapons: [],
   ai: { enabled: false, state: 'off', progress: 0, loadedMB: 0, totalMB: 0, device: null, note: '', downloaded: false },
   dialogue: null,
+  loadInfo: { loadedFiles: 0, totalFiles: 0, bytes: 0, totalBytes: 0, label: '', percent: 0, stage: 'files', voice: false, failed: [], error: false, note: '' },
+  voice: { state: 'off', progress: 0, loadedMB: 0, totalMB: 0, device: null, note: '', downloaded: false },
+  routeActive: false,
+  routeDist: null,
+  radio: { name: 'Neon FM 103.9', station: 1, on: true },
+  ownedVehicles: [],
+  ownedProperties: [],
 };
 
 function fmtTime(s: number): string {
@@ -52,9 +79,15 @@ function fmtTime(s: number): string {
   return `${m}:${String(sec).padStart(2, '0')}`;
 }
 
+function fmtMB(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0.0';
+  if (bytes >= 1e6) return (bytes / 1e6).toFixed(1);
+  return (bytes / 1e3 / 1000).toFixed(1);
+}
+
 const CONTROLS: [string, string][] = [
   ['W A S D / Arrows', 'Walk, drive, steer'],
-  ['Mouse', 'Look around (click the game to capture the mouse)'],
+  ['Mouse', 'Look around (click to play to capture the mouse)'],
   ['Left click', 'Shoot · drive-by from a car · punch with fists'],
   ['Right click (hold)', 'Aim: tighter spread, zoomed view'],
   ['1 2 3 4 / Q / Wheel', 'Fists · Pistol · SMG · Rifle / quick-select'],
@@ -66,12 +99,16 @@ const CONTROLS: [string, string][] = [
   ['F', 'Enter or steal the nearest car'],
   ['E', 'Get out of the car · Buy ammo or armour at the GUNS store'],
   ['H', 'Horn'],
-  ['M', 'Open the job phone'],
+  ['M', 'Open the job phone (jobs · garage · property)'],
+  ['N', 'City map: click to plot a GPS route'],
+  ['B', 'Next radio station'],
   ['Z', 'Minimap zoom: near / far / street'],
   ['T', 'Talk to a nearby pedestrian, shopkeeper or driver (AI or scripted)'],
   ['V', 'Change player outfit'],
   ['Esc / P', 'Pause'],
 ];
+
+type PhoneTab = 'jobs' | 'garage' | 'property';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -88,6 +125,45 @@ export default function App() {
     if (q === 'low' || q === 'high') return q;
     return loadSave()?.settings.quality ?? 'high';
   });
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('jobs');
+  const [lockPill, setLockPill] = useState(false);
+  const lastScreenRef = useRef<Screen>('title');
+
+  // ---------------- Pass 6: loading screen music + tips ----------------
+  const lmRef = useRef<LoadMusic | null>(null);
+  const getLm = () => {
+    if (!lmRef.current) lmRef.current = new LoadMusic();
+    return lmRef.current;
+  };
+  const [lm, setLm] = useState<{ muted: boolean; volume: number }>(() => {
+    const inst = getLm();
+    return { muted: inst.muted, volume: inst.volume };
+  });
+  const [tipIdx, setTipIdx] = useState(() => Math.floor(Math.random() * LOAD_TIPS.length));
+  const loadingNow = ui.loading && ui.loadInfo.stage !== 'done';
+  useEffect(() => {
+    const inst = getLm();
+    if (loadingNow) inst.play();
+    else inst.stop();
+  }, [loadingNow]);
+  useEffect(() => {
+    if (!loadingNow) return;
+    const id = window.setInterval(() => setTipIdx((i) => (i + 1) % LOAD_TIPS.length), 4500);
+    return () => window.clearInterval(id);
+  }, [loadingNow]);
+  const toggleLoadMute = () => {
+    const inst = getLm();
+    const next = !inst.muted;
+    // Browsers may hold audio until a click: play() here counts as the user gesture
+    inst.setMuted(next);
+    setLm({ muted: inst.muted, volume: inst.volume });
+  };
+  const setLoadVolume = (v: number) => {
+    const inst = getLm();
+    inst.setVolume(v);
+    if (inst.muted && v > 0) inst.setMuted(false);
+    setLm({ muted: inst.muted, volume: inst.volume });
+  };
 
   const onHud = useCallback((h: HudState) => {
     screenRef.current = h.screen;
@@ -97,6 +173,44 @@ export default function App() {
       window.setTimeout(() => gameRef.current?.startGame('continue'), 40);
     }
   }, []);
+
+  // Click-to-play pill: shown when the game is running but the mouse is not captured.
+  useEffect(() => {
+    const prev = lastScreenRef.current;
+    lastScreenRef.current = ui.screen;
+    if (ui.loading) {
+      setLockPill(false);
+      return;
+    }
+    if (ui.screen !== 'playing') {
+      setLockPill(false);
+      return;
+    }
+    if (prev !== 'playing') setLockPill(true);
+  }, [ui.screen, ui.loading]);
+  useEffect(() => {
+    const onChange = () => {
+      if (document.pointerLockElement) {
+        setLockPill(false);
+      } else if (screenRef.current === 'playing') {
+        setLockPill(true);
+      }
+    };
+    document.addEventListener('pointerlockchange', onChange);
+    return () => document.removeEventListener('pointerlockchange', onChange);
+  }, []);
+  const grabMouse = () => {
+    const g = gameRef.current;
+    setLockPill(false);
+    if (!g) return;
+    try {
+      g.audio.init();
+      g.audio.resume();
+    } catch {
+      /* audio may be blocked until a gesture; the click is that gesture */
+    }
+    g.input.requestLock();
+  };
 
   // Hold Tab: radial weapon wheel. Flick the mouse toward a slot, release to equip.
   const lastMouse = useRef({ x: -1, y: -1 });
@@ -174,6 +288,7 @@ export default function App() {
     const g = gameRef.current;
     if (!g || !g.ready || g.screen !== 'playing') return;
     jobsFromRef.current = 'playing';
+    setPhoneTab('jobs');
     g.audio.click();
     g.setScreen('jobs');
   }, []);
@@ -190,6 +305,8 @@ export default function App() {
       else g.setScreen('paused');
     } else if (s === 'controls') {
       g.setScreen(prevScreenRef.current);
+    } else if (s === 'map') {
+      g.closeMap();
     } else if (s === 'paused') {
       g.resume();
     }
@@ -231,6 +348,10 @@ export default function App() {
     const g = gameRef.current;
     if (g) g.updateSettings({ volume: Math.max(0, Math.min(1, v)) });
   };
+  const setSensitivity = (v: number) => {
+    const g = gameRef.current;
+    if (g) g.updateSettings({ sensitivity: Math.max(0.3, Math.min(2.5, v)) });
+  };
 
   // ---------------- Pass 4: local AI dialogue + voice input ----------------
   const [dlgInput, setDlgInput] = useState('');
@@ -249,7 +370,7 @@ export default function App() {
     g.submitDialogue(text);
     setDlgInput('');
   };
-  const toggleVoice = () => {
+  const toggleMic = () => {
     const g = gameRef.current;
     if (!g) return;
     if (listening) {
@@ -305,6 +426,7 @@ export default function App() {
   const openJobsFromPause = () =>
     pauseAction((g) => {
       jobsFromRef.current = 'paused';
+      setPhoneTab('jobs');
       g.setScreen('jobs');
     });
 
@@ -342,6 +464,22 @@ export default function App() {
   const armedGun = ui.weapons.find((w) => w.active && w.id !== 'fists');
   const isFists = ui.weapon === 'fists';
 
+  // ---------------- Pass 6: loading screen values ----------------
+  const li = ui.loadInfo;
+  const loadPct = Math.max(0, Math.min(100, Math.round((li.stage === 'done' ? 1 : li.percent) * 100)));
+  const stageTitle =
+    li.error
+      ? 'Download problem'
+      : li.stage === 'files'
+        ? 'Loading Sunset City…'
+        : li.stage === 'world'
+          ? 'Building the streets…'
+          : li.stage === 'voice'
+            ? 'Waking up the voices…'
+            : 'Ready';
+  const showVoice = li.voice || ui.settings.aiNpc;
+  const voiceDeviceLabel = ui.voice.device === 'webgpu' ? 'WebGPU' : ui.voice.device === 'wasm' ? 'CPU' : 'auto';
+
   return (
     <div className="bsc-root gvh-root">
       <canvas id="game-canvas" ref={canvasRef} />
@@ -350,66 +488,98 @@ export default function App() {
       {/* ------------------------------ HUD ------------------------------ */}
       <div className={`hud ${showHud ? '' : 'hidden'}`} aria-hidden={!showHud}>
         <div className="hud-tl">
-          <div className="brand-chip">
+          <div className={`mission-card ${ui.mission ? `active kind-${ui.mission.kind}` : 'idle'}`}>
+            <div className="mission-bar" />
+            {ui.mission ? (
+              <>
+                <div className="mission-badge badge-job" aria-hidden="true">
+                  E
+                </div>
+                <div className="mission-body">
+                  <div className="mission-title-row">
+                    <div className="mission-title">{ui.mission.title}</div>
+                    {ui.mission.timer != null && (
+                      <span className={`mission-timer ${ui.mission.timer < 15 ? 'low' : ''}`}>{fmtTime(ui.mission.timer)}</span>
+                    )}
+                  </div>
+                  <div className="mission-obj">{ui.mission.objective}</div>
+                  <div className="mission-meta">
+                    <span className="mission-reward">${ui.mission.reward.toLocaleString()}</span>
+                    {ui.mission.dist != null && <span className="mission-dist">{ui.mission.dist} m</span>}
+                    {ui.mission.progress && <span className="mission-prog">{ui.mission.progress}</span>}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="mission-badge badge-idle" aria-hidden="true">
+                  M
+                </div>
+                <div className="mission-body">
+                  <div className="mission-title idle-title">No job</div>
+                  <div className="mission-meta">
+                    <span className="mission-dist">Job phone · M</span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="hud-tl-row">
+            <div className="money">${ui.money.toLocaleString()}</div>
+            <div className="tl-side">
+              <div className={`stars ${ui.wanted > 0 ? 'hot' : ''}`}>
+                {stars.map((on, i) => (
+                  <span key={i} className={`star ${on ? 'on' : ''}`}>
+                    ★
+                  </span>
+                ))}
+              </div>
+              {ui.wanted > 0 && (
+                <div className="heat" title="Stay out of sight to cool the heat">
+                  <div className="heat-fill" style={{ width: `${Math.round(ui.heat * 100)}%` }} />
+                </div>
+              )}
+              <div className="worldline">
+                {ui.clock} · {ui.phase} · {ui.district}
+              </div>
+            </div>
+          </div>
+          <div className="brand-chip tl-brand">
             <span className="brand-bsc brand-gvh">GVH</span>
             <span className="brand-name">Great Vehicle Heist</span>
           </div>
-          <div className="money">${ui.money.toLocaleString()}</div>
-          <div className={`stars ${ui.wanted > 0 ? 'hot' : ''}`}>
-            {stars.map((on, i) => (
-              <span key={i} className={`star ${on ? 'on' : ''}`}>
-                ★
-              </span>
-            ))}
-          </div>
-          {ui.wanted > 0 && (
-            <div className="heat" title="Stay out of sight to cool the heat">
-              <div className="heat-fill" style={{ width: `${Math.round(ui.heat * 100)}%` }} />
-            </div>
-          )}
-          <div className="worldline">
-            {ui.clock} · {ui.phase} · {ui.district}
-          </div>
         </div>
-
-        <div className="hud-tr">
-          <div className="minimap-ring">
-            <canvas id="bsc-minimap" className="minimap" />
-          </div>
-        </div>
-
-        {ui.mission && (
-          <div className={`mission-panel kind-${ui.mission.kind}`}>
-            <div className="mission-head">
-              <span className="mission-tag">{ui.mission.kind.toUpperCase()}</span>
-              {ui.mission.timer != null && (
-                <span className={`mission-timer ${ui.mission.timer < 15 ? 'low' : ''}`}>{fmtTime(ui.mission.timer)}</span>
-              )}
-            </div>
-            <div className="mission-title">{ui.mission.title}</div>
-            <div className="mission-obj">{ui.mission.objective}</div>
-            <div className="mission-meta">
-              {ui.mission.dist != null && <span>{ui.mission.dist} m</span>}
-              {ui.mission.progress && <span>{ui.mission.progress}</span>}
-              <span className="mission-reward">${ui.mission.reward.toLocaleString()}</span>
-            </div>
-          </div>
-        )}
 
         <div className="hud-bl">
-          <div className="bar-row">
-            <span className="bar-label">HP</span>
-            <div className="bar">
-              <div className="bar-fill hp" style={{ width: `${ui.health}%` }} />
+          <div className="minimap-wrap">
+            <div className="minimap-ring">
+              <canvas id="bsc-minimap" className="minimap" />
             </div>
-            <span className="bar-num">{ui.health}</span>
+            <div className="minimap-meta">
+              <div className="mm-district">{ui.district || 'Sunset City'}</div>
+              {ui.routeDist != null && <div className="mm-route">Route · {ui.routeDist} m</div>}
+              <div className="mm-keys">N Map · Z Zoom</div>
+            </div>
           </div>
-          <div className="bar-row">
-            <span className="bar-label ar">AR</span>
-            <div className="bar">
-              <div className="bar-fill armour" style={{ width: `${ui.armour}%` }} />
+        </div>
+
+        <div className="hud-br">
+          <div className="vitals">
+            <div className="bar-row">
+              <span className="bar-label">HP</span>
+              <div className="bar">
+                <div className="bar-fill hp" style={{ width: `${ui.health}%` }} />
+              </div>
+              <span className="bar-num">{ui.health}</span>
             </div>
-            <span className="bar-num">{ui.armour}</span>
+            <div className="bar-row">
+              <span className="bar-label ar">AR</span>
+              <div className="bar">
+                <div className="bar-fill armour" style={{ width: `${ui.armour}%` }} />
+              </div>
+              <span className="bar-num">{ui.armour}</span>
+            </div>
           </div>
           {ui.inCar && (
             <div className="car-info">
@@ -425,32 +595,35 @@ export default function App() {
               </div>
             </div>
           )}
-        </div>
-
-        <div className="hud-br">
-          <div className={`weapon-panel ${isFists ? 'unarmed' : ''} ${ui.reloading ? 'reloading' : ''}`}>
-            <div className="weapon-main">
-              <div className="weapon-name">{ui.weaponName}</div>
-              {!isFists ? (
-                <div className="ammo">
-                  <span className={`ammo-clip ${ui.clip === 0 ? 'empty' : ''}`}>{ui.clip}</span>
-                  <span className="ammo-sep">/</span>
-                  <span className="ammo-reserve">{ui.reserve}</span>
-                </div>
-              ) : (
-                <div className="ammo unarmed-tag">MELEE</div>
-              )}
+          <div className="br-row">
+            <div className="radio-chip" title="B changes the station">
+              <span className={`radio-dot ${ui.radio.on ? 'on' : ''}`} />
+              <span className="radio-name">{ui.radio.on ? ui.radio.name : 'Radio off'}</span>
             </div>
-            <div className="weapon-slots">
-              {ui.weapons.map((w) => (
-                <div key={w.id} className={`wslot ${w.active ? 'on' : ''} ${w.owned ? '' : 'locked'}`} title={w.name}>
-                  <span className="wslot-key">{w.slot}</span>
-                  {w.owned && w.id !== 'fists' && <span className="wslot-ammo">{w.clip + w.reserve}</span>}
-                </div>
-              ))}
+            <div className={`weapon-panel ${isFists ? 'unarmed' : ''} ${ui.reloading ? 'reloading' : ''}`}>
+              <div className="weapon-main">
+                <div className="weapon-name">{ui.weaponName}</div>
+                {!isFists ? (
+                  <div className="ammo">
+                    <span className={`ammo-clip ${ui.clip === 0 ? 'empty' : ''}`}>{ui.clip}</span>
+                    <span className="ammo-sep">/</span>
+                    <span className="ammo-reserve">{ui.reserve}</span>
+                  </div>
+                ) : (
+                  <div className="ammo unarmed-tag">MELEE</div>
+                )}
+              </div>
+              <div className="weapon-slots">
+                {ui.weapons.map((w) => (
+                  <div key={w.id} className={`wslot ${w.active ? 'on' : ''} ${w.owned ? '' : 'locked'}`} title={w.name}>
+                    <span className="wslot-key">{w.slot}</span>
+                    {w.owned && w.id !== 'fists' && <span className="wslot-ammo">{w.clip + w.reserve}</span>}
+                  </div>
+                ))}
+              </div>
+              {ui.reloading && <div className="reload-tag">RELOADING…</div>}
+              {armedGun && ui.aiming && <div className="aim-tag">AIMING</div>}
             </div>
-            {ui.reloading && <div className="reload-tag">RELOADING…</div>}
-            {armedGun && ui.aiming && <div className="aim-tag">AIMING</div>}
           </div>
         </div>
 
@@ -476,7 +649,7 @@ export default function App() {
           </div>
         )}
 
-        {ui.prompt && <div className="prompt">{ui.prompt}</div>}
+        {ui.prompt && <div className="hint-pill prompt">{ui.prompt}</div>}
 
         <div className="toasts">
           {ui.toasts.map((t) => (
@@ -493,8 +666,16 @@ export default function App() {
           </div>
         )}
 
-        {screening === 'playing' && <div className="hint">Esc pause · T talk · M jobs · 1-4 weapons · Tab wheel · R reload · C cover · Click to capture mouse</div>}
+        {screening === 'playing' && !ui.prompt && <div className="hint">Esc pause · N map · M jobs · B radio · T talk · Tab wheel</div>}
       </div>
+
+      {/* ------------------------------ Click to play ------------------------------ */}
+      {showHud && screening === 'playing' && lockPill && !ui.dialogue?.open && !wheel.open && (
+        <button type="button" className="click-play" onClick={grabMouse}>
+          <span className="click-play-title">Click to play</span>
+          <span className="click-play-sub">Mouse look · Esc to pause · WASD to move</span>
+        </button>
+      )}
 
       {/* ------------------------------ Dialogue / subtitles ------------------------------ */}
       {showHud && ui.dialogue && (
@@ -505,6 +686,7 @@ export default function App() {
               <span className={`dialogue-role ${ui.dialogue.role}`}>{roleLabel(ui.dialogue.role)}</span>
               {ui.dialogue.source === 'ai' && <span className="dialogue-ai">AI</span>}
               {ui.dialogue.source === 'scripted' && ui.settings.aiNpc && <span className="dialogue-ai scripted">scripted fallback</span>}
+              {ui.dialogue.text && ui.dialogue.voice === 'local' && <span className="dialogue-ai voice">AI voice</span>}
             </div>
             {ui.dialogue.playerLine && <div className="dialogue-player">You: {ui.dialogue.playerLine}</div>}
             <div className="dialogue-line">{ui.dialogue.thinking && !ui.dialogue.text ? '…' : ui.dialogue.text}</div>
@@ -528,15 +710,15 @@ export default function App() {
                 maxLength={200}
                 autoFocus
               />
-              <button className="btn ghost dlg-btn" onClick={sendDialogue}>
+              <button type="button" className="btn ghost dlg-btn" onClick={sendDialogue}>
                 Say
               </button>
               {ui.dialogue.canVoice && (
-                <button className={`btn ghost dlg-btn ${listening ? 'live' : ''}`} onClick={toggleVoice}>
+                <button type="button" className={`btn ghost dlg-btn ${listening ? 'live' : ''}`} onClick={toggleMic}>
                   {listening ? 'Stop mic' : 'Speak'}
                 </button>
               )}
-              <button className="btn ghost dlg-btn" onClick={closeChat}>
+              <button type="button" className="btn ghost dlg-btn" onClick={closeChat}>
                 Close
               </button>
             </div>
@@ -563,13 +745,14 @@ export default function App() {
                   <li>One-time download: <b>{AI_SIZE_ASK}</b> from the free Hugging Face model hub.</li>
                   <li>Uses WebGPU when available, CPU otherwise. Cached after the first download.</li>
                   <li>On CPU, replies can take a few seconds. Slow or failed replies fall back to scripted lines.</li>
+                  <li>A local AI voice (~43 MB WebGPU / ~68 MB CPU) is loaded too, so replies are spoken aloud with subtitles.</li>
                 </ul>
                 <div className="ai-wifi">Download only over Wi-Fi. The first load is large and mobile data can cost money.</div>
                 <div className="menu-buttons compact center">
-                  <button className="btn primary" onClick={() => pauseAction((g) => g.aiDownload())}>
+                  <button type="button" className="btn primary" onClick={() => pauseAction((g) => g.aiDownload())}>
                     Download and turn on
                   </button>
-                  <button className="btn ghost" onClick={() => pauseAction((g) => g.aiCancelDownload())}>
+                  <button type="button" className="btn ghost" onClick={() => pauseAction((g) => g.aiCancelDownload())}>
                     Cancel
                   </button>
                 </div>
@@ -589,7 +772,7 @@ export default function App() {
                 </div>
                 <div className="ai-wifi">Keep this tab open. Use Wi-Fi for the download so mobile data is not used.</div>
                 <div className="menu-buttons compact center">
-                  <button className="btn ghost" onClick={() => pauseAction((g) => g.aiCancelDownload())}>
+                  <button type="button" className="btn ghost" onClick={() => pauseAction((g) => g.aiCancelDownload())}>
                     Cancel download
                   </button>
                 </div>
@@ -600,16 +783,91 @@ export default function App() {
       )}
 
       {/* ------------------------------ Loading ------------------------------ */}
-      {ui.loading && (
+      {loadingNow && (
         <div className="overlay loading">
-          <div className="load-box">
-            <div className="load-badge gvh-font">GVH</div>
-            <div className="load-title gvh-font">Great Vehicle Heist</div>
-            <div className="load-sub">Building Sunset City…</div>
-            <div className="load-bar">
-              <div className="load-fill" style={{ width: `${Math.round(ui.loadProgress * 100)}%` }} />
+          <div className="load-scene" aria-hidden="true">
+            <div className="load-sun" />
+            <div className="load-clouds" />
+            <div className="load-hills" />
+            <div className="load-skyline load-skyline-back" />
+            <div className="load-skyline load-skyline-front" />
+            <div className="load-sea" />
+          </div>
+          <div className="load-content">
+            <div className="load-brand">
+              <div className="load-badge gvh-font">GVH</div>
+              <div className="load-title gvh-font">Great Vehicle Heist</div>
+              <div className="load-city">SUNSET CITY · DAYLIGHT COAST</div>
             </div>
-            <div className="load-pct">{Math.round(ui.loadProgress * 100)}%</div>
+
+            <div className="load-card">
+              {li.error ? (
+                <div className="load-error" role="alert">
+                  <div className="load-error-title">Could not download every file</div>
+                  <div className="load-error-note">{li.note || 'Some files failed to download. Check your connection and try again.'}</div>
+                  {li.failed.length > 0 && (
+                    <ul className="load-fail-list">
+                      {li.failed.slice(0, 6).map((f, i) => (
+                        <li key={i}>
+                          <span className="fail-label">{f.label}</span>
+                          <span className="fail-err">{f.error}</span>
+                        </li>
+                      ))}
+                      {li.failed.length > 6 && <li className="fail-more">and {li.failed.length - 6} more…</li>}
+                    </ul>
+                  )}
+                  <div className="menu-buttons compact center">
+                    <button type="button" className="btn primary" onClick={() => gameRef.current?.retryLoad()}>
+                      Retry download
+                    </button>
+                    <button type="button" className="btn ghost" onClick={() => gameRef.current?.continueAnyway()}>
+                      Continue anyway
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="load-stage-row">
+                    <span className="load-stage">{stageTitle}</span>
+                    <span className="load-pct">{loadPct}%</span>
+                  </div>
+                  <div className="load-bar big" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loadPct}>
+                    <div className="load-fill" style={{ width: `${loadPct}%` }} />
+                  </div>
+                  <div className="load-meta">
+                    <span className="load-count">
+                      {li.loadedFiles} / {li.totalFiles} files loaded · {fmtMB(li.bytes)} MB
+                    </span>
+                    <span className="load-current">{li.label || 'Preparing…'}</span>
+                  </div>
+                  {li.voice && <div className="load-voice-line">Includes the local AI voice pack (only because AI mode was enabled before).</div>}
+                  {li.note && !li.error && <div className="load-warn">{li.note}</div>}
+                </>
+              )}
+            </div>
+
+            {!li.error && (
+              <div className="load-tip">
+                <span className="load-tip-tag">TIP</span>
+                <span className="load-tip-text">{LOAD_TIPS[tipIdx]}</span>
+              </div>
+            )}
+
+            <div className="load-audio">
+              <button type="button" className="load-mute" onClick={toggleLoadMute} aria-label={lm.muted ? 'Unmute loading music' : 'Mute loading music'}>
+                {lm.muted ? 'Muted' : 'Music on'}
+              </button>
+              <span className="load-audio-label">Loading music</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round((lm.muted ? 0 : lm.volume) * 100)}
+                onChange={(e) => setLoadVolume(Number(e.target.value) / 100)}
+                aria-label="Loading music volume"
+              />
+              <span className="load-audio-val">{lm.muted ? 'off' : `${Math.round(lm.volume * 100)}%`}</span>
+            </div>
           </div>
         </div>
       )}
@@ -629,19 +887,19 @@ export default function App() {
                 <span className="gvh-font">GVH</span>
               </div>
             </div>
-            <p className="tagline">Steal cars. Load up. Outrun the heat. Own the night.</p>
+            <p className="tagline">{TAGLINE}</p>
             <div className="menu-buttons">
               {ui.hasSave && (
-                <button className="btn primary" onClick={() => start('continue')}>
+                <button type="button" className="btn primary" onClick={() => start('continue')}>
                   Continue
                   <small>${ui.savedMoney.toLocaleString()} saved</small>
                 </button>
               )}
-              <button className={`btn ${ui.hasSave ? '' : 'primary'}`} onClick={() => start('new')}>
+              <button type="button" className={`btn ${ui.hasSave ? '' : 'primary'}`} onClick={() => start('new')}>
                 {ui.hasSave ? 'New Game' : 'Play'}
                 {ui.hasSave && <small>resets your save</small>}
               </button>
-              <button className="btn ghost" onClick={openControls}>
+              <button type="button" className="btn ghost" onClick={openControls}>
                 Controls &amp; Options
               </button>
             </div>
@@ -651,13 +909,23 @@ export default function App() {
               <span>Guns, blood &amp; brawls</span>
               <span>Police on foot &amp; in cars</span>
               <span>6 job types</span>
+              <span>City map &amp; GPS routes</span>
+              <span>Cars &amp; property to buy</span>
+              <span>3 radio stations</span>
               <span>Day / night cycle</span>
-              <span>Optional local AI NPC talk</span>
+              <span>Optional local AI NPC talk &amp; voice</span>
             </div>
             <div className="title-foot">
               Needle Engine (three.js) · WebGL in your browser. Fan-made game: no assets, names, music or logos from any commercial title.
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ------------------------------ Full city map ------------------------------ */}
+      {screening === 'map' && !ui.loading && gameRef.current && (
+        <div className="overlay dim citymap-overlay">
+          <CityMap game={gameRef.current} />
         </div>
       )}
 
@@ -671,32 +939,35 @@ export default function App() {
               {ui.clock} · {ui.phase} · {ui.district}
             </div>
             <div className="menu-buttons compact">
-              <button className="btn primary" onClick={() => pauseAction((g) => g.resume())}>
+              <button type="button" className="btn primary" onClick={() => pauseAction((g) => g.resume())}>
                 Resume
               </button>
-              <button className="btn" onClick={openJobsFromPause}>
+              <button type="button" className="btn" onClick={() => pauseAction((g) => g.openMap(true))}>
+                City Map <small>N</small>
+              </button>
+              <button type="button" className="btn" onClick={openJobsFromPause}>
                 Job Phone <small>M</small>
               </button>
-              <button className="btn" onClick={openControls}>
+              <button type="button" className="btn" onClick={openControls}>
                 Controls &amp; Options
               </button>
               <div className="row">
-                <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ music: !g.settings.music }))}>
+                <button type="button" className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ music: !g.settings.music }))}>
                   Music: {ui.settings.music ? 'On' : 'Off'}
                 </button>
-                <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ audio: !g.settings.audio }))}>
+                <button type="button" className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ audio: !g.settings.audio }))}>
                   Sound: {ui.settings.audio ? 'On' : 'Off'}
                 </button>
-                <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ aiNpc: !g.settings.aiNpc }))}>
+                <button type="button" className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ aiNpc: !g.settings.aiNpc }))}>
                   AI mode: {aiLabel()}
                 </button>
               </div>
               <label className="vol-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', opacity: 0.9 }}>
-                  <span>Volume</span>
-                  <input type="range" min={0} max={100} value={Math.round((ui.settings.volume ?? 0.7) * 100)} onChange={(e) => setVolume(Number(e.target.value) / 100)} style={{ flex: 1, accentColor: '#ff4fa3' }} />
-                  <span style={{ width: '2.4em', textAlign: 'right' }}>{Math.round((ui.settings.volume ?? 0.7) * 100)}%</span>
-                </label>
-              <button className="btn danger" onClick={() => pauseAction((g) => g.quitToTitle())}>
+                <span>Volume</span>
+                <input type="range" min={0} max={100} value={Math.round((ui.settings.volume ?? 0.7) * 100)} onChange={(e) => setVolume(Number(e.target.value) / 100)} style={{ flex: 1, accentColor: '#ff4fa3' }} />
+                <span style={{ width: '2.4em', textAlign: 'right' }}>{Math.round((ui.settings.volume ?? 0.7) * 100)}%</span>
+              </label>
+              <button type="button" className="btn danger" onClick={() => pauseAction((g) => g.quitToTitle())}>
                 Quit to Title
               </button>
             </div>
@@ -727,28 +998,114 @@ export default function App() {
         </div>
       )}
 
-      {/* ------------------------------ Jobs ------------------------------ */}
+      {/* ------------------------------ Phone: jobs / garage / property ------------------------------ */}
       {screening === 'jobs' && !ui.loading && (
         <div className="overlay dim">
-          <div className="panel wide">
-            <div className="panel-kicker">Job Phone · ${ui.money.toLocaleString()} in your pocket</div>
-            <h2>Pick a job</h2>
-            <div className="jobs-grid jobs-grid-6">
-              {JOBS.map((j) => (
-                <button key={j.kind} className={`job-card job-${j.kind}`} onClick={() => pickJob(j.kind)}>
-                  <div className="job-tag">{j.tag}</div>
-                  <div className="job-title">{j.title}</div>
-                  <p>{j.blurb}</p>
-                  <div className="job-foot">
-                    <span className="job-reward">${j.reward.toLocaleString()}</span>
-                    <span className="job-go">Start →</span>
-                  </div>
+          <div className="panel wide phone-panel">
+            <div className="phone-head">
+              <div>
+                <div className="panel-kicker">Job Phone · ${ui.money.toLocaleString()} in your pocket</div>
+                <h2>{phoneTab === 'jobs' ? 'Pick a job' : phoneTab === 'garage' ? 'Sunset Motors' : 'Sunset Properties'}</h2>
+              </div>
+              <div className="phone-tabs" role="tablist" aria-label="Phone sections">
+                <button type="button" role="tab" aria-selected={phoneTab === 'jobs'} className={`phone-tab ${phoneTab === 'jobs' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('jobs'); })}>
+                  Jobs
                 </button>
-              ))}
+                <button type="button" role="tab" aria-selected={phoneTab === 'garage'} className={`phone-tab ${phoneTab === 'garage' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('garage'); })}>
+                  Garage <small>{ui.ownedVehicles.length}</small>
+                </button>
+                <button type="button" role="tab" aria-selected={phoneTab === 'property'} className={`phone-tab ${phoneTab === 'property' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('property'); })}>
+                  Property <small>{ui.ownedProperties.length}</small>
+                </button>
+              </div>
             </div>
-            <div className="panel-note">Jobs can be replayed. Starting a new job cancels the current one. Time bonuses are paid for fast deliveries.</div>
+
+            {phoneTab === 'jobs' && (
+              <>
+                <div className="jobs-grid jobs-grid-6">
+                  {JOBS.map((j) => (
+                    <button type="button" key={j.kind} className={`job-card job-${j.kind}`} onClick={() => pickJob(j.kind)}>
+                      <div className="job-tag">{j.tag}</div>
+                      <div className="job-title">{j.title}</div>
+                      <p>{j.blurb}</p>
+                      <div className="job-foot">
+                        <span className="job-reward">${j.reward.toLocaleString()}</span>
+                        <span className="job-go">Start →</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                <div className="panel-note">Jobs can be replayed. Starting a new job cancels the current one. Time bonuses are paid for fast deliveries.</div>
+              </>
+            )}
+
+            {phoneTab === 'garage' && (
+              <>
+                <div className="shop-grid">
+                  {VEHICLE_SHOP.map((v) => {
+                    const owned = ui.ownedVehicles.includes(v.kind);
+                    const afford = ui.money >= v.price;
+                    return (
+                      <div key={v.kind} className={`shop-card ${owned ? 'owned' : ''}`}>
+                        <div className="shop-tag">{v.tag}</div>
+                        <div className="shop-name">{v.name}</div>
+                        <p className="shop-blurb">{v.blurb}</p>
+                        <div className="shop-foot">
+                          <span className="shop-price">{owned ? 'Owned' : `$${v.price.toLocaleString()}`}</span>
+                          <button
+                            type="button"
+                            className={`btn ${owned ? 'ghost' : 'primary'} shop-buy ${!owned && !afford ? 'cant-afford' : ''}`}
+                            onClick={() => pauseAction((g) => g.buyVehicle(v.kind))}
+                          >
+                            {owned ? 'Call car' : afford ? 'Buy' : 'Buy (need more cash)'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="panel-note">Buy a car once to keep it in your garage for good. Calling an owned car parks it on the nearest road beside you. Your own cars can also be saved in your save file.</div>
+              </>
+            )}
+
+            {phoneTab === 'property' && (
+              <>
+                <div className="shop-grid shop-grid-3">
+                  {PROPERTIES.map((p) => {
+                    const owned = ui.ownedProperties.includes(p.id);
+                    const afford = ui.money >= p.price;
+                    return (
+                      <div key={p.id} className={`shop-card prop ${owned ? 'owned' : ''}`}>
+                        <div className="shop-tag">{p.district}</div>
+                        <div className="shop-name">{p.name}</div>
+                        <p className="shop-blurb">{p.blurb}</p>
+                        <div className="shop-rent">+${p.rent} rent every {RENT_INTERVAL}s</div>
+                        <div className="shop-foot">
+                          <span className="shop-price">{owned ? 'Owned · paying rent' : `$${p.price.toLocaleString()}`}</span>
+                          <button
+                            type="button"
+                            className={`btn ${owned ? 'ghost' : 'primary'} shop-buy ${!owned && !afford ? 'cant-afford' : ''}`}
+                            disabled={owned}
+                            onClick={() => pauseAction((g) => g.buyProperty(p.id))}
+                          >
+                            {owned ? 'Yours' : afford ? 'Buy property' : 'Buy (need more cash)'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="panel-note">
+                  Properties pay rent automatically every {RENT_INTERVAL} seconds while you play.{' '}
+                  {ui.ownedProperties.length > 0
+                    ? `You own ${ui.ownedProperties.length} propert${ui.ownedProperties.length === 1 ? 'y' : 'ies'} — about $${(ui.ownedProperties.reduce((sum, id) => sum + (PROPERTIES.find((p) => p.id === id)?.rent ?? 0), 0) * (60 / RENT_INTERVAL)).toLocaleString()} per minute.`
+                    : 'Buy one to start earning passive income.'}
+                </div>
+              </>
+            )}
+
             <div className="menu-buttons compact center">
-              <button className="btn ghost" onClick={back}>
+              <button type="button" className="btn ghost" onClick={back}>
                 Back <small>Esc</small>
               </button>
             </div>
@@ -759,49 +1116,97 @@ export default function App() {
       {/* ------------------------------ Controls / options ------------------------------ */}
       {screening === 'controls' && !ui.loading && (
         <div className="overlay dim">
-          <div className="panel wide">
+          <div className="panel wide controls-panel">
             <div className="panel-kicker">How to play</div>
             <h2>Controls &amp; Options</h2>
-            <div className="controls-grid">
-              {CONTROLS.map(([k, v]) => (
-                <div key={k} className="ctrl-row">
-                  <span className="ctrl-key">{k}</span>
-                  <span className="ctrl-what">{v}</span>
+            <div className="controls-layout">
+              <div className="controls-grid">
+                {CONTROLS.map(([k, v]) => (
+                  <div key={k} className="ctrl-row">
+                    <span className="ctrl-key">{k}</span>
+                    <span className="ctrl-what">{v}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="options-col">
+                <div className="opt-group">
+                  <div className="opt-title">Audio</div>
+                  <button type="button" className="btn ghost opt-btn" onClick={() => pauseAction((g) => g.updateSettings({ music: !g.settings.music }))}>
+                    Music: {ui.settings.music ? 'On' : 'Off'}
+                  </button>
+                  <button type="button" className="btn ghost opt-btn" onClick={() => pauseAction((g) => g.updateSettings({ audio: !g.settings.audio }))}>
+                    Sound: {ui.settings.audio ? 'On' : 'Off'}
+                  </button>
+                  <label className="vol-row opt-slider">
+                    <span>Master volume</span>
+                    <input type="range" min={0} max={100} value={Math.round((ui.settings.volume ?? 0.7) * 100)} onChange={(e) => setVolume(Number(e.target.value) / 100)} />
+                    <span className="opt-val">{Math.round((ui.settings.volume ?? 0.7) * 100)}%</span>
+                  </label>
                 </div>
-              ))}
+
+                <div className="opt-group">
+                  <div className="opt-title">Radio · now playing: <b>{ui.radio.on ? ui.radio.name : 'Radio off'}</b></div>
+                  <div className="opt-chips">
+                    {RADIO_STATIONS.map((st, i) => (
+                      <button
+                        type="button"
+                        key={st.name}
+                        className={`chip-btn ${ui.radio.station === i && ui.radio.on ? 'on' : ''}`}
+                        onClick={() => pauseAction((g) => g.setRadio(i))}
+                      >
+                        {st.name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="opt-hint">Press B in game to cycle stations.</div>
+                </div>
+
+                <div className="opt-group">
+                  <div className="opt-title">Controls</div>
+                  <label className="vol-row opt-slider">
+                    <span>Mouse sensitivity</span>
+                    <input type="range" min={0.3} max={2.5} step={0.05} value={ui.settings.sensitivity ?? 1} onChange={(e) => setSensitivity(Number(e.target.value))} />
+                    <span className="opt-val">{(ui.settings.sensitivity ?? 1).toFixed(2)}×</span>
+                  </label>
+                  <div className="opt-row-label">Frame cap</div>
+                  <div className="opt-chips">
+                    {[30, 60, 120, 0].map((cap) => (
+                      <button type="button" key={cap} className={`chip-btn ${(ui.settings.frameCap ?? 0) === cap ? 'on' : ''}`} onClick={() => pauseAction((g) => g.updateSettings({ frameCap: cap }))}>
+                        {cap === 0 ? 'Off' : `${cap} fps`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="opt-group">
+                  <div className="opt-title">Graphics &amp; extras</div>
+                  <button type="button" className="btn ghost opt-btn" onClick={toggleQuality}>
+                    Graphics: {quality === 'high' ? 'High (shadows + glow)' : 'Low (faster)'}
+                  </button>
+                  <button type="button" className="btn ghost opt-btn" onClick={() => pauseAction((g) => g.updateSettings({ blood: !g.settings.blood }))}>
+                    Blood: {ui.settings.blood ? 'On' : 'Off'}
+                  </button>
+                  <button type="button" className="btn ghost opt-btn" onClick={() => pauseAction((g) => g.updateSettings({ aiNpc: !g.settings.aiNpc }))}>
+                    AI mode: {aiLabel()}
+                  </button>
+                  <button type="button" className="btn ghost opt-btn" onClick={() => pauseAction((g) => g.updateSettings({ voiceOn: !(g.settings.voiceOn !== false) }))}>
+                    AI voice: {ui.settings.voiceOn !== false ? 'On' : 'Off'}
+                  </button>
+                  <div className="opt-hint">
+                    Voice: {ui.voice.state === 'ready' ? `local AI voice ready (${voiceDeviceLabel}, about ${ui.voice.device === 'webgpu' ? 43 : 68} MB)` : ui.voice.state === 'loading' ? `loading local voice… ${Math.round(ui.voice.progress * 100)}%` : ui.voice.state === 'error' ? 'local voice not available here, browser voice is used' : 'off until AI mode is on (about 43 MB WebGPU / 68 MB CPU, no API key)'}
+                    {ui.voice.note ? ` · ${ui.voice.note}` : ''}
+                  </div>
+                </div>
+              </div>
             </div>
             <div className="tips">
-              <b>Tips:</b> steal a car with <em>F</em> and press <em>M</em> for a job. Click to shoot. Hold right click to aim, <em>R</em> to reload and <em>C</em> to crouch behind cover. Shoot or run over pedestrians and the wanted stars go up. Shoot cops or fire a gun in public and witnesses call it in. At 2 stars police come on foot; at 3 stars they open fire. Break line of sight and the heat bar fills until the stars cool off. Buy ammo and armour at the cyan <em>GUNS</em> kiosk near your spawn, or grab pickups on the street.
-            </div>
-            <div className="row options-row">
-              <button className="btn ghost" onClick={toggleQuality}>
-                Graphics: {quality === 'high' ? 'High (shadows + glow)' : 'Low (faster)'}
-              </button>
-              <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ music: !g.settings.music }))}>
-                Music: {ui.settings.music ? 'On' : 'Off'}
-              </button>
-              <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ audio: !g.settings.audio }))}>
-                Sound: {ui.settings.audio ? 'On' : 'Off'}
-              </button>
-              <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ blood: !g.settings.blood }))}>
-                Blood: {ui.settings.blood ? 'On' : 'Off'}
-              </button>
-              <button className="btn ghost" onClick={() => pauseAction((g) => g.updateSettings({ aiNpc: !g.settings.aiNpc }))}>
-                AI mode: {aiLabel()}
-              </button>
+              <b>Tips:</b> steal a car with <em>F</em> and press <em>M</em> for a job. Click to shoot. Hold right click to aim, <em>R</em> to reload and <em>C</em> to crouch behind cover. Shoot or run over pedestrians and the wanted stars go up. Shoot cops or fire a gun in public and witnesses call it in. At 2 stars police come on foot; at 3 stars they open fire. Break line of sight and the heat bar fills until the stars cool off. Buy ammo and armour at the cyan <em>GUNS</em> kiosk near your spawn, or grab pickups on the street. Press <em>N</em> for the city map and click to plot a GPS route. The job phone also sells cars and properties.
             </div>
             <div className="panel-note ai-option-note">
               AI mode loads a small local model (about 300-400 MB, once) for free-form NPC talk and reactions. Off by default. With it off, NPCs use short scripted lines. Voice input uses the browser Web Speech API when available; typing always works.
             </div>
-            <div className="row options-row" style={{ maxWidth: '420px', margin: '0 auto 10px' }}>
-              <label className="vol-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', opacity: 0.9 }}>
-                  <span>Volume</span>
-                  <input type="range" min={0} max={100} value={Math.round((ui.settings.volume ?? 0.7) * 100)} onChange={(e) => setVolume(Number(e.target.value) / 100)} style={{ flex: 1, accentColor: '#ff4fa3' }} />
-                  <span style={{ width: '2.4em', textAlign: 'right' }}>{Math.round((ui.settings.volume ?? 0.7) * 100)}%</span>
-                </label>
-            </div>
             <div className="menu-buttons compact center">
-              <button className="btn primary" onClick={back}>
+              <button type="button" className="btn primary" onClick={back}>
                 Back <small>Esc</small>
               </button>
             </div>

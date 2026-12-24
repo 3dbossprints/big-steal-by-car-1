@@ -29,10 +29,16 @@ export class GameAudio {
   musicOn = true;
   /** Master volume 0..1 (settings). */
   masterVolume = 0.7;
+  /** Radio: 0 = off, 1..3 = stations (see RADIO_STATIONS). */
+  station = 1;
+  stationOn = true;
   private musicTimer = 0;
   private musicStep = 0;
   private musicGain: GainNode | null = null;
   private started = false;
+  private sfx = new Map<string, AudioBuffer>();
+  private voiceSrc: AudioBufferSourceNode | null = null;
+  private voiceGain: GainNode | null = null;
 
   init() {
     if (this.ctx) {
@@ -152,10 +158,92 @@ export class GameAudio {
       this.musicGain = ctx.createGain();
       this.musicGain.gain.value = 0.11;
       this.musicGain.connect(this.master);
+      this.voiceGain = ctx.createGain();
+      this.voiceGain.gain.value = 0.95;
+      this.voiceGain.connect(this.master);
       this.started = true;
+      // preloaded WAV clips: UI click and station jingles
+      for (const name of ['ui-click', 'radio-neon', 'radio-sunset', 'radio-static']) void this.loadSfx(name);
     } catch (e) {
       console.warn('[GVH] audio unavailable', e);
       this.ctx = null;
+    }
+  }
+
+  /** Fetch and decode one of the preloaded WAV clips (best effort). */
+  private async loadSfx(name: string) {
+    if (this.sfx.has(name) || !this.ctx) return;
+    try {
+      const res = await fetch(`/audio/${name}.wav`, { cache: 'default' });
+      if (!res.ok) return;
+      const buf = await res.arrayBuffer();
+      const audio = await this.ctx.decodeAudioData(buf);
+      this.sfx.set(name, audio);
+    } catch {
+      /* clip unavailable: the synth fallback still works */
+    }
+  }
+
+  /** Play a decoded WAV clip through the master volume. */
+  private playSfx(name: string, gain = 1): boolean {
+    const buf = this.sfx.get(name);
+    if (!buf || !this.on || !this.master || !this.ctx || !this.voiceGain) return false;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.value = gain;
+      src.connect(g);
+      g.connect(this.master);
+      src.start();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Play a generated voice clip (mono PCM) through the master volume. */
+  playPcm(pcm: Float32Array, rate: number, gain = 1): void {
+    if (!this.ctx) this.init();
+    const ctx = this.ctx;
+    if (!ctx || !this.voiceGain || !this.on) return;
+    try {
+      this.stopPcm();
+      const buf = ctx.createBuffer(1, pcm.length, rate);
+      buf.copyToChannel(pcm as any, 0);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      src.connect(g);
+      g.connect(this.voiceGain);
+      src.onended = () => {
+        if (this.voiceSrc === src) this.voiceSrc = null;
+      };
+      this.voiceSrc = src;
+      src.start();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  stopPcm(): void {
+    if (this.voiceSrc) {
+      try {
+        this.voiceSrc.stop();
+      } catch {
+        /* already stopped */
+      }
+      this.voiceSrc = null;
+    }
+  }
+
+  setRadio(station: number, on: boolean, jingle = false): void {
+    this.station = Math.max(0, Math.min(RADIO_STATIONS.length - 1, Math.floor(station)));
+    this.stationOn = on;
+    if (jingle && on) {
+      const st = RADIO_STATIONS[this.station];
+      if (st && st.sfx) this.playSfx(st.sfx, 0.9);
     }
   }
 
@@ -251,12 +339,14 @@ export class GameAudio {
         this.blip(base * 1.26, 0.42, 'square', 0.012);
       }
     }
-    if (this.on && this.musicOn) {
+    if (this.on && this.musicOn && this.stationOn && this.station > 0) {
       this.musicTimer -= dt;
       if (this.musicTimer <= 0) {
-        this.musicTimer = 0.26;
+        this.musicTimer = RADIO_STATIONS[this.station].step;
         this.playStep();
       }
+    } else if (this.musicTimer > 0) {
+      this.musicTimer = 0;
     }
   }
 
@@ -264,13 +354,7 @@ export class GameAudio {
     const ctx = this.ctx;
     if (!ctx || !this.musicGain) return;
     const t = ctx.currentTime + 0.01;
-    // Am - F - C - G, 8 steps each
-    const roots = [220, 174.61, 261.63, 196];
-    const chord = [0, 3, 7, 12];
-    const step = this.musicStep % 32;
-    const bar = Math.floor(step / 8);
-    const root = roots[bar];
-    const note = (n: number) => root * Math.pow(2, n / 12);
+    const station = Math.max(1, Math.min(RADIO_STATIONS.length - 1, this.station));
     const mk = (freq: number, type: OscillatorType, dur: number, gain: number, cutoff: number, when = 0) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
@@ -288,10 +372,48 @@ export class GameAudio {
       o.start(t + when);
       o.stop(t + when + dur + 0.05);
     };
-    const inBar = step % 8;
-    if (inBar % 2 === 0) mk(root / 2, 'sawtooth', 0.34, 0.5, 340);
-    if (inBar === 0 || inBar === 3 || inBar === 6) mk(note(chord[(inBar + bar) % 4]) * 2, 'triangle', 0.3, 0.22, 1900);
-    if (inBar === 4 || inBar === 7) mk(note(chord[(bar + 1) % 4] + 12) * 2, 'square', 0.2, 0.07, 2400);
+    const note = (root: number, n: number) => root * Math.pow(2, n / 12);
+    if (station === 1) {
+      // Neon FM: upbeat synthwave arp (Am - F - C - G, 8 steps each)
+      const roots = [220, 174.61, 261.63, 196];
+      const chord = [0, 3, 7, 12];
+      const step = this.musicStep % 32;
+      const bar = Math.floor(step / 8);
+      const root = roots[bar];
+      const inBar = step % 8;
+      if (inBar % 2 === 0) mk(root / 2, 'sawtooth', 0.34, 0.5, 340);
+      if (inBar === 0 || inBar === 3 || inBar === 6) mk(note(root, chord[(inBar + bar) % 4]) * 2, 'triangle', 0.3, 0.22, 1900);
+      if (inBar === 4 || inBar === 7) mk(note(root, chord[(bar + 1) % 4] + 12) * 2, 'square', 0.2, 0.07, 2400);
+    } else if (station === 2) {
+      // Sunset Radio: slow mellow chords (Dm - Bb - F - C)
+      const roots = [146.83, 116.54, 174.61, 130.81];
+      const chord = [0, 4, 7, 11];
+      const step = this.musicStep % 16;
+      const bar = Math.floor(step / 4);
+      const root = roots[bar];
+      if (step % 4 === 0) {
+        mk(root / 2, 'sine', 1.3, 0.5, 420);
+        mk(note(root, chord[0]) * 2, 'sine', 1.6, 0.2, 1800);
+        mk(note(root, chord[1]) * 2, 'sine', 1.5, 0.14, 1600);
+        mk(note(root, chord[2]) * 2, 'triangle', 1.4, 0.12, 2000);
+      }
+      if (step % 4 === 2) mk(note(root, chord[3]) * 4, 'triangle', 0.5, 0.08, 2600);
+    } else {
+      // Static 98: gritty rock power chords (E - G - A - D)
+      const roots = [82.41, 98, 110, 73.42];
+      const step = this.musicStep % 32;
+      const bar = Math.floor(step / 8);
+      const root = roots[bar];
+      const inBar = step % 8;
+      if (inBar === 0 || inBar === 3 || inBar === 4 || inBar === 6) {
+        const dur = inBar === 4 ? 0.4 : 0.18;
+        mk(root * 2, 'sawtooth', dur, 0.38, 1100);
+        mk(note(root, 7) * 2, 'sawtooth', dur, 0.24, 1200);
+        mk(root, 'square', dur, 0.3, 260);
+      }
+      if (inBar % 2 === 0) mk(52, 'sine', 0.14, 0.5, 180);
+      if (inBar === 2 || inBar === 5 || inBar === 7) mk(6400, 'square', 0.03, 0.03, 9000);
+    }
     this.musicStep++;
   }
 
@@ -375,7 +497,7 @@ export class GameAudio {
   }
 
   click() {
-    this.blip(740, 0.05, 'triangle', 0.12);
+    if (!this.playSfx('ui-click', 0.8)) this.blip(740, 0.05, 'triangle', 0.12);
   }
 
   /** Short noise burst used for gunshots, impacts and punches. */
@@ -454,3 +576,11 @@ export class GameAudio {
     this.blip(1180, 0.09, 'triangle', 0.14, 1560);
   }
 }
+
+/** Radio stations: 0 = off, 1..3 = music stations with an original station ident. */
+export const RADIO_STATIONS: { name: string; tagline: string; sfx: string | null; step: number }[] = [
+  { name: 'Radio Off', tagline: 'No music', sfx: null, step: 0.3 },
+  { name: 'Neon FM 103.9', tagline: 'synthwave drive', sfx: 'radio-neon', step: 0.24 },
+  { name: 'Sunset Radio 87.6', tagline: 'slow city soul', sfx: 'radio-sunset', step: 0.42 },
+  { name: 'Static 98.1', tagline: 'garage rock', sfx: 'radio-static', step: 0.19 },
+];

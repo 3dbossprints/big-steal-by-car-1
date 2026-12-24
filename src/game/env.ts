@@ -43,16 +43,16 @@ const NIGHT: Omit<EnvKey, 'h'> = {
 };
 
 const DAY: Omit<EnvKey, 'h'> = {
-  top: [38, 104, 200],
-  mid: [96, 160, 225],
-  hor: [220, 205, 190],
-  gnd: [60, 62, 74],
-  sun: [255, 240, 214],
-  sunI: 1.8,
-  hemi: 1.02,
+  top: [26, 98, 204],
+  mid: [88, 168, 236],
+  hor: [196, 224, 244],
+  gnd: [72, 80, 96],
+  sun: [255, 246, 226],
+  sunI: 2.0,
+  hemi: 1.1,
   night: 0,
-  fog: 0.00058,
-  amb: [70, 78, 96],
+  fog: 0.00042,
+  amb: [78, 88, 108],
 };
 
 const KEYS: EnvKey[] = [
@@ -263,8 +263,8 @@ export class Environment {
     this.sunGlow.applyFog = false;
     this.sunGlow.scaling.setAll(420);
 
-    this.state = Environment.compute(18.1);
-    this.apply(18.1, true);
+    this.state = Environment.compute(10.5);
+    this.apply(10.5, true);
   }
 
   static compute(hour: number): EnvState {
@@ -351,7 +351,7 @@ export class Environment {
       const car = createEnvCube(this.scene, st.top, st.hor, st.gnd, st.sun, 0.72);
       road.level = 0.34;
       water.level = 0.95;
-      car.level = 0.42;
+      car.level = 0.58;
       const old = this.envCubes;
       this.envCubes = [road, water, car];
       this.onCubes?.(road, water, car);
@@ -502,14 +502,14 @@ export class Environment {
     this.sunGlow.setEnabled(sd.y > -0.12);
     if (visible) {
       this.sunMesh.position.set(this.focus.x + sd.x * 1100, sd.y * 1100, this.focus.z + sd.z * 1100);
-      const k = 3.2;
+      const k = 2.2;
       this.sunMat.emissiveColor.set((st.sun[0] / 255) * k, (st.sun[1] / 255) * k, (st.sun[2] / 255) * k);
     }
     if (sd.y > -0.12) {
       this.sunGlow.position.set(this.focus.x + sd.x * 1040, sd.y * 1040, this.focus.z + sd.z * 1040);
-      const gk = 1.5 + st.sunI * 0.35;
+      const gk = 1.05 + st.sunI * 0.25;
       this.sunGlowMat.emissiveColor.set((st.sun[0] / 255) * gk, (st.sun[1] / 255) * gk, (st.sun[2] / 255) * gk);
-      const gs = 360 + st.sunI * 120;
+      const gs = 300 + st.sunI * 90;
       this.sunGlow.scaling.setAll(gs);
     }
     if (force) {

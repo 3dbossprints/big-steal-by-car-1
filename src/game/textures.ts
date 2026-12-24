@@ -692,7 +692,7 @@ export function createRoadTextures(scene: Scene): RoadTextures {
   road.g.fillRect(0, Math.round(S * 0.63), S, 1);
   manhole(road.g, Math.round(S * 0.6), Math.round(S * 0.3), 17);
   // white edge lines
-  road.g.fillStyle = 'rgba(200,200,194,0.55)';
+  road.g.fillStyle = 'rgba(224,224,216,0.8)';
   road.g.fillRect(Math.round(S * 0.035), 0, 6, S);
   road.g.fillRect(Math.round(S * 0.965) - 6, 0, 6, S);
   wearMark(road.g, Math.round(S * 0.035), 0, 6, S, BASE, rng);
@@ -700,14 +700,14 @@ export function createRoadTextures(scene: Scene): RoadTextures {
   // dashed lane separators (two dashes per 16 m tile)
   for (const u of [0.27, 0.73]) {
     const x = Math.round(S * u) - 3;
-    road.g.fillStyle = 'rgba(204,204,198,0.58)';
+    road.g.fillStyle = 'rgba(228,228,220,0.84)';
     road.g.fillRect(x, Math.round(S * 0.04), 6, Math.round(S * 0.27));
     road.g.fillRect(x, Math.round(S * 0.54), 6, Math.round(S * 0.27));
     wearMark(road.g, x, Math.round(S * 0.04), 6, Math.round(S * 0.27), BASE, rng);
     wearMark(road.g, x, Math.round(S * 0.54), 6, Math.round(S * 0.27), BASE, rng);
   }
   // double yellow centre line
-  road.g.fillStyle = 'rgba(200,150,44,0.8)';
+  road.g.fillStyle = 'rgba(236,178,48,0.95)';
   road.g.fillRect(Math.round(S * 0.487), 0, 5, S);
   road.g.fillRect(Math.round(S * 0.513) - 5, 0, 5, S);
   wearMark(road.g, Math.round(S * 0.487), 0, 5, S, BASE, rng);
@@ -723,7 +723,7 @@ export function createRoadTextures(scene: Scene): RoadTextures {
   const gap = 34;
   for (let i = 0; i < 8; i++) {
     const p = Math.round(26 + i * (stripeW + gap));
-    junc.g.fillStyle = 'rgba(206,206,200,0.6)';
+    junc.g.fillStyle = 'rgba(228,228,220,0.86)';
     // top and bottom crossings (stripes run along Z)
     junc.g.fillRect(p, 14, stripeW, band);
     junc.g.fillRect(p, S - band - 14, stripeW, band);
@@ -732,7 +732,7 @@ export function createRoadTextures(scene: Scene): RoadTextures {
     junc.g.fillRect(S - band - 14, p, band, stripeW);
   }
   // stop bars just outside each zebra
-  junc.g.fillStyle = 'rgba(200,200,194,0.5)';
+  junc.g.fillStyle = 'rgba(224,224,216,0.82)';
   junc.g.fillRect(0, 84, S / 2, 9);
   junc.g.fillRect(S / 2, S - 93, S / 2, 9);
   junc.g.fillRect(84, S / 2, 9, S / 2);
