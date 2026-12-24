@@ -16,7 +16,7 @@ export interface MapMarker {
   color: string;
 }
 
-export type LandmarkKind = 'store' | 'job' | 'police' | 'docks' | 'park';
+export type LandmarkKind = 'store' | 'job' | 'police' | 'docks' | 'park' | 'dealer' | 'property' | 'propertyOwned';
 
 export interface MapLandmark {
   x: number;
@@ -40,6 +40,10 @@ export interface MapInput {
   buildings: BuildingInfo[];
   time: number;
   range: number;
+  /** GPS route (world points from the player to the target). */
+  route?: { x: number; z: number }[] | null;
+  routeTarget?: { x: number; z: number } | null;
+  district?: string;
 }
 
 const LANDMARK_STYLE: Record<string, { color: string; text: string }> = {
@@ -48,6 +52,9 @@ const LANDMARK_STYLE: Record<string, { color: string; text: string }> = {
   police: { color: '#3b82ff', text: 'P' },
   docks: { color: '#28c7d8', text: 'D' },
   park: { color: '#5bd66f', text: 'T' },
+  dealer: { color: '#ff9f43', text: 'M' },
+  property: { color: '#f4e04d', text: 'H' },
+  propertyOwned: { color: '#9dff6b', text: '$' },
 };
 
 const COLORS: Record<string, string> = {
@@ -84,13 +91,18 @@ export class Minimap {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, S, S);
     g.save();
+    // dark rounded map tile (Bayday-style rounded square, not a circle)
+    const radius = 40;
     g.beginPath();
-    g.arc(R, R, R - 3, 0, Math.PI * 2);
+    g.roundRect(2, 2, S - 4, S - 4, radius);
     g.clip();
-    // background: water / far land
-    g.fillStyle = '#07101f';
+    // background: water / far land with a soft top-light gradient
+    const bg = g.createLinearGradient(0, 0, 0, S);
+    bg.addColorStop(0, '#101728');
+    bg.addColorStop(1, '#070a13');
+    g.fillStyle = bg;
     g.fillRect(0, 0, S, S);
-    const scale = (R - 6) / m.range;
+    const scale = (R - 4) / m.range;
     // mirrored X: screen right = world -X, screen down = world +Z
     const sx = (wx: number) => R - (wx - m.px) * scale;
     const sy = (wz: number) => R + (wz - m.pz) * scale;
@@ -101,29 +113,29 @@ export class Minimap {
     };
 
     // city land
-    g.fillStyle = '#12131c';
+    g.fillStyle = '#151b2b';
     rect(-(HALF + 8), HALF + 8, -(HALF + 8), HALF + 8);
 
     // park block (green) - block (2,4)
-    g.fillStyle = '#173a25';
+    g.fillStyle = '#183f2b';
     rect(-HALF + 2 * P + 12, -HALF + 3 * P - 12, -HALF + 4 * P + 12, -HALF + 5 * P - 12);
 
     // outer highway loop + the two axis connectors
-    g.fillStyle = '#4a5068';
+    g.fillStyle = '#5a6288';
     const hi = HIGHWAY_IN;
     const ho = HIGHWAY_OUT;
     rect(-ho, ho, -ho, -hi);
     rect(-ho, ho, hi, ho);
     rect(-ho, -hi, -hi, hi);
     rect(hi, ho, -hi, hi);
-    g.fillStyle = '#3a3f55';
+    g.fillStyle = '#3c4364';
     rect(-8, 8, -(hi + 4), -HALF);
     rect(-8, 8, HALF, hi + 4);
     rect(-(hi + 4), -HALF, -8, 8);
     rect(HALF, hi + 4, -8, 8);
     // main grid streets
-    g.strokeStyle = '#3a3f55';
-    g.lineWidth = Math.max(3, 16 * scale);
+    g.strokeStyle = '#414969';
+    g.lineWidth = Math.max(4, 18 * scale);
     g.beginPath();
     for (let k = 0; k < NODES; k++) {
       const c = nodePos(k);
@@ -140,7 +152,7 @@ export class Minimap {
     }
     g.stroke();
     // centre line hint on main roads
-    g.strokeStyle = 'rgba(255,205,90,0.22)';
+    g.strokeStyle = 'rgba(255,205,90,0.26)';
     g.lineWidth = 1;
     g.beginPath();
     for (let k = 0; k < NODES; k++) {
@@ -156,12 +168,12 @@ export class Minimap {
     for (let i = 0; i < m.buildings.length; i++) {
       const b = m.buildings[i];
       if (b.maxX < m.px - m.range - 20 || b.minX > m.px + m.range + 20 || b.maxZ < m.pz - m.range - 20 || b.minZ > m.pz + m.range + 20) continue;
-      g.fillStyle = b.h > 60 ? '#3a4568' : '#262a3d';
+      g.fillStyle = b.h > 60 ? '#3a4a78' : '#242b44';
       rect(b.minX, b.maxX, b.minZ, b.maxZ);
     }
 
     // peds (tiny dots)
-    g.fillStyle = 'rgba(220,220,235,0.55)';
+    g.fillStyle = 'rgba(220,220,235,0.45)';
     for (let i = 0; i < m.peds.length; i++) {
       const p = m.peds[i];
       const x = sx(p.x);
@@ -183,17 +195,33 @@ export class Minimap {
         g.arc(x, y, 4.2, 0, Math.PI * 2);
         g.fill();
       } else if (!c.isPlayer) {
-        g.fillStyle = c.wrecked ? '#3a3a44' : c.role === 'traffic' ? '#8f97b3' : '#5f6788';
+        g.fillStyle = c.wrecked ? '#3a3a44' : c.role === 'traffic' ? '#9aa3c4' : '#69739a';
         g.fillRect(x - 2, y - 2, 4, 4);
       }
     }
 
-    // landmark layer (store, job, police, docks, park) clamped to the rim
-    for (let i = 0; i < m.landmarks.length; i++) {
-      const lm = m.landmarks[i];
-      const style = LANDMARK_STYLE[lm.kind] ?? LANDMARK_STYLE.store;
-      let x = sx(lm.x);
-      let y = sy(lm.z);
+    // GPS route: pink line with a soft glow, then the destination pin
+    if (m.route && m.route.length > 1) {
+      g.save();
+      g.strokeStyle = '#ff3d8b';
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.shadowColor = 'rgba(255,61,139,0.9)';
+      g.shadowBlur = 8;
+      g.lineWidth = 4.5;
+      g.beginPath();
+      g.moveTo(sx(m.px), sy(m.pz));
+      for (let i = 1; i < m.route.length; i++) g.lineTo(sx(m.route[i].x), sy(m.route[i].z));
+      g.stroke();
+      g.shadowBlur = 0;
+      g.strokeStyle = '#ffb3d6';
+      g.lineWidth = 1.6;
+      g.stroke();
+      g.restore();
+    }
+    if (m.routeTarget) {
+      let x = sx(m.routeTarget.x);
+      let y = sy(m.routeTarget.z);
       const dx = x - R;
       const dy = y - R;
       const d = Math.hypot(dx, dy);
@@ -202,11 +230,39 @@ export class Minimap {
         x = R + (dx / d) * maxD;
         y = R + (dy / d) * maxD;
       }
+      const pulse = 1 + Math.sin(m.time * 5) * 0.14;
+      g.fillStyle = '#ff3d8b';
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(x, y, 5.5 * pulse, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(x, y, 1.8, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // landmark layer (store, job, police, docks, park, dealer, properties) clamped to the rim
+    for (let i = 0; i < m.landmarks.length; i++) {
+      const lm = m.landmarks[i];
+      const style = LANDMARK_STYLE[lm.kind] ?? LANDMARK_STYLE.store;
+      let x = sx(lm.x);
+      let y = sy(lm.z);
+      const dx = x - R;
+      const dy = y - R;
+      const d = Math.hypot(dx, dy);
+      const maxD = R - 18;
+      if (d > maxD && d > 0.001) {
+        x = R + (dx / d) * maxD;
+        y = R + (dy / d) * maxD;
+      }
       g.fillStyle = style.color;
-      g.strokeStyle = 'rgba(6,8,16,0.85)';
+      g.strokeStyle = 'rgba(6,8,16,0.9)';
       g.lineWidth = 1.5;
       g.beginPath();
-      g.roundRect(x - 6, y - 6, 12, 12, 3);
+      g.roundRect(x - 6.5, y - 6.5, 13, 13, 4);
       g.fill();
       g.stroke();
       g.fillStyle = '#08101c';
@@ -221,11 +277,10 @@ export class Minimap {
       const mk = m.markers[i];
       let x = sx(mk.x);
       let y = sy(mk.z);
-      // clamp to the rim so the marker is always visible
       const dx = x - R;
       const dy = y - R;
       const d = Math.hypot(dx, dy);
-      const maxD = R - 14;
+      const maxD = R - 16;
       let onRim = false;
       if (d > maxD) {
         x = R + (dx / d) * maxD;
@@ -263,20 +318,26 @@ export class Minimap {
     g.restore();
     g.restore();
 
-    // rim + north marker
-    g.strokeStyle = 'rgba(255,255,255,0.22)';
+    // rounded rim
+    g.strokeStyle = 'rgba(255,255,255,0.2)';
     g.lineWidth = 2;
     g.beginPath();
-    g.arc(R, R, R - 3, 0, Math.PI * 2);
+    g.roundRect(2, 2, S - 4, S - 4, radius);
     g.stroke();
-    g.fillStyle = '#0b0618';
+    // north marker, top-right corner
+    const nx = S - 27;
+    const ny = 27;
+    g.fillStyle = 'rgba(9,7,20,0.92)';
+    g.strokeStyle = 'rgba(255,255,255,0.28)';
+    g.lineWidth = 1.5;
     g.beginPath();
-    g.arc(R, 12, 9, 0, Math.PI * 2);
+    g.arc(nx, ny, 11, 0, Math.PI * 2);
     g.fill();
+    g.stroke();
     g.fillStyle = '#ff7ab8';
-    g.font = 'bold 11px Arial, sans-serif';
+    g.font = 'bold 12px Arial, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('N', R, 12.5);
+    g.fillText('N', nx, ny + 0.5);
   }
 }

@@ -59,6 +59,7 @@ export const GameExtras2 = {
     this.audio.soundOn = this.settings.audio;
     this.audio.musicOn = this.settings.music;
     this.audio.setMasterVolume(this.settings.volume ?? 0.7);
+    if (this.pass6ApplySettings) this.pass6ApplySettings();
   },
 
   updateSettings(this: any, patch: Partial<Settings>) {
@@ -67,6 +68,7 @@ export const GameExtras2 = {
     if (this.fx) this.fx.bloodEnabled = this.settings.blood;
     if (patch.quality && this.engine?.setPostQuality) this.engine.setPostQuality(patch.quality);
     if (this.syncAiSetting) this.syncAiSetting();
+    if (this.pass6ApplySettings) this.pass6ApplySettings();
     this.saveNow(false);
     this.pushHud(true);
   },
@@ -78,7 +80,18 @@ export const GameExtras2 = {
       const st = this.arsenal[id];
       ammo[id] = { clip: st.clip, reserve: st.reserve, owned: st.owned };
     }
-    const data: SaveData = { v: 1, money: this.money, stats: this.stats, settings: this.settings, clock: this.clock, armour: this.armour, ammo };
+    const data: SaveData = {
+      v: 1,
+      money: this.money,
+      stats: this.stats,
+      settings: this.settings,
+      clock: this.clock,
+      armour: this.armour,
+      ammo,
+      ownedVehicles: [...(this.ownedVehicles ?? [])],
+      properties: [...(this.ownedProperties ?? [])],
+      route: this.routeTarget ? { x: this.routeTarget.x, z: this.routeTarget.z } : null,
+    };
     if (writeSave(data)) {
       this.hasSave = true;
       this.savedMoney = this.money;
@@ -140,6 +153,8 @@ export const GameExtras2 = {
       heli: !!(this.heli && this.heli.active),
       tyreFlats: this.tyreFlats ?? 0,
       pursuitCops: this.pursuitCops ?? 0,
+      pass6: this.pass6Debug ? this.pass6Debug() : null,
+      loadInfo: this.loadInfo ? { ...this.loadInfo, failed: [...(this.loadInfo.failed || [])] } : null,
       rain: Math.round((this.world?.weather?.rain ?? 0) * 100) / 100,
       gfx: this.engine?.stats ? this.engine.stats() : null,
       highFps: Math.round(1000 / Math.max(1, this.perfSim + this.perfRender + this.perfEnv + this.perfView + this.perfWorld)),
@@ -286,6 +301,10 @@ export const GameExtras2 = {
 
   frame(this: any) {
     const now = performance.now();
+    // frame cap: skip this tick entirely when the next frame would come too soon
+    const cap = Number(this.settings?.frameCap ?? 0);
+    if (cap > 0 && this.ready && this.lastFrameAt && now - this.lastFrameAt < 1000 / cap - 1.5) return;
+    this.lastFrameAt = now;
     let dt = (now - this.lastT) / 1000;
     this.lastT = now;
     if (!(dt > 0)) dt = 0.016;
@@ -312,9 +331,10 @@ export const GameExtras2 = {
       this.downTimer -= dt;
       if (this.downTimer <= 0) this.respawnAfterDown();
     }
-    if (this.screen !== 'paused' && this.screen !== 'jobs' && this.screen !== 'controls') this.fx?.update(dt);
+    const frozen = this.screen === 'paused' || this.screen === 'jobs' || this.screen === 'controls' || this.screen === 'map';
+    if (!frozen) this.fx?.update(dt);
     const tA = performance.now();
-    if (this.screen !== 'paused' && this.screen !== 'jobs' && this.screen !== 'controls') {
+    if (!frozen) {
       this.clock = (this.clock + (dt * 24) / DAY_LENGTH) % 24;
       const fx = this.screen === 'playing' ? this.px() : 40;
       const fz = this.screen === 'playing' ? this.pz() : 40;
@@ -346,7 +366,7 @@ export const GameExtras2 = {
       this.hudTimer = 0;
     }
     // menus sit on top of a frozen frame: skip rendering so the overlay stays responsive
-    if (this.screen === 'paused' || this.screen === 'jobs' || this.screen === 'controls') {
+    if (frozen) {
       this.input.endFrame();
       return;
     }
@@ -425,9 +445,10 @@ export const GameExtras2 = {
       }
     }
 
-    // ---- mouse look
-    const mdx = input.mouseDX;
-    const mdy = input.mouseDY;
+    // ---- mouse look (settings sensitivity scales the mouse delta)
+    const sens = clamp(Number(this.settings.sensitivity ?? 1), 0.3, 2.5);
+    const mdx = input.mouseDX * sens;
+    const mdy = input.mouseDY * sens;
     if (this.carObj) {
       if (mdx || mdy) {
         this.camOrbit += mdx * 0.0032;
@@ -466,6 +487,14 @@ export const GameExtras2 = {
     }
     if (input.wasPressed('KeyT')) {
       this.tryTalk();
+      this.hudDirty = true;
+    }
+    if (input.wasPressed('KeyN')) {
+      this.openMap(false);
+      return;
+    }
+    if (input.wasPressed('KeyB')) {
+      this.cycleRadio();
       this.hudDirty = true;
     }
     if (input.wasPressed('KeyZ')) {
@@ -609,6 +638,7 @@ export const GameExtras2 = {
     };
     this.peds.update(dt, this.player.x, this.player.z, nearFast, director, this.time);
     this.perfLod(dt);
+    this.pass6Tick(dt);
     this.updatePickups(dt);
     this.updateCash(dt);
 

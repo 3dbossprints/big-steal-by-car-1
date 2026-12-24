@@ -21,8 +21,8 @@ Click **Play**, then click the game view to capture the mouse. The first load fe
 
 ## Quality options
 
-- `http://localhost:3000/?quality=low` — lighter mode: 0.85 render scale, lighter bloom, 1024 shadow map, fewer pedestrians/cars.
-- `http://localhost:3000/?quality=high` — full look: 1.0 render scale, bloom, 2048 shadow map, more people and traffic.
+- `http://localhost:3000/?quality=low` — lighter mode: 0.85 render scale, lighter bloom, 1024 shadow map, fewer pedestrians/cars, 31 preload files.
+- `http://localhost:3000/?quality=high` — full look: 1.0 render scale, bloom, 2048 shadow map, more people and traffic, 35 preload files.
 - You can also switch graphics between **Low** and **High** in **Esc → Controls & Options**. The choice is saved with your settings.
 - Quality scales automatically if the frame rate drops, so low-end laptops stay playable.
 
@@ -43,7 +43,9 @@ Click **Play**, then click the game view to capture the mouse. The first load fe
 | `F` | Enter or steal the nearest car |
 | `E` | Get out of the car · buy ammo or armour at the GUNS kiosk |
 | `H` | Horn |
-| `M` | Job phone (delivery, theft, race, getaway, robbery, hit job) |
+| `M` | Job phone: Jobs · Garage (Sunset Motors) · Property |
+| `N` | Full city map: click anywhere to plot a road-following GPS route |
+| `B` | Next radio station (Neon FM 103.9 · Sunset Radio 87.6 · Static 98.1 · Off) |
 | `T` | Talk to a nearby pedestrian (opens the dialogue panel) |
 | `Z` | Minimap zoom: near / far / street |
 | `V` | Change the player outfit |
@@ -59,6 +61,73 @@ The GUNS kiosk is beside the spawn point. Walk up to it and press `E` to refill 
 - **Police:** wanted stars, patrol cars, spike strips, roadblocks, PIT/block tactics, helicopter, foot officers.
 - **Gameplay:** jobs via the phone, weapon wheel and four weapons, pickups, cash, minimap with zoom and landmarks, save/load, pause and controls menu.
 - **Effects:** muzzle flashes, tracers, shell casings, sparks, blood/debris decals, skid marks, light grey tyre smoke during drifts, grey damage smoke and flames on hurt/wrecked cars, explosions.
+- **Pass 6 additions:** full preload loading screen, full city map with click-to-plot GPS (pink line on the map and minimap, chevrons on the road), Sunset Motors car shop (6 cars to own and call out), 3 rent properties ($12k–$40k, rent every 30 s), 3-station radio with synth music and station idents, settings for mouse sensitivity / frame cap (30/60/120/Off) / radio / local AI voice, and a local neural voice for AI NPC replies and barks.
+
+## Loading screen (pass 6)
+
+The loading screen is a real preload. It lists every local file the game needs for the chosen quality and downloads all of them before the world is built, with a progress bar, percent, `X / Y files loaded · Z MB` and the current file name. Nothing is fetched lazily after you press Play.
+
+| Mode | Files | Bytes (measured) |
+| --- | --- | --- |
+| Low (`?quality=low`), AI voice off | 31 | 5.2 MB (7 car models + colormap, 4 people models, 4 PBR texture sets, map JSON, road/loading/radio WAVs, font) |
+| High (`?quality=high`), AI voice off | 35 | ~22 MB (adds 4 people models and 4k texture variants) |
+| AI mode was on before (voice pack added) | +18 | +~43 MB WebGPU / +~68 MB CPU (Phonon 31M + 8 voices) |
+
+- Title: Boldonse **GVH** badge and "Great Vehicle Heist", sunset city art drawn in CSS (original, no images), stage line ("Loading Sunset City…", "Building the streets…", "Waking up the voices…"), rotating tips, loading music (original 20 s loop, `/audio/loading-music.wav`) with mute button and volume slider (remembered in `localStorage`).
+- **If a required file fails:** the download stops, the panel lists the failed file(s) with the reason, and offers **Retry download** and **Continue anyway**. Optional voice-pack failures only show a warning line and the game uses the browser voice.
+- **Verified:** blocking `sedan.glb` shows the error panel with 1 failed file; Retry then reaches the title screen. With `gvh-ai-model-downloaded=1` and AI mode on in the save, the loading screen adds the 18 Phonon files (49 files total) and fetches them before the world builds; with AI mode off, no Hugging Face request is made (also checked by pass 4).
+
+## Local AI voice (Phonon 31M, pass 6)
+
+- **Engine:** [Phonon 31M English](https://huggingface.co/onnx-community/phonon-31m-en-ONNX) (Apache-2.0, 24 kHz mono, 8 chosen voices out of 165) run through **transformers.js 4.3.2** `text-to-speech` (WebGPU `q4f16` first, CPU `q4` fallback). It is the same library version family as AI mode but loaded from its own CDN URL (`@huggingface/transformers@4.3.2`) so AI mode stays on 3.7.6.
+- **Size:** ~43 MB on WebGPU (`q4f16`), ~68 MB on CPU (`q4`): model + Mimi decoder + tokenizer files + 8 voice `.bin` files.
+- **When it loads:** off by default. It loads with the loading screen only when AI mode was already enabled and the model download finished (`gvh-ai-model-downloaded=1`); otherwise it starts loading in the background the first time AI mode finishes downloading. With AI mode off, nothing is imported or fetched.
+- **How it speaks:** `NpcAi.speak()` uses `VoiceEngine.speak()` when the voice is ready and **Voice: local AI voice** is on; the clip plays through the game's master volume (`audio.playPcm`). If the voice is not ready it keeps the browser `speechSynthesis` voice. Subtitles are always shown in the dialogue box and bark bubble, with an `AI voice` tag when the local voice is used.
+- **Voices:** a deterministic pick per persona from 8 voices (4 female, 4 male) and the persona's rate, so the same pedestrian always sounds the same. Clips are cached in memory (up to 120 lines), so a repeated line plays instantly; the second call for a tested line was a cache hit (`fromCache: 1`).
+- **Cache:** the loading-screen download writes into the Cache API bucket `transformers-cache`, which transformers.js reads, so the model is not downloaded twice.
+
+### What could and could not be tested for the voice
+
+- **Verified in headless Chromium with a stubbed model pipeline:** the game path works end to end — `NpcAi.speak()` → `VoiceEngine.speak()` → synthesis call (`speaker_embeddings` set to the voice file URL) → PCM handed to `audio.playPcm(pcm, 24000)` → stats update → cached clip returned on repeat. The test ran at low settings with a fake 24 kHz mono buffer, 0 console errors.
+- **Not verified:** real Phonon synthesis and the real audio you hear. This sandbox has no WebGPU and the Hugging Face CDN ran at about **22 KB/s**, so the 43–68 MB pack would take over 30 minutes. Load time, voice quality, per-clip latency and CPU speed with the real model are unmeasured here. On a real GPU (WebGPU) the model is expected to load in seconds; a CPU-only fallback will be slower per line. Check by ear in a desktop browser: turn AI mode on, let it finish, talk to a pedestrian; first lines synthesise (a short pause), repeated lines are instant.
+
+## Measured performance (pass 6)
+
+Same setup as pass 5: 1024×576, headless Chromium with SwiftShader software rendering, engine stats sampled at the spawn/downtown view after the adaptive scaler settled. Draw calls and triangles are the reliable comparison; the headless frame rate is a software floor (frame pacing in the fresh headless shell was erratic during long screenshot runs, so the engine's own fps counter is quoted).
+
+| Mode | Pass 5 calls / tris | Pass 6 calls / tris | Headless FPS (engine) |
+| --- | --- | --- | --- |
+| Low | 624 / 642,167 | **347–461 / 549,021–572,569** | 34–60 |
+| High | 840 / 1,277,425 | **498–515 / 631,705–714,711** | 42–60 |
+
+- Draw calls and triangles went **down** (about −25% low, −40% high) even with more trees, planter trees, double-faced signs and the GPS mesh, because the adaptive quality ladder settles at a lower render scale and the new geometry is merged. The GPS route is one merged mesh (frozen world matrix) and adds no new material.
+- Cheapest path: low mode disables bloom when the adaptive ladder steps down, uses a 1024 shadow map and 0.72–0.85 render scale. High keeps 2048 shadows, bloom and full traffic.
+- Load time (unthrottled local server, headless): low **22–43 s**, high **45–70 s**, almost all of it building the city on 2 slow VM cores; the 31 local files (5.2 MB) finish in about 1 s locally. With a 200 KB/s throttle the bar advances smoothly through 8%, 25%, 52%, 74% as real files arrive.
+- With the voice pack (AI mode previously enabled) the loading screen downloads 18 more files (+43–68 MB) before the world is built, so expect a longer wait on first run after enabling AI mode; later runs reuse the `transformers-cache` copy.
+- Production bundle: 3.74 MB (1.07 MB gzipped), up from 3.69 MB (1.05 MB).
+
+## Glitches found and fixed (pass 6)
+
+| Issue | Fix |
+| --- | --- |
+| Street name signs read **mirrored** from the walk side ("EVS TSNUS") | Every sign (street name, stop, one-way) is now two back-to-back faces with flipped U on the front face and back-face culling on; verified "SUNSET AVE" reads left to right from the pavement. |
+| Asphalt and pavements looked washed-out and over-bright in day light | The per-frame wetness update forced the road material to 1.5× white; it now keeps a darker tarmac base (0.56–0.62) and pale warm pavement (0.72–0.74), with brighter lane lines, yellow centre lines and zebra crossings baked into the road textures. |
+| Floating-looking benches and bare planter boxes | Bench legs now reach the seat base, and planters carry a small trunk and two foliage spheres; street tree chance went from 60% to 85%. |
+| Loading music volume showed 0% on first visit (`Number(null) === 0`) | Volume defaults to 55% unless a stored value exists. |
+| Loading percent jumped to 100% while only 1 of 31 files had loaded | Progress is now the sum of per-file byte fractions; files without a `Content-Length` count only when finished. |
+| HUD time/district line wrapped into the GVH brand chip | `.worldline` is a single ellipsised line next to the money. |
+| Toasts could stack 6 high over the centre of the screen after a shopping spree | Capped at 4. |
+| HUD panels had `backdrop-filter` blur over the live WebGL canvas | Removed from gameplay HUD panels (kept on menus); solid translucent panels look the same and cost much less on low-end GPUs. |
+| No GPS route, no map, no owned-car/property persistence | Added map, GPS mesh, garage/property tabs, save fields `ownedVehicles`, `properties`, `route`. |
+| Old minimap was a circle clipped area in the top-right, hid landmark labels behind the rim | Rounded dark square bottom-left, route + target pin, new dealer/property badges, N marker moved to the corner so it does not cover the map. |
+
+No console errors were found in any final low/high run (verify-pass1..4 and the pass 6 tour all report 0). The only console messages are the browser's own network error logs when a file is deliberately blocked in the fallback test.
+
+## Pattern from Bayday vs original work (pass 6)
+
+- **Copied as patterns only (no assets, code, name, logo, city or music):** the loading screen layout (logo/title, progress bar, `X / Y files loaded · MB`, mute + volume, tip line), the top-left mission card with pink bar / E badge / reward / distance, the dark rounded bottom-left minimap with route/icons/N marker/distance, click-to-play start, full map with click-to-plot route and GPS line in the world, phone with jobs/garage/property, settings (volume, sensitivity, frame cap, quality preset), radio stations.
+- **Original in GVH:** Sunset City and its districts/landmarks, all vehicle and human models (Kenney/Quaternius, already in the repo), all textures, signs, shop names, mission and job text, NPC names/personas, scripted lines, the loading screen art (pure CSS skyline/sun/sea), the loading music and radio idents (generated WAVs), the three radio stations and their music, the GPS chevrons and map drawing, the Phonon voice selection and persona mapping, and the "Continue anyway" fallback.
+- **Not built:** multiplayer/online rooms, aircraft, parachutes, bikes — out of scope for this single-player pass.
 
 ## AI mode (optional, off by default)
 
@@ -117,14 +186,20 @@ First load stays small: the production bundle is about 3.69 MB (about 1.05 MB gz
 
 ```
 src/
-  App.tsx            start menu, HUD, pause, job phone, controls, AI prompt/dialogue, overlays
-  styles.css         neon UI styling + Boldonse title lockup
+  App.tsx            loading screen, start menu, HUD, pause, map, job phone, controls, AI prompt/dialogue
+  styles.css         neon UI styling + Boldonse title lockup + pass 6 loading/HUD/map styles
+  ui/CityMap.tsx     full city map canvas (click-to-plot GPS, zoom, drag-free)
   game/
     game.ts          core Game class: setup, load, weapons, gun store
     gameExtras.ts    pickups, cash, combat, missions host, session flow
     gameExtras2.ts   start/save/settings/debug, car enter/exit, frame loop and simulation
     gameExtras3.ts   police AI, wanted level, camera, HUD projection, audio mix, car FX
     gameExtras4.ts   AI NPC layer, settings sync, distance LOD/perf LOD
+    gameExtras5.ts   pass 6: map + GPS route, Sunset Motors, properties/rent, radio, voice wiring
+    catalog.ts       shared shop/property/map data and road-following route helper
+    preload.ts       real file preloader with per-file progress, Cache API and failure list
+    voice.ts         local Phonon 31M TTS engine (WebGPU/CPU), clip cache, persona voices
+    loadingMusic.ts  loading screen music element with remembered mute/volume
     aiNpc.ts         optional local AI (transformers.js) + scripted fallback lines
     police.ts        spike strips, roadblocks, PIT/block tactics, helicopter, camera shake
     weather.ts       rain streak, splash and wind-litter system with a weather cycle
@@ -165,6 +240,8 @@ The project is a static Vite build. Run `npm run build` and serve `dist/`, or pu
 - **Title font:** Boldonse — SIL Open Font License.
 - **Audio:** generated at runtime with the Web Audio API; pass 3 tracks are original procedural recordings/synth patterns.
 - **Optional AI runtime and models:** transformers.js 3.7.6 (Apache-2.0, loaded from jsDelivr at runtime); SmolLM2-360M-Instruct / ONNX conversion and all-MiniLM-L6-v2 (Apache-2.0, downloaded from the Hugging Face Hub only after consent).
+- **Local AI voice (pass 6):** Phonon 31M English (`onnx-community/phonon-31m-en-ONNX`, Apache-2.0) with transformers.js 4.3.2 (Apache-2.0, jsDelivr), downloaded only when AI mode is on.
+- **Pass 6 audio:** `public/audio/loading-music.wav`, `radio-neon.wav`, `radio-sunset.wav`, `radio-static.wav`, `ui-click.wav` are original files generated procedurally by `scripts/gen-audio.mjs`.
 - **Browser speech APIs:** Speech Synthesis and Web Speech recognition (provided by the browser; voices/recognition are device/browser services).
 
 Full model names, sources, licences and test-asset notes are in [CREDITS.md](CREDITS.md).

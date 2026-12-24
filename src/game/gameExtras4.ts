@@ -73,6 +73,8 @@ export const GameExtras4 = {
     this.aiTalkPrompt = '';
     this.talkPromptText = '';
     ai.speechOn = this.settings.audio;
+    ai.voice = this.voice ?? null;
+    ai.voiceOn = this.settings.voiceOn !== false;
     ai.onChange = () => {
       this.hudDirty = true;
       if (this.ready) this.pushHud(true);
@@ -92,6 +94,9 @@ export const GameExtras4 = {
     const ai: NpcAi | null = this.aiNpc;
     if (!ai) return;
     ai.speechOn = this.settings.audio;
+    ai.voice = this.voice ?? null;
+    ai.voiceOn = this.settings.voiceOn !== false;
+    if (this.voice) this.voice.speechOn = this.settings.audio && this.settings.voiceOn !== false && !!this.settings.aiNpc;
     if (this.settings.aiNpc) {
       if (ai.status.state === 'ready' || ai.status.state === 'loading') return;
       if (ai.status.downloaded) {
@@ -115,6 +120,12 @@ export const GameExtras4 = {
     this.settings.aiNpc = true;
     ai.speechOn = this.settings.audio;
     const p = ai.load();
+    // once the language model is ready, bring up the local voice too (no-op when already loaded)
+    void p.then((ok) => {
+      if (ok && this.settings.aiNpc && this.settings.voiceOn !== false && this.voice && !this.voice.ready) {
+        void this.voiceLoad();
+      }
+    });
     this.pushHud(true);
     return p;
   },
@@ -624,6 +635,7 @@ export const GameExtras4 = {
       thinking: d.thinking,
       source: d.source,
       canVoice: NpcAi.recognitionSupported(),
+      voice: d.line && d.source !== 'none' ? (this.voice?.ready && this.settings.voiceOn !== false ? 'local' : NpcAi.speechSupported() ? 'browser' : 'off') : 'off',
     };
   },
 };

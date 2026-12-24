@@ -41,6 +41,9 @@ import { GameExtras, type GameExtrasShape } from './gameExtras';
 import { GameExtras2, type GameExtras2Shape } from './gameExtras2';
 import { GameExtras3, type GameExtras3Shape } from './gameExtras3';
 import { GameExtras4, type GameExtras4Shape } from './gameExtras4';
+import { GameExtras5, type GameExtras5Shape } from './gameExtras5';
+import { localAssetList, preloadFiles } from './preload';
+import type { LoadInfo } from './types';
 import { GamePolice, type GamePoliceShape } from './police';
 
 export interface GameCallbacks {
@@ -114,6 +117,21 @@ export class Game implements MissionHost {
   loading = true;
   loadProgress = 0;
   ready = false;
+  loadInfo!: LoadInfo;
+  ownedVehicles!: string[];
+  ownedProperties!: string[];
+  routeTarget: { x: number; z: number } | null = null;
+  routePts: { x: number; z: number }[] = [];
+  routeMesh: Mesh | null = null;
+  routeDist = 0;
+  gpsMat: StandardMaterial | null = null;
+  rentAcc = 0;
+  rentPaid = 0;
+  mapFromPause = false;
+  mapData: any = null;
+  voice: any = null;
+  radioName = '';
+  loaded = false;
 
   clock = START_HOUR;
   money = 500;
@@ -171,6 +189,11 @@ export class Game implements MissionHost {
   private recycleT = 0;
   private newWantedNotice = 0;
   private wasLocked = false;
+  private qualityPref: 'high' | 'low' = 'high';
+  private voicePreloadEnabled = false;
+  private voicePreloadDevice: 'webgpu' | 'wasm' | undefined = undefined;
+  private savedRoute: { x: number; z: number } | null = null;
+  private lastFrameAt = 0;
 
   // camera
   private camYaw = 0;
@@ -201,7 +224,7 @@ export class Game implements MissionHost {
     this.input = new Input(canvas);
     this.input.onEscape = () => {
       if (this.screen === 'playing') this.cb.onPause();
-      else if (this.screen === 'paused' || this.screen === 'jobs' || this.screen === 'controls') this.cb.onEscapeBack();
+      else if (this.screen === 'paused' || this.screen === 'jobs' || this.screen === 'controls' || this.screen === 'map') this.cb.onEscapeBack();
     };
     this.input.onLockLost = () => {
       if (this.screen === 'playing' && document.hasFocus() && !(this as any).aiDialogueState?.open) this.cb.onPause();
@@ -221,11 +244,7 @@ export class Game implements MissionHost {
   /* ================================================================== */
 
   private async init(quality: 'high' | 'low') {
-    const step = async (p: number) => {
-      this.loadProgress = p;
-      this.pushHud(true);
-      await new Promise<void>((r) => setTimeout(r, 16));
-    };
+    this.qualityPref = quality;
     const saved = loadSave();
     if (saved) {
       this.hasSave = true;
@@ -234,14 +253,113 @@ export class Game implements MissionHost {
       this.stats = saved.stats;
       this.settings = saved.settings;
       this.clock = saved.clock;
+      this.ownedVehicles = saved.ownedVehicles ?? [];
+      this.ownedProperties = saved.properties ?? [];
+      this.savedRoute = saved.route ?? null;
     }
     this.audio.soundOn = this.settings.audio;
     this.audio.musicOn = this.settings.music;
     this.audio.setMasterVolume(this.settings.volume ?? 0.7);
+    await this.pass6Init();
+    if (saved?.route) {
+      this.routeTarget = { x: saved.route.x, z: saved.route.z };
+    }
+    const ok = await this.runPreload(quality);
+    if (!ok) {
+      this.pushHud(true);
+      return;
+    }
+    await this.finishInit(quality);
+  }
 
-    await step(0.08);
+  /** Download every local file (and the voice pack when AI mode was on before) with real progress. */
+  private async runPreload(quality: 'high' | 'low'): Promise<boolean> {
+    this.loading = true;
+    this.loadInfo = {
+      loadedFiles: 0,
+      totalFiles: 0,
+      bytes: 0,
+      totalBytes: 0,
+      label: 'Starting download…',
+      percent: 0,
+      stage: 'files',
+      voice: false,
+      failed: [],
+      error: false,
+      note: '',
+    };
+    this.loadProgress = 0;
+    this.pushHud(true);
+    await new Promise<void>((r) => setTimeout(r, 30));
+    const items = localAssetList(quality);
+    const voiceItems = await this.voicePreloadList();
+    this.voicePreloadEnabled = voiceItems.length > 0;
+    this.loadInfo.voice = this.voicePreloadEnabled;
+    items.push(...voiceItems);
+    this.loadInfo.totalFiles = items.length;
+    let lastPush = 0;
+    const res = await preloadFiles(items, (p) => {
+      const now = performance.now();
+      this.loadInfo.loadedFiles = p.loadedFiles;
+      this.loadInfo.totalFiles = p.totalFiles;
+      this.loadInfo.bytes = p.bytes;
+      this.loadInfo.totalBytes = p.totalBytes;
+      this.loadInfo.label = p.currentLabel;
+      this.loadInfo.percent = p.percent * 0.82;
+      this.loadProgress = this.loadInfo.percent;
+      if (now - lastPush > 80) {
+        lastPush = now;
+        this.pushHud(false);
+      }
+    });
+    const hard = res.failed.filter((f) => !f.optional);
+    this.loadInfo.failed = res.failed.map((f) => ({ label: f.label, error: f.error }));
+    if (hard.length > 0) {
+      this.loadInfo.error = true;
+      this.loadInfo.note = `${hard.length} file${hard.length === 1 ? '' : 's'} could not be downloaded. Check your connection, then retry, or continue without the missing files.`;
+      this.loadInfo.label = 'Download failed';
+      this.pushHud(true);
+      return false;
+    }
+    if (res.failed.length > 0) {
+      this.loadInfo.note = 'The voice pack did not download. The game will use the browser voice for AI replies.';
+      this.voicePreloadEnabled = false;
+    }
+    this.loadInfo.percent = 0.82;
+    this.loadProgress = 0.82;
+    this.loadInfo.label = 'Downloads complete';
+    this.pushHud(true);
+    return true;
+  }
+
+  /** Loading screen Retry button. */
+  async retryLoad() {
+    if (this.ready || !this.loading) return;
+    const ok = await this.runPreload(this.qualityPref);
+    if (ok) await this.finishInit(this.qualityPref);
+  }
+
+  /** Loading screen "Continue anyway" button: build the world with whatever loaded. */
+  async continueAnyway() {
+    if (this.ready) return;
+    this.loadInfo.error = false;
+    this.loadInfo.percent = Math.max(this.loadInfo.percent, 0.82);
+    await this.finishInit(this.qualityPref);
+  }
+
+  /** Build the world after the download stage. */
+  private async finishInit(quality: 'high' | 'low') {
+    const step = async (p: number, label?: string) => {
+      this.loadProgress = p;
+      this.loadInfo.percent = p;
+      this.loadInfo.stage = 'world';
+      if (label) this.loadInfo.label = label;
+      this.pushHud(false);
+      await new Promise<void>((r) => setTimeout(r, 16));
+    };
+    await step(0.83, 'Decoding models and textures…');
     await loadGameAssets(quality);
-    await step(0.14);
+    await step(0.87, 'Setting up light and sky…');
     this.env = new Environment(this.scene, null);
     // Real cast shadows in both modes: 2048 map on high, 1024 on low (cheap and still grounds cars and people)
     this.shadowGen = new ShadowGenerator(quality === 'high' ? 2048 : 1024, this.env.sun);
@@ -264,10 +382,10 @@ export class Game implements MissionHost {
         pipe.imageProcessingEnabled = true;
         pipe.imageProcessing.toneMappingEnabled = true;
         pipe.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-        pipe.imageProcessing.exposure = 1.12;
-        pipe.imageProcessing.contrast = 1.14;
+        pipe.imageProcessing.exposure = 1.05;
+        pipe.imageProcessing.contrast = 1.1;
         pipe.imageProcessing.vignetteEnabled = true;
-        pipe.imageProcessing.vignetteWeight = 1.35;
+        pipe.imageProcessing.vignetteWeight = 1.1;
         pipe.imageProcessing.vignetteStretch = 0.35;
         pipe.imageProcessing.vignetteColor = new Color4(0.03, 0.0, 0.08, 1);
         pipe.imageProcessing.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
@@ -277,7 +395,7 @@ export class Game implements MissionHost {
         this.pipeline = null;
       }
     }
-    await step(0.24);
+    await step(0.89, 'Building Sunset City…');
 
     this.world = new World(this.scene, quality);
     this.carFactory = new CarFactory(this.scene, this.shadowGen);
@@ -287,9 +405,9 @@ export class Game implements MissionHost {
       this.carFactory.setReflection(car);
     };
     this.env.refreshNow();
-    await step(0.5);
+    await step(0.94, 'Waking up the streets…');
     await this.physics.init(this.scene);
-    await step(0.62);
+    await step(0.95);
     this.player = new Player(this.scene, this.humans);
     this.player.place(this.world.spawn.x, this.world.spawn.z, 0.6);
     this.peds = new PedSystem(this.scene, this.humans, this.physics, this.world, quality === 'high' ? 44 : 24);
@@ -304,7 +422,7 @@ export class Game implements MissionHost {
       this.hud2dCanvas = fxCanvas;
       this.hud2d = new Hud2d(fxCanvas);
     }
-    await step(0.82);
+    await step(0.96, 'Placing traffic and people…');
 
     // parked cars
     const parkedCount = quality === 'high' ? 16 : 10;
@@ -327,7 +445,7 @@ export class Game implements MissionHost {
     const ringCount = quality === 'high' ? 9 : 6;
     for (let i = 0; i < ringCount; i++) this.spawnRingTraffic(35, 280, i < 2 ? 1 : 0.22);
     this.spawnRingParked(quality === 'high' ? 5 : 3);
-    await step(0.94);
+    await step(0.975, 'Setting the route…');
 
     const mm = document.getElementById('bsc-minimap') as HTMLCanvasElement | null;
     if (mm) this.minimap = new Minimap(mm);
@@ -336,11 +454,29 @@ export class Game implements MissionHost {
     this.camYaw = 0.6;
     this.camPos.set(this.player.x - Math.sin(this.camYaw) * 5.4, 2.6, this.player.z - Math.cos(this.camYaw) * 5.4);
     this.camTarget.set(this.player.x, 1.7, this.player.z);
+    // restore a saved GPS route once the world exists
+    if (this.routeTarget) {
+      this.plotRoute(this.routeTarget.x, this.routeTarget.z, true);
+    }
+    // Load the local voice engine from the loading screen only when AI mode was enabled before.
+    if (this.voicePreloadEnabled && !this.loadInfo.error) {
+      this.loadInfo.stage = 'voice';
+      this.loadInfo.label = 'Loading the local voice engine…';
+      this.loadInfo.percent = 0.985;
+      this.loadProgress = 0.985;
+      this.pushHud(true);
+      await new Promise<void>((r) => setTimeout(r, 20));
+      await this.voiceLoad();
+    }
     this.ready = true;
     this.loading = false;
     this.loadProgress = 1;
+    this.loadInfo.stage = 'done';
+    this.loadInfo.percent = 1;
+    this.loadInfo.label = 'Ready';
     this.lastT = performance.now();
     this.initAiNpc();
+    this.autoAssign();
     this.pushHud(true);
   }
 
@@ -656,5 +792,5 @@ export class Game implements MissionHost {
   private ambientAcc = 0;
 }
 
-export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape, GamePoliceShape, GameExtras4Shape {}
-Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3, GamePolice, GameExtras4);
+export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape, GamePoliceShape, GameExtras4Shape, GameExtras5Shape {}
+Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3, GamePolice, GameExtras4, GameExtras5);

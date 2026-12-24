@@ -685,7 +685,7 @@ export const GameExtras = {
   },
   toast(this: any, text: string, kind: 'cash' | 'info' | 'bad' | 'good' = 'info') {
     this.toasts.push({ id: this.toastId++, text, kind, until: this.time + 4.2 });
-    if (this.toasts.length > 6) this.toasts.shift();
+    if (this.toasts.length > 4) this.toasts.shift();
     this.hudDirty = true;
   },
   pickupSfx(this: any) {
@@ -734,6 +734,11 @@ export const GameExtras = {
     this.stats = { ...DEFAULT_STATS, ...data.stats };
     this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
     this.clock = data.clock;
+    this.ownedVehicles = [...(data.ownedVehicles ?? [])];
+    this.ownedProperties = [...(data.properties ?? [])];
+    this.rentAcc = 0;
+    if (data.route) this.plotRoute(data.route.x, data.route.z, true);
+    else if (this.routeTarget) this.clearRoute();
     this.applySettings();
     this.wanted = 0;
     this.heat = 0;
@@ -822,6 +827,7 @@ export const GameExtras = {
   },
 
   quitToTitle(this: any) {
+    this.input.exitLock();
     if (this.missions.active) this.missions.fail('Job abandoned');
     if (this.carObj) this.exitCar();
     for (const c of [...this.cars]) {

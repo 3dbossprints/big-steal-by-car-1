@@ -683,6 +683,14 @@ export const GameExtras3 = {
     // docks district centre (blocks 4-5, 4-5) and Central Park block (2,4)
     out.push({ x: np(5), z: np(5), kind: 'docks', label: 'D' });
     out.push({ x: np(2) + P_ / 2, z: np(4) + P_ / 2, kind: 'park', label: 'T' });
+    // Sunset Motors and the properties from the city map data
+    for (const lm of this.mapData?.landmarks ?? []) {
+      if (lm.kind === 'dealer') out.push({ x: lm.x, z: lm.z, kind: 'dealer', label: 'M' });
+      else if (lm.kind === 'property') {
+        const owned = (this.ownedProperties || []).includes(lm.id);
+        out.push({ x: lm.x, z: lm.z, kind: owned ? 'propertyOwned' : 'property', label: owned ? '$' : 'H' });
+      }
+    }
     return out;
   },
 
@@ -705,6 +713,9 @@ export const GameExtras3 = {
       buildings: this.world.buildings,
       time: this.time,
       range: base * zoom,
+      route: this.routePts && this.routePts.length ? this.routePts : null,
+      routeTarget: this.routeTarget,
+      district: this.world.districtName(px, pz),
     });
   },
 
@@ -876,6 +887,29 @@ export const GameExtras3 = {
         ? this.aiNpc.hud()
         : { enabled: false, state: 'off', progress: 0, loadedMB: 0, totalMB: 0, device: null, note: '', downloaded: false },
       dialogue: this.aiView ? this.aiView() : null,
+      loadInfo: this.loadInfo
+        ? { ...this.loadInfo, failed: [...(this.loadInfo.failed || [])], percent: this.loading ? this.loadInfo.percent : 1 }
+        : {
+            loadedFiles: 0,
+            totalFiles: 0,
+            bytes: 0,
+            totalBytes: 0,
+            label: '',
+            percent: this.loadProgress,
+            stage: 'files',
+            voice: false,
+            failed: [],
+            error: false,
+            note: '',
+          },
+      voice: this.voice
+        ? this.voice.hud()
+        : { state: 'off', progress: 0, loadedMB: 0, totalMB: 0, device: null, note: '', downloaded: false },
+      routeActive: !!this.routeTarget,
+      routeDist: this.routeTarget && this.routeDistance ? Math.round(this.routeDistance()) : null,
+      radio: this.radioInfo ? this.radioInfo() : { name: 'Neon FM 103.9', station: 1, on: true },
+      ownedVehicles: [...(this.ownedVehicles || [])],
+      ownedProperties: [...(this.ownedProperties || [])],
     };
     this.hudDirty = false;
     this.cb.onHud(hud);

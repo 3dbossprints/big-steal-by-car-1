@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "city": "Sunset City",
+  "half": 360,
+  "block": 120,
+  "districts": [
+    { "id": "downtown", "name": "Downtown", "x0": -120, "z0": -120, "x1": 120, "z1": 120, "color": "#2b3f6b" },
+    { "id": "highstreet", "name": "High Street", "x0": -240, "z0": -240, "x1": 240, "z1": -120, "color": "#5a3a52" },
+    { "id": "suburbs", "name": "Palm Suburbs", "x0": -360, "z0": 0, "x1": -120, "z1": 360, "color": "#3d5a3a" },
+    { "id": "docks", "name": "Harbor Docks", "x0": 120, "z0": 120, "x1": 360, "z1": 360, "color": "#2c4f5c" },
+    { "id": "park", "name": "Central Park", "x0": -120, "z0": 120, "x1": 0, "z1": 240, "color": "#2f6a3f" }
+  ],
+  "landmarks": [
+    { "id": "guns", "name": "GUNS Kiosk", "kind": "store", "x": 9.6, "z": 28, "note": "Ammo refill $120, body armour $250." },
+    { "id": "dealer", "name": "Sunset Motors", "kind": "dealer", "x": 250, "z": -160, "note": "Car showroom on High Street. Buy cars from the phone." },
+    { "id": "docks", "name": "Harbor Docks", "kind": "docks", "x": 240, "z": 240, "note": "Warehouses and containers." },
+    { "id": "park", "name": "Central Park", "kind": "park", "x": -60, "z": 180, "note": "Open green in the middle of the grid." },
+    { "id": "prop_loft", "name": "Downtown Loft", "kind": "property", "x": -40, "z": 90, "note": "Rent-safe property. Pays $40 every 30 seconds." },
+    { "id": "prop_shop", "name": "High Street Shop", "kind": "property", "x": 180, "z": -170, "note": "Rent-safe property. Pays $90 every 30 seconds." },
+    { "id": "prop_warehouse", "name": "Harbor Warehouse", "kind": "property", "x": 290, "z": 290, "note": "Rent-safe property. Pays $150 every 30 seconds." }
+  ]
+}
