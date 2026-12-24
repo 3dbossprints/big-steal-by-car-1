@@ -2950,3 +2950,124 @@ button {
   font-size: 11px;
   letter-spacing: 0.3px;
 }
+
+/* ------------------------------------------------------------------ */
+/* Pass 7: opening cinematic                                           */
+/* ------------------------------------------------------------------ */
+
+.overlay.intro-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: block;
+  padding: 0;
+  pointer-events: none;
+  background: none;
+}
+
+.intro-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 8.5vh;
+  background: #04050a;
+}
+.intro-bar.top { top: 0; box-shadow: 0 2px 26px rgba(0, 0, 0, 0.7); }
+.intro-bar.bottom { bottom: 0; box-shadow: 0 -2px 26px rgba(0, 0, 0, 0.7); }
+
+.intro-brand {
+  position: absolute;
+  top: 1.9vh;
+  left: 3.2vw;
+  font-size: 3.5vh;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 2px 18px rgba(255, 61, 139, 0.6);
+}
+
+.intro-stamp {
+  position: absolute;
+  right: 3.2vw;
+  top: 3vh;
+  font: 800 1.45vh/1 var(--font, 'Segoe UI', Arial, sans-serif);
+  letter-spacing: 0.32em;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.intro-card {
+  position: absolute;
+  left: 6vw;
+  bottom: 13.5vh;
+  max-width: 760px;
+  font-family: var(--font, 'Segoe UI', Arial, sans-serif);
+  text-shadow: 0 3px 26px rgba(0, 0, 0, 0.9), 0 1px 4px rgba(0, 0, 0, 0.9);
+  will-change: opacity, transform;
+}
+
+.intro-kicker {
+  display: inline-block;
+  font-size: 1.5vh;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  color: #ff6aa6;
+  margin-bottom: 1.4vh;
+  padding: 0.55vh 1.2vh;
+  border-left: 3px solid #ff3d8b;
+  background: rgba(8, 10, 20, 0.6);
+  border-radius: 0 4px 4px 0;
+}
+
+.intro-title {
+  font-family: 'Boldonse', 'Arial Black', Impact, sans-serif;
+  font-weight: 400;
+  font-size: 4.8vh;
+  line-height: 1.06;
+  color: #fff;
+  letter-spacing: 0.015em;
+}
+
+.intro-sub {
+  margin-top: 1.3vh;
+  font-size: 2vh;
+  line-height: 1.42;
+  color: rgba(240, 244, 255, 0.94);
+  max-width: 62ch;
+  font-weight: 500;
+}
+
+.intro-skip {
+  position: absolute;
+  right: 3vw;
+  bottom: 2.1vh;
+  pointer-events: auto;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  background: rgba(10, 12, 24, 0.74);
+  color: #fff;
+  font: 700 1.55vh/1 var(--font, 'Segoe UI', Arial, sans-serif);
+  letter-spacing: 0.08em;
+  padding: 1.05vh 1.8vh;
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.intro-skip:hover { background: #ff3d8b; border-color: #ff3d8b; }
+
+@media (max-width: 900px) {
+  .intro-title { font-size: 4.2vh; }
+  .intro-sub { font-size: 1.75vh; }
+}
+
+/* Short viewports (e.g. 1024x576 windows): keep the title screen compact so the logo never clips. */
+@media (max-height: 680px) {
+  .overlay.title-overlay { padding-bottom: 16px; }
+  .logo.gvh-font .logo-big { font-size: clamp(20px, 3.2vw, 40px); }
+  .logo.gvh-font .logo-mid { font-size: clamp(30px, 4.8vw, 58px); }
+  .logo.gvh-font .logo-accent { font-size: clamp(36px, 5.8vw, 72px); }
+  .bsc-badge { width: 64px; height: 64px; border-radius: 16px; }
+  .tagline { font-size: 12px; margin: 6px 0 10px; }
+  .menu-buttons { margin-top: 8px; gap: 8px; }
+  .title-features { gap: 4px 6px; margin-top: 8px; }
+  .title-features span { font-size: 10px; padding: 3px 8px; }
+  .kicker { font-size: 10px; }
+}

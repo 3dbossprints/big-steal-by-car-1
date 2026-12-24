@@ -33,6 +33,7 @@ import { Physics } from './physics';
 import { GameAudio } from './audio';
 import { makeRng, type Rng } from './rng';
 import { DIRS, aiDriveTo, driveRing, driveRamp, driveTraffic, placeRingCar, placeRampCar, placeTrafficCar, ringPoint, type AiContext } from './traffic';
+import { nearestRoad, randomRoadSpot, LONDON_BOUND } from './londonGeo';
 import { freshSave, loadSave, writeSave } from './save';
 import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type SaveData, type Screen, type Settings, type Stats, type Toast } from './types';
 import { World } from './world';
@@ -55,7 +56,7 @@ interface CashDrop {
   life: number;
 }
 
-const TRAFFIC_KINDS: CarKind[] = ['sedan', 'sedan', 'sedan', 'taxi', 'van', 'sports', 'sedan', 'taxi', 'sports', 'van', 'gt', 'taxi'];
+const TRAFFIC_KINDS: CarKind[] = ['sedan', 'sedan', 'taxi', 'taxi', 'van', 'sports', 'bus', 'lorry', 'sedan', 'suv', 'taxi', 'gt', 'sedan', 'bus', 'van', 'lorry'];
 
 export const GameExtras = {
   spawnPickups(this: any) {
@@ -81,26 +82,14 @@ export const GameExtras = {
     for (const kind of kinds) {
       let x = 0;
       let z = 0;
-      for (let tries = 0; tries < 60; tries++) {
-        const bx = rng.int(0, 5);
-        const bz = rng.int(0, 5);
-        const x0 = bx * P - HALF;
-        const z0 = bz * P - HALF;
-        const side = rng.int(0, 3);
-        const t = rng.range(24, 96);
-        if (side === 0) {
-          x = x0 + t;
-          z = z0 + 10;
-        } else if (side === 1) {
-          x = x0 + t;
-          z = z0 + 110;
-        } else if (side === 2) {
-          x = x0 + 10;
-          z = z0 + t;
-        } else {
-          x = x0 + 110;
-          z = z0 + t;
-        }
+      const anchors = [[8, 28], [108, 12], [137, 8], [280, 10], [-39, -133], [-37, 25], [-173, 35], [32, 194], [314, 104], [2, -50], [-43, 108], [129, -80]];
+      for (let tries = 0; tries < 40; tries++) {
+        const an = anchors[rng.int(0, anchors.length - 1)];
+        const sp = randomRoadSpot(rng, an[0], an[1], 1, 26, 4) || randomRoadSpot(rng, an[0], an[1], 1, 40, 5);
+        if (!sp) continue;
+        const sgn = rng.chance(0.5) ? 1 : -1;
+        x = sp.x + Math.cos(sp.yaw) * sgn * (sp.w / 2 + 1.5);
+        z = sp.z - Math.sin(sp.yaw) * sgn * (sp.w / 2 + 1.5);
         if (this.world.blocked(x, z, 0.8)) continue;
         if (Math.hypot(x - this.storePos.x, z - this.storePos.z) < 6) continue;
         if (this.pickups.some((p: Ped) => Math.hypot(p.x - x, p.z - z) < 18)) continue;
@@ -497,42 +486,45 @@ export const GameExtras = {
 
   spawnTraffic(this: any, minD: number, maxD: number): Car {
     const kind = this.rng.pick(TRAFFIC_KINDS);
+    const big = kind === 'bus' || kind === 'lorry';
     const car = this.carFactory.create(kind, undefined, 'traffic');
     car.occupied = true;
     car.ai = 'traffic';
-    car.aiSpeed = this.rng.range(10.5, 14.5);
+    car.aiSpeed = big ? this.rng.range(8.5, 11.5) : this.rng.range(10.5, 14.5);
     const px = this.player.x;
     const pz = this.player.z;
-    placeTrafficCar(car, this.rng, px, pz, minD, maxD);
+    // buses and lorries only spawn on wider A-roads and main streets
+    if (!placeTrafficCar(car, this.rng, px, pz, minD, maxD, big ? 3 : 4)) {
+      // fallback: any road near the player, or park it
+      if (!placeTrafficCar(car, this.rng, this.world.spawn.x, this.world.spawn.z, 10, 220, big ? 3 : 5)) {
+        car.place(this.world.spawn.x + 6, this.world.spawn.z + 6, 0);
+      }
+    }
     this.cars.push(car);
     return car;
   },
 
   spawnRingTraffic(this: any, minD = 40, maxD = 260, rampChance = 0.25): Car {
+    void rampChance;
     const kind = this.rng.pick(TRAFFIC_KINDS);
     const car = this.carFactory.create(kind, undefined, 'traffic');
     car.occupied = true;
     car.ai = 'traffic';
-    car.aiSpeed = this.rng.range(15, 20);
-    if (this.rng.next() < rampChance) placeRampCar(car, this.rng, this.rng.int(0, 3));
-    else placeRingCar(car, this.rng, this.player.x, this.player.z, minD, maxD);
+    car.aiSpeed = this.rng.range(12, 16);
+    if (!placeTrafficCar(car, this.rng, this.player.x, this.player.z, minD, maxD)) {
+      if (!placeTrafficCar(car, this.rng, this.world.spawn.x, this.world.spawn.z, 10, 220, 5)) car.place(this.world.spawn.x + 6, this.world.spawn.z + 6, 0);
+    }
     this.cars.push(car);
     return car;
   },
 
-  /** Parked cars on the ring hard shoulder (inner lane edge) for life outside the city. */
+  /** Parked cars along London kerbs (replaces the old ring hard-shoulder cars). */
   spawnRingParked(this: any, n: number): void {
-    const sides = [0, 1, 2, 3];
     for (let i = 0; i < n; i++) {
-      const side = sides[i % 4];
       const kind = this.rng.pick(TRAFFIC_KINDS);
       const car = this.carFactory.create(kind, undefined, 'parked');
-      // tucked on the inner hard shoulder, clear of the traffic lanes (399 / 413)
-      const lane = -13;
-      const r = 406 + lane;
-      const s = (i % 2 === 0 ? 0.28 : 0.7) * 2 * r;
-      const [x, z, yaw] = ringPoint(s + side * 2 * r, lane);
-      car.place(x, z, yaw);
+      const sp = this.world.randomParking(this.rng, { x: this.player.x, z: this.player.z }, 12);
+      car.place(sp.x, sp.z, sp.yaw);
       car.ai = 'none';
       this.cars.push(car);
     }
@@ -542,88 +534,32 @@ export const GameExtras = {
     if (this.cars.filter((c: Car) => c.role === 'police').length > 9) return null;
     const px = this.player.x;
     const pz = this.player.z;
-    // when the player is out on the ring or at the city edge, also try ring positions
-    const outside = Math.max(Math.abs(px), Math.abs(pz)) > 300;
-    const make = (x: number, z: number): Car | null => {
+    const make = (x: number, z: number, yaw: number): Car | null => {
       const d = Math.hypot(x - px, z - pz);
-      if (d < 70 || d > 160) return null;
+      if (d < 60 || d > 175) return null;
       if (this.world.blocked(x, z, 1.4)) return null;
       if (this.cars.some((c: Car) => !c.wrecked && Math.hypot(c.x - x, c.z - z) < 9)) return null;
       const car = this.carFactory.create('police', '#141a2e', 'police');
       car.occupied = true;
       car.ai = 'police';
       car.health = car.maxHealth = 140 + this.wanted * 12;
-      car.place(x, z, Math.atan2(px - x, pz - z));
-      // nudge into the correct lane on the approach road
+      car.place(x, z, yaw);
       car.aiSpeed = 30 + this.wanted * 1.5;
       this.cars.push(car);
       return car;
     };
-    // 1) spawn on the same grid street as the player (clear straight run along the road)
-    for (let tries = 0; tries < 14; tries++) {
-      const alongX = this.rng.chance(0.5);
-      let coordX = px;
-      let coordZ = pz;
-      if (alongX) {
-        let bestI = -1;
-        let bestE = 11;
-        for (let i = 0; i < NODES; i++) {
-          const e = Math.abs(px - nodePos(i));
-          if (e < bestE) { bestE = e; bestI = i; }
-        }
-        if (bestI < 0) break;
-        coordX = nodePos(bestI);
-        let dz = (this.rng.chance(0.5) ? 1 : -1) * this.rng.range(78, 142);
-        if (pz + dz > 362 || pz + dz < -362) dz = -dz;
-        coordZ = pz + dz;
-        if (coordZ > 362 || coordZ < -362) continue;
-      } else {
-        let bestJ = -1;
-        let bestE = 11;
-        for (let j = 0; j < NODES; j++) {
-          const e = Math.abs(pz - nodePos(j));
-          if (e < bestE) { bestE = e; bestJ = j; }
-        }
-        if (bestJ < 0) break;
-        coordZ = nodePos(bestJ);
-        let dx = (this.rng.chance(0.5) ? 1 : -1) * this.rng.range(78, 142);
-        if (px + dx > 362 || px + dx < -362) dx = -dx;
-        coordX = px + dx;
-        if (coordX > 362 || coordX < -362) continue;
-      }
-      const car = make(coordX, coordZ);
+    // 1) London streets near the player (often the player's own road, a short drive behind or ahead)
+    for (let tries = 0; tries < 30; tries++) {
+      const sp = randomRoadSpot(this.rng, px, pz, 80, 165, 4) || randomRoadSpot(this.rng, px, pz, 80, 170, 5);
+      if (!sp) continue;
+      const yaw = sp.yaw + (this.rng.chance(0.5) ? 0 : Math.PI);
+      const car = make(sp.x, sp.z, yaw);
       if (car) return car;
     }
-    // 2) grid intersections and ring positions; prefer a node with a clear straight line to the player
-    for (let tries = 0; tries < 60; tries++) {
-      let x: number;
-      let z: number;
-      if (outside && tries >= 28) {
-        const lane = -7;
-        const r = 406 + lane;
-        const t = this.rng.next() * 8 * r;
-        [x, z] = ringPoint(t, lane);
-      } else {
-        const i = this.rng.int(0, NODES - 1);
-        const j = this.rng.int(0, NODES - 1);
-        x = nodePos(i);
-        z = nodePos(j);
-      }
-      const d = Math.hypot(x - px, z - pz);
-      if (d < 70 || d > 160) continue;
-      if (tries < 24) {
-        let clear = true;
-        const steps = Math.max(2, Math.ceil(d / 7));
-        for (let k = 1; k < steps; k++) {
-          const t = k / steps;
-          if (this.world.blocked(x + (px - x) * t, z + (pz - z) * t, 2.0)) {
-            clear = false;
-            break;
-          }
-        }
-        if (!clear) continue;
-      }
-      const car = make(x, z);
+    // 2) fallback: a road point just outside the minimum distance
+    const h = nearestRoad(px + (this.rng.chance(0.5) ? 110 : -110), pz + (this.rng.chance(0.5) ? 80 : -80), 4, 80);
+    if (h) {
+      const car = make(h.x, h.z, h.yaw);
       if (car) return car;
     }
     return null;
@@ -677,10 +613,11 @@ export const GameExtras = {
     this.hudDirty = true;
   },
   setWanted(this: any, n: number, silent = false) {
+    const prev = this.wanted;
     this.wanted = clamp(n, 0, 5);
     this.heatTimer = 0;
     if (this.wanted > 0) this.stats.bestWanted = Math.max(this.stats.bestWanted, this.wanted);
-    if (!silent && this.wanted === 0) this.toast('You are off the radar', 'good');
+    if (!silent && this.wanted === 0 && prev > 0) this.toast('You are off the radar', 'good');
     this.hudDirty = true;
   },
   toast(this: any, text: string, kind: 'cash' | 'info' | 'bad' | 'good' = 'info') {
@@ -701,7 +638,7 @@ export const GameExtras = {
     if (ok) {
       this.money += money;
       this.stats.missions++;
-      if (title === 'Sunset Sprint') this.stats.races++;
+      if (title === 'Thames Sprint') this.stats.races++;
       this.audio.cash();
       this.toast(`+$${money.toLocaleString()}`, 'cash');
       this.result = { ok: true, title: `${title} complete`, detail: `${detail} · Payout $${money.toLocaleString()}` };
@@ -790,8 +727,14 @@ export const GameExtras = {
     this.camPitch = 0.24;
     this.bustT = 0;
     this.copSpawnCd = 0;
-    this.toast('Welcome to Sunset City. Press M for jobs.', 'info');
+    this.toast('Welcome to London. Press M for jobs.', 'info');
     this.toast(mode === 'continue' ? 'Save loaded.' : 'New game started with $500.', 'good');
+    if (mode === 'new') {
+      this.saveNow(false);
+      // opening cinematic: skip with Esc, Enter or the Skip button
+      this.startIntro();
+      return;
+    }
     this.screen = 'playing';
     this.input.requestLock();
     this.saveNow(false);

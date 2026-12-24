@@ -1,5 +1,6 @@
 import { Color3, Mesh, MeshBuilder, type Scene, StandardMaterial, TransformNode } from './needle';
-import { HALF, N, NODES, P, ROAD_HALF, clamp, nodePos } from './constants';
+import { clamp } from './constants';
+import { nearestRoad, randomRoadSpot, routeRoads } from './londonGeo';
 import type { Car, CarKind, CarRole } from './car';
 import type { Player } from './actors';
 import type { Rng } from './rng';
@@ -43,21 +44,21 @@ export const JOBS: JobInfo[] = [
     kind: 'delivery',
     title: 'Hot Package',
     tag: 'DELIVERY',
-    blurb: 'Grab a sealed parcel from a drop point and deliver it across town before the clock runs out.',
+    blurb: 'The Peckham Firm need a sealed parcel moved across the river before the clock runs out. Grab it and deliver it.',
     reward: 750,
   },
   {
     kind: 'theft',
     title: 'Midnight Collector',
     tag: 'THEFT',
-    blurb: 'A one-off neon-pink Marlin GT is parked in town. Steal it, shake the heat and bring it to the chop shop.',
+    blurb: 'A one-off neon-pink Marlin GT is sitting on a London street. Lift it, shake the Met and bring it to the chop shop.',
     reward: 1800,
   },
   {
     kind: 'race',
-    title: 'Sunset Sprint',
+    title: 'Thames Sprint',
     tag: 'STREET RACE',
-    blurb: 'Beat a rival driver through seven checkpoints on the city grid. Bring a fast car.',
+    blurb: 'Beat a rival driver through seven checkpoints across central London. Bring a fast car.',
     reward: 1500,
   },
   {
@@ -71,7 +72,7 @@ export const JOBS: JobInfo[] = [
     kind: 'robbery',
     title: 'The Big Score',
     tag: 'ROBBERY',
-    blurb: 'Hit the corner store, crack the safe while the cops roll in, then carry the bag to the fence. Bring a gun.',
+    blurb: 'Hit the corner shop, crack the safe while the Met roll in, then carry the bag to the fence. Bring a gun.',
     reward: 2400,
   },
   {
@@ -178,30 +179,24 @@ export class MissionSystem {
 
   private sidewalkPoint(from: Pt | null, minD: number, maxD: number): Pt {
     const rng = this.host.rng;
-    let best: Pt = { x: 130, z: 130 };
-    for (let tries = 0; tries < 80; tries++) {
-      const bx = rng.int(0, N - 1);
-      const bz = rng.int(0, N - 1);
-      const c = rng.int(0, 3);
-      const x0 = bx * P - HALF;
-      const z0 = bz * P - HALF;
-      const a = x0 + ROAD_HALF + 2;
-      const b = x0 + P - ROAD_HALF - 2;
-      const a2 = z0 + ROAD_HALF + 2;
-      const b2 = z0 + P - ROAD_HALF - 2;
-      const pt: Pt = c === 0 ? { x: a, z: a2 } : c === 1 ? { x: b, z: a2 } : c === 2 ? { x: b, z: b2 } : { x: a, z: b2 };
-      best = pt;
-      if (!from) return pt;
-      const d = d2(pt, from);
-      if (d >= minD && d <= maxD) return pt;
+    const ox = from ? from.x : this.host.world.spawn.x;
+    const oz = from ? from.z : this.host.world.spawn.z;
+    for (let tries = 0; tries < 60; tries++) {
+      const sp = randomRoadSpot(rng, ox, oz, Math.max(8, minD), maxD, 4) || randomRoadSpot(rng, ox, oz, Math.max(8, minD), maxD + 60, 5);
+      if (!sp) continue;
+      const sgn = rng.chance(0.5) ? 1 : -1;
+      const x = sp.x + Math.cos(sp.yaw) * sgn * (sp.w / 2 + 1.5);
+      const z = sp.z - Math.sin(sp.yaw) * sgn * (sp.w / 2 + 1.5);
+      if (this.host.world.blocked(x, z, 0.7)) continue;
+      return { x, z };
     }
-    return best;
+    const h = nearestRoad(ox + (rng.next() - 0.5) * 60, oz + (rng.next() - 0.5) * 60, 5, 200);
+    return h ? { x: h.x + 2, z: h.z } : { x: ox + 6, z: oz + 6 };
   }
 
   private nearNode(x: number, z: number): Pt {
-    const i = clamp(Math.round((x + HALF) / P), 0, NODES - 1);
-    const j = clamp(Math.round((z + HALF) / P), 0, NODES - 1);
-    return { x: nodePos(i), z: nodePos(j) };
+    const h = nearestRoad(x, z, 4, 140) || nearestRoad(x, z, 5, 240);
+    return h ? { x: h.x, z: h.z } : { x, z };
   }
 
   /* --------------------------- lifecycle --------------------------- */
@@ -253,63 +248,41 @@ export class MissionSystem {
     } else if (kind === 'race') {
       const s = this.nearNode(px, pz);
       base.start = s;
-      // build a checkpoint loop along the road grid starting at the nearest junction
-      const si = clamp(Math.round((s.x + HALF) / P), 0, NODES - 1);
-      const sj = clamp(Math.round((s.z + HALF) / P), 0, NODES - 1);
-      const dirs: [number, number][] = [
-        [1, 0],
-        [0, 1],
-        [-1, 0],
-        [0, -1],
-      ];
+      // road-following checkpoint loop: pick a destination on a road, trace the A* route, then
+      // drop 6-8 checkpoints along the route so the race follows real London streets
+      const dest = randomRoadSpot(rng, s.x, s.z, 150, 320, 4) || randomRoadSpot(rng, s.x, s.z, 150, 360, 5);
+      const route = routeRoads(s.x, s.z, dest ? dest.x : s.x + 160, dest ? dest.z : s.z + 60, 4);
+      const segLen: number[] = [];
+      let totalLen = 0;
+      for (let i = 1; i < route.length; i++) {
+        const dd = Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z);
+        segLen.push(dd);
+        totalLen += dd;
+      }
       const pts: Pt[] = [];
-      let ci = si;
-      let cj = sj;
-      let dIdx = rng.int(0, 3);
-      // choose an initial direction that has at least 2 free steps
-      for (let k = 0; k < 4; k++) {
-        const [di, dj] = dirs[(dIdx + k) % 4];
-        if (ci + di * 2 >= 0 && ci + di * 2 < NODES && cj + dj * 2 >= 0 && cj + dj * 2 < NODES) {
-          dIdx = (dIdx + k) % 4;
-          break;
+      const nCp = totalLen > 260 ? 8 : 6;
+      let acc = 0;
+      let nextAt = totalLen / (nCp + 1);
+      for (let i = 0; i < segLen.length && pts.length < nCp; i++) {
+        acc += segLen[i];
+        if (acc >= nextAt) {
+          pts.push({ x: route[i + 1].x, z: route[i + 1].z });
+          nextAt += totalLen / (nCp + 1);
         }
       }
-      let [di, dj] = dirs[dIdx];
-      let remaining = 7;
-      let guard = 0;
-      while (remaining > 0 && guard++ < 40) {
-        // try straight first, then a random turn that fits inside the grid
-        const turnRoll = rng.next();
-        const candidates: [number, number][] = [];
-        if (turnRoll < 0.55) candidates.push([di, dj], [dj, -di], [-dj, di]);
-        else if (turnRoll < 0.78) candidates.push([di, dj], [dj, -di], [-dj, di]);
-        else candidates.push([di, dj], [-dj, di], [dj, -di]);
-        let moved = false;
-        for (const [ndi, ndj] of candidates) {
-          const ni = ci + ndi;
-          const nj = cj + ndj;
-          if (ni < 0 || nj < 0 || ni >= NODES || nj >= NODES) continue;
-          // leave room for at least one more step after this one
-          const hasRoom = (ni + ndi >= 0 && ni + ndi < NODES && nj + ndj >= 0 && nj + ndj < NODES) || remaining === 1;
-          if (!hasRoom && guard < 35) continue;
-          ci = ni;
-          cj = nj;
-          di = ndi;
-          dj = ndj;
-          pts.push({ x: nodePos(ci), z: nodePos(cj) });
-          remaining--;
-          moved = true;
-          break;
-        }
-        if (!moved) break;
+      if (pts.length < 3) {
+        // very short route: use the raw route points
+        const stepI = Math.max(1, Math.floor(route.length / 6));
+        for (let i = stepI; i < route.length - 1 && pts.length < 6; i += stepI) pts.push({ x: route[i].x, z: route[i].z });
       }
+      const first = pts[0] || { x: s.x + 10, z: s.z };
       base.checkpoints = pts;
-      // rival sits on the grid line beside the start, facing the first leg
-      const [fdi, fdj] = [pts[0].x - s.x, pts[0].z - s.z];
+      // rival starts beside the player on the left-hand side of the road, facing the first leg
+      const [fdi, fdj] = [first.x - s.x, first.z - s.z];
       const flen = Math.hypot(fdi, fdj) || 1;
       const rx = fdj / flen;
       const rz = -fdi / flen;
-      const rival = H.spawnMissionCar('sports', s.x + rx * 3.4 - (fdi / flen) * 6, s.z + rz * 3.4 - (fdj / flen) * 6, Math.atan2(fdi, fdj), 'rival', '#39d9ff');
+      const rival = H.spawnMissionCar('sports', s.x + rx * 3.6 - (fdi / flen) * 4, s.z + rz * 3.6 - (fdj / flen) * 4, Math.atan2(fdi, fdj), 'rival', '#39d9ff');
       rival.ai = 'rival';
       base.rival = rival;
     } else if (kind === 'getaway') {

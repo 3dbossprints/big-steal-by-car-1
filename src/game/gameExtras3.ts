@@ -388,30 +388,16 @@ export const GameExtras3 = {
     for (const c of this.cars) {
       if (c.ai !== 'traffic' || c.isPlayer) continue;
       const d = Math.hypot(c.x - px, c.z - pz);
-      // ring/ramp cars stay on the ring loop: a ramp car always finishes its merge, and ring
-      // cars are only re-spawned near the player when they are very far away
-      if (c.ring || c.rampSide >= 0) {
-        if (c.ring && d > 520) {
-          c.aiTurn = 0;
-          c.aiStuck = 0;
-          placeRingCar(c, this.rng, px, pz, 80, 300);
-        }
-        continue;
-      }
-      if (d > 185) {
+      if (d > 200 && !c.occupied) {
+        // abandoned traffic car: recycle it near the player
         c.aiTurn = 0;
         c.aiStuck = 0;
-        placeTrafficCar(c, this.rng, px, pz, 85, 185);
+        placeTrafficCar(c, this.rng, px, pz, 70, 180);
       }
     }
-    const wantTraffic = this.settings.quality === 'high' ? 14 : 9;
-    const have = this.cars.filter((c: Car) => c.ai === 'traffic' && !c.isPlayer && !c.ring && c.rampSide < 0).length;
-    if (have < wantTraffic) this.spawnTraffic(80, 170);
-    const ringCars = this.cars.filter((c: Car) => c.role === 'traffic' && (c.ring || c.rampSide >= 0));
-    if (ringCars.length < 5 && this.time - (this.lastRingSpawn ?? -99) > 1.5) {
-      this.lastRingSpawn = this.time;
-      this.spawnRingTraffic(30, 220, 0.25);
-    }
+    const wantTraffic = this.settings.quality === 'high' ? 16 : 10;
+    const have = this.cars.filter((c: Car) => c.ai === 'traffic' && !c.isPlayer && !c.occupied).length;
+    if (have < wantTraffic) this.spawnTraffic(60, 170);
     // trim very old abandoned cars if the list grows
     const parked = this.cars.filter((c: Car) => c.role === 'parked' && !c.wrecked);
     if (this.cars.length > 42 && parked.length > 4) {
@@ -555,18 +541,30 @@ export const GameExtras3 = {
 
   updateAttractCamera(this: any, dt: number) {
     this.attractT += dt;
-    const a = this.attractT * 0.045 + 0.5;
-    const cx = 40;
-    const cz = 40;
-    const r = 205;
-    const h = 78 + Math.sin(this.attractT * 0.11) * 12;
+    // slow aerial orbit around Westminster, the Eye and the City
+    const a = this.attractT * 0.05 + 0.5;
+    const cx = -8;
+    const cz = 22;
+    const r = 150;
+    const h = 64 + Math.sin(this.attractT * 0.11) * 10;
     const pos = new Vector3(cx + Math.cos(a) * r, h, cz + Math.sin(a) * r);
     this.camera.position.copyFrom(pos);
-    this.camera.setTarget(new Vector3(40, 26 + Math.sin(this.attractT * 0.07) * 6, 30));
+    this.camera.setTarget(new Vector3(-12, 22 + Math.sin(this.attractT * 0.07) * 5, 20));
     if (Math.abs(this.camera.fov - 0.86) > 0.005) this.camera.fov = 0.86;
   },
 
   updateCamera(this: any, dt: number) {
+    // cinematic camera override (intro cutscene, attract fly-by, debug shots)
+    const cine = this.cinema;
+    if (cine && cine.active) {
+      this.camPos.copyFrom(cine.pos);
+      this.camTarget.copyFrom(cine.target);
+      this.camFov = cine.fov ?? 0.9;
+      this.camera.position.copyFrom(cine.pos);
+      this.camera.setTarget(new Vector3(cine.target.x, cine.target.y, cine.target.z));
+      if (Math.abs(this.camera.fov - this.camFov) > 0.0005) this.camera.fov = this.camFov;
+      return;
+    }
     const car = this.carObj;
     let tx: number;
     let ty: number;
@@ -661,13 +659,11 @@ export const GameExtras3 = {
   },
 
   minimapLandmarks(this: any, markets: { x: number; z: number; color: string }[]): any[] {
-    const P_ = P;
-    const np = nodePos;
     const out: any[] = [];
     out.push({ x: this.storePos.x, z: this.storePos.z, kind: 'store', label: '$' });
-    const job = markets.length ? markets[0] : { x: np(2) + P_ / 2, z: np(2) + P_ / 2 };
+    const job = markets.length ? markets[0] : { x: this.world.spawn.x + 40, z: this.world.spawn.z - 30 };
     out.push({ x: job.x, z: job.z, kind: 'job', label: '!' });
-    // police: nearest active cruiser, else the central precinct block (5,5)
+    // police: nearest active cruiser, else a central station marker (Charing Cross)
     let cop: Car | null = null;
     let copD = 1e9;
     for (const c of this.cars) {
@@ -679,11 +675,11 @@ export const GameExtras3 = {
       }
     }
     if (cop) out.push({ x: cop.x, z: cop.z, kind: 'police', label: 'P' });
-    else out.push({ x: np(5) + P_ / 2, z: np(5) + P_ / 2, kind: 'police', label: 'P' });
-    // docks district centre (blocks 4-5, 4-5) and Central Park block (2,4)
-    out.push({ x: np(5), z: np(5), kind: 'docks', label: 'D' });
-    out.push({ x: np(2) + P_ / 2, z: np(4) + P_ / 2, kind: 'park', label: 'T' });
-    // Sunset Motors and the properties from the city map data
+    else out.push({ x: 2, z: -8, kind: 'police', label: 'P' });
+    // Canary Wharf docks and Hyde Park
+    out.push({ x: 281, z: 10, kind: 'docks', label: 'D' });
+    out.push({ x: -96, z: 2, kind: 'park', label: 'T' });
+    // Westminster Motors and the properties from the city map data
     for (const lm of this.mapData?.landmarks ?? []) {
       if (lm.kind === 'dealer') out.push({ x: lm.x, z: lm.z, kind: 'dealer', label: 'M' });
       else if (lm.kind === 'property') {
@@ -700,7 +696,7 @@ export const GameExtras3 = {
     const pz = this.pz();
     const markers = this.missions.getMarkers();
     const zoom = this.mapZoom ?? 1;
-    const base = this.carObj ? 190 : 140;
+    const base = this.carObj ? 150 : 100;
     this.minimap.draw({
       px,
       pz,
@@ -725,7 +721,7 @@ export const GameExtras3 = {
 
   simAudio(this: any, dt: number) {
     const car = this.carObj;
-    const active = this.screen === 'playing';
+    const active = this.screen === 'playing' || this.screen === 'intro';
     let rpm = 0;
     let throttle = 0;
     let slipping = 0;
@@ -844,6 +840,7 @@ export const GameExtras3 = {
     const clockStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     const hud: HudState = {
       screen: this.screen,
+      introT: this.screen === 'intro' ? this.introT || 0 : 0,
       loading: this.loading,
       loadProgress: this.loadProgress,
       money: this.money,
@@ -857,7 +854,7 @@ export const GameExtras3 = {
       prompt: this.prompt,
       mission: this.missions ? this.missions.view() : null,
       clock: clockStr,
-      phase: this.env ? this.env.state.phase : 'Sunset',
+      phase: this.env ? this.env.state.phase : 'Day',
       district: this.world && this.player ? this.world.districtName(this.px(), this.pz()) : '',
       toasts: this.toasts.filter((t: Toast) => t.until > now).map((t: Toast) => ({ id: t.id, text: t.text, kind: t.kind, at: t.until - 4.2 })),
       stats: { ...this.stats },

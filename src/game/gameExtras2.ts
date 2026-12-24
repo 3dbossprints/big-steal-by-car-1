@@ -325,6 +325,10 @@ export const GameExtras2 = {
       this.time += dt;
       this.simAmbient(dt);
       this.updateAttractCamera(dt);
+    } else if (this.screen === 'intro') {
+      this.time += dt;
+      this.simAmbient(dt);
+      (this as any).updateIntro(dt);
     } else if (this.screen === 'busted' || this.screen === 'wasted') {
       this.time += dt;
       this.simAmbient(dt);
@@ -336,8 +340,9 @@ export const GameExtras2 = {
     const tA = performance.now();
     if (!frozen) {
       this.clock = (this.clock + (dt * 24) / DAY_LENGTH) % 24;
-      const fx = this.screen === 'playing' ? this.px() : 40;
-      const fz = this.screen === 'playing' ? this.pz() : 40;
+      const live = this.screen === 'playing' || this.screen === 'intro';
+      const fx = live ? this.px() : 40;
+      const fz = live ? this.pz() : 40;
       const ta = performance.now();
       this.env.update(this.clock, dt, fx, fz);
       const tb = performance.now();
@@ -345,11 +350,11 @@ export const GameExtras2 = {
       const tB = performance.now();
       this.perfWorld += (tB - tb - this.perfWorld) * 0.05;
       if (this.carObj) this.camOrbitT += dt;
-      if (this.screen === 'playing') {
+      if (this.screen === 'playing' || this.screen === 'intro') {
         this.updateCamera(dt);
-        this.drawMinimap();
+        if (this.screen === 'playing') this.drawMinimap();
       }
-      if (this.screen === 'playing') this.simAudio(dt);
+      if (this.screen === 'playing' || this.screen === 'intro') this.simAudio(dt);
       this.perfEnv += (tb - ta - this.perfEnv) * 0.05;
       this.perfView += (performance.now() - tB - this.perfView) * 0.05;
     }
@@ -592,7 +597,7 @@ export const GameExtras2 = {
         continue;
       } else {
         let inp: CarInput = NO_INPUT;
-        if (car.ai === 'traffic') inp = car.ring ? driveRing(car, ctx) : car.rampSide >= 0 ? driveRamp(car, ctx) : driveTraffic(car, ctx);
+        if (car.ai === 'traffic') inp = driveTraffic(car, ctx);
         else if (car.ai === 'police') inp = this.policeCopInput(car, dt);
         else if (car.ai === 'rival') inp = this.rivalInput(car, dt);
         stepCar(car, inp, dt);
@@ -666,7 +671,7 @@ export const GameExtras2 = {
         this.wasted('Your car was wrecked');
       }
       // fallback if the car somehow ends up inside geometry
-      if (Math.abs(car.x) > BOUND + 6 || Math.abs(car.z) > BOUND + 6) car.place(this.world.spawn.x, 40, 0);
+      if (Math.abs(car.x) > BOUND + 6 || Math.abs(car.z) > BOUND + 6) car.place(this.world.spawn.x + 4, this.world.spawn.z + 4, 0);
       // dust/tyre mark feedback for heavy drift is in audio
     } else {
       // player on foot health

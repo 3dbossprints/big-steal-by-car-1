@@ -398,6 +398,57 @@ export class GameAudio {
         mk(note(root, chord[2]) * 2, 'triangle', 1.4, 0.12, 2000);
       }
       if (step % 4 === 2) mk(note(root, chord[3]) * 4, 'triangle', 0.5, 0.08, 2600);
+    } else if (station === 4) {
+      // Bassline 104.4: 2-step UK garage — shuffled hats, deep sub bass, bright organ stabs
+      const roots = [65.41, 65.41, 73.42, 55.0]; // C2 C2 D2 A1
+      const step = this.musicStep % 32;
+      const bar = Math.floor(step / 8);
+      const inBar = step % 8;
+      const root = roots[bar];
+      // sub bass: long notes on 1 and the 'and' of 2
+      if (inBar === 0) mk(root, 'sine', 0.52, 0.62, 160);
+      if (inBar === 3) mk(root * 1.5, 'sine', 0.22, 0.34, 190);
+      if (inBar === 5) mk(root * 2, 'sine', 0.3, 0.4, 210);
+      // organ chord stab
+      if (inBar === 0 || inBar === 4 || inBar === 6) {
+        const dur = inBar === 0 ? 0.4 : 0.18;
+        mk(note(root, 19), 'triangle', dur, 0.14, 2400); // fifth + octave
+        mk(note(root, 24) * 1.5, 'square', dur, 0.05, 2100);
+        mk(note(root, 27), 'sawtooth', dur, 0.05, 1800);
+      }
+      // 2-step kick/snare pattern
+      if (inBar === 0 || inBar === 3) mk(56, 'sine', 0.16, 0.62, 170);
+      if (inBar === 2 || inBar === 6) mk(190, 'triangle', 0.08, 0.2, 1400);
+      // shuffled hats
+      if (inBar === 1 || inBar === 4 || inBar === 7) mk(7200, 'square', 0.03, 0.035, 11000);
+      if (inBar === 3) mk(6200, 'square', 0.025, 0.028, 10000, 0.07);
+      if (inBar === 5) mk(7800, 'square', 0.025, 0.028, 11000, 0.05);
+    } else if (station === 5) {
+      // Rinse Grime 106.2: dark grime instrumental — square-wave bass stabs, icy pad, snare rolls
+      const roots = [55.0, 55.0, 49.0, 61.74]; // A1 A1 G1 B1
+      const step = this.musicStep % 32;
+      const bar = Math.floor(step / 8);
+      const inBar = step % 8;
+      const root = roots[bar];
+      // icy two-note pad
+      if (inBar === 0) {
+        mk(note(root, 24) * 2, 'triangle', 1.1, 0.1, 2600);
+        mk(note(root, 31) * 2, 'sine', 1.0, 0.075, 3000);
+      }
+      // grime bass stabs
+      if (inBar === 0 || inBar === 3 || inBar === 6) mk(root, 'square', 0.26, 0.34, 300);
+      if (inBar === 2) mk(root * 1.5, 'square', 0.16, 0.2, 380);
+      // heavy kick + rimshot + triplet hats
+      if (inBar === 0 || inBar === 4) mk(48, 'sine', 0.2, 0.68, 150);
+      if (inBar === 2 || inBar === 7) mk(210, 'triangle', 0.07, 0.24, 1700);
+      if (inBar === 5 || inBar === 6) {
+        mk(6800, 'square', 0.025, 0.032, 10500);
+        mk(6800, 'square', 0.025, 0.032, 10500, 0.075);
+        mk(6800, 'square', 0.025, 0.032, 10500, 0.15);
+      }
+      // sparse high pluck answering the bass
+      if (inBar === 1) mk(note(root, 36), 'sawtooth', 0.14, 0.09, 3400);
+      if (inBar === 5) mk(note(root, 43), 'sawtooth', 0.12, 0.075, 3600);
     } else {
       // Static 98: gritty rock power chords (E - G - A - D)
       const roots = [82.41, 98, 110, 73.42];
@@ -581,6 +632,8 @@ export class GameAudio {
 export const RADIO_STATIONS: { name: string; tagline: string; sfx: string | null; step: number }[] = [
   { name: 'Radio Off', tagline: 'No music', sfx: null, step: 0.3 },
   { name: 'Neon FM 103.9', tagline: 'synthwave drive', sfx: 'radio-neon', step: 0.24 },
-  { name: 'Sunset Radio 87.6', tagline: 'slow city soul', sfx: 'radio-sunset', step: 0.42 },
+  { name: 'London Soul 87.6', tagline: 'slow city soul', sfx: 'radio-sunset', step: 0.42 },
   { name: 'Static 98.1', tagline: 'garage rock', sfx: 'radio-static', step: 0.19 },
+  { name: 'Bassline 104.4', tagline: 'UK garage & bass', sfx: null, step: 0.205 },
+  { name: 'Rinse Grime 106.2', tagline: 'grime instrumentals', sfx: null, step: 0.225 },
 ];

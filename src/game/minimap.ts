@@ -1,4 +1,5 @@
-import { HALF, HIGHWAY_IN, HIGHWAY_OUT, NODES, P, nodePos } from './constants';
+import { drawLondonBase, LONDON_EXTENT } from './londonMapDraw';
+import { roadChains } from './londonGeo';
 import type { BuildingInfo } from './world';
 
 export interface MapCar {
@@ -66,15 +67,15 @@ const COLORS: Record<string, string> = {
 };
 
 /**
- * Canvas minimap: north-up (world -Z is up), player-centred.
- * The game camera looks down the left-handed world axes, so the map mirrors X to match
- * what the player sees: world +X is on the RIGHT of the screen when looking along +Z.
- * Map axes: screen right = -X, screen down = +Z.
+ * Canvas minimap: north-up (world -Z is up), player-centred. Real London base map
+ * (pre-rendered once from the OSM road data). Game space has +X = west, so the map
+ * mirrors game X: screen right = true east, screen down = south (north is up).
  */
 export class Minimap {
   private ctx: CanvasRenderingContext2D;
   private size: number;
   private dpr: number;
+  private pre: HTMLCanvasElement | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -84,7 +85,39 @@ export class Minimap {
     this.ctx = canvas.getContext('2d')!;
   }
 
+  private ensurePre() {
+    if (this.pre) return;
+    if (!roadChains().length) return;
+    const PRE = 2048;
+    const cv = document.createElement('canvas');
+    cv.width = PRE;
+    cv.height = PRE;
+    const pg = cv.getContext('2d');
+    if (!pg) return;
+    // countryside background + subtle river glow
+    const bg = pg.createLinearGradient(0, 0, PRE, PRE);
+    bg.addColorStop(0, '#101a2f');
+    bg.addColorStop(1, '#0b1222');
+    pg.fillStyle = bg;
+    pg.fillRect(0, 0, PRE, PRE);
+    const k = PRE / (2 * LONDON_EXTENT);
+    drawLondonBase(pg, { sx: (x) => (LONDON_EXTENT - x) * k, sy: (z) => (z + LONDON_EXTENT) * k }, k, {
+      labels: 0,
+      boost: 0.56,
+      minPx: 0.9,
+      landmarks: false,
+      palette: {
+        land: '#161e33',
+        park: '#17382a',
+        road: ['#98a1d6', '#7f89bf', '#6b75a9', '#5a6494', '#4c567f', '#3d466b'],
+        thames: ['#1c4a78', '#3379b5'],
+      },
+    });
+    this.pre = cv;
+  }
+
   draw(m: MapInput) {
+    this.ensurePre();
     const g = this.ctx;
     const S = this.size;
     const R = S / 2;
@@ -96,84 +129,47 @@ export class Minimap {
     g.beginPath();
     g.roundRect(2, 2, S - 4, S - 4, radius);
     g.clip();
-    // background: water / far land with a soft top-light gradient
     const bg = g.createLinearGradient(0, 0, 0, S);
     bg.addColorStop(0, '#101728');
     bg.addColorStop(1, '#070a13');
     g.fillStyle = bg;
     g.fillRect(0, 0, S, S);
     const scale = (R - 4) / m.range;
-    // mirrored X: screen right = world -X, screen down = world +Z
+    // real geography: game +X is west, so screen right = -X, screen down = +Z
     const sx = (wx: number) => R - (wx - m.px) * scale;
     const sy = (wz: number) => R + (wz - m.pz) * scale;
-    const rect = (minX: number, maxX: number, minZ: number, maxZ: number) => {
-      const x0 = sx(maxX);
-      const y0 = sy(minZ);
-      g.fillRect(x0, y0, (maxX - minX) * scale, (maxZ - minZ) * scale);
-    };
 
-    // city land
-    g.fillStyle = '#151b2b';
-    rect(-(HALF + 8), HALF + 8, -(HALF + 8), HALF + 8);
-
-    // park block (green) - block (2,4)
-    g.fillStyle = '#183f2b';
-    rect(-HALF + 2 * P + 12, -HALF + 3 * P - 12, -HALF + 4 * P + 12, -HALF + 5 * P - 12);
-
-    // outer highway loop + the two axis connectors
-    g.fillStyle = '#5a6288';
-    const hi = HIGHWAY_IN;
-    const ho = HIGHWAY_OUT;
-    rect(-ho, ho, -ho, -hi);
-    rect(-ho, ho, hi, ho);
-    rect(-ho, -hi, -hi, hi);
-    rect(hi, ho, -hi, hi);
-    g.fillStyle = '#3c4364';
-    rect(-8, 8, -(hi + 4), -HALF);
-    rect(-8, 8, HALF, hi + 4);
-    rect(-(hi + 4), -HALF, -8, 8);
-    rect(HALF, hi + 4, -8, 8);
-    // main grid streets
-    g.strokeStyle = '#414969';
-    g.lineWidth = Math.max(4, 18 * scale);
-    g.beginPath();
-    for (let k = 0; k < NODES; k++) {
-      const c = nodePos(k);
-      const x = sx(c);
-      if (x > -10 && x < S + 10) {
-        g.moveTo(x, sy(-HALF - 8));
-        g.lineTo(x, sy(HALF + 8));
+    // blit the pre-rendered London map
+    if (this.pre) {
+      const PRE = this.pre.width;
+      const k = PRE / (2 * LONDON_EXTENT);
+      const halfWorld = R / scale;
+      const srcX = (LONDON_EXTENT - m.px) * k - halfWorld * k;
+      const srcY = (m.pz + LONDON_EXTENT) * k - halfWorld * k;
+      const srcW = halfWorld * 2 * k;
+      // slight parallax-free crop; edges outside the pre-render simply stay on the background
+      try {
+        g.drawImage(this.pre, srcX, srcY, srcW, srcW, 0, 0, S, S);
+      } catch {
+        /* ignore out-of-range source rects */
       }
-      const y = sy(c);
-      if (y > -10 && y < S + 10) {
-        g.moveTo(sx(-HALF - 8), y);
-        g.lineTo(sx(HALF + 8), y);
-      }
+    } else {
+      g.fillStyle = '#151d31';
+      g.fillRect(0, 0, S, S);
     }
-    g.stroke();
-    // centre line hint on main roads
-    g.strokeStyle = 'rgba(255,205,90,0.26)';
-    g.lineWidth = 1;
-    g.beginPath();
-    for (let k = 0; k < NODES; k++) {
-      const c = nodePos(k);
-      g.moveTo(sx(c), 0);
-      g.lineTo(sx(c), S);
-      g.moveTo(0, sy(c));
-      g.lineTo(S, sy(c));
-    }
-    g.stroke();
 
-    // buildings
+    // buildings near the player
     for (let i = 0; i < m.buildings.length; i++) {
       const b = m.buildings[i];
       if (b.maxX < m.px - m.range - 20 || b.minX > m.px + m.range + 20 || b.maxZ < m.pz - m.range - 20 || b.minZ > m.pz + m.range + 20) continue;
-      g.fillStyle = b.h > 60 ? '#3a4a78' : '#242b44';
-      rect(b.minX, b.maxX, b.minZ, b.maxZ);
+      g.fillStyle = b.h > 60 ? 'rgba(96,118,180,0.62)' : 'rgba(62,76,118,0.6)';
+      const x0 = sx(b.minX);
+      const y0 = sy(b.minZ);
+      g.fillRect(x0, y0, Math.max(1.4, (b.maxX - b.minX) * scale), Math.max(1.4, (b.maxZ - b.minZ) * scale));
     }
 
     // peds (tiny dots)
-    g.fillStyle = 'rgba(220,220,235,0.45)';
+    g.fillStyle = 'rgba(230,230,245,0.5)';
     for (let i = 0; i < m.peds.length; i++) {
       const p = m.peds[i];
       const x = sx(p.x);
@@ -195,7 +191,7 @@ export class Minimap {
         g.arc(x, y, 4.2, 0, Math.PI * 2);
         g.fill();
       } else if (!c.isPlayer) {
-        g.fillStyle = c.wrecked ? '#3a3a44' : c.role === 'traffic' ? '#9aa3c4' : '#69739a';
+        g.fillStyle = c.wrecked ? '#3a3a44' : c.role === 'traffic' ? '#e0e6ff' : '#aab4dc';
         g.fillRect(x - 2, y - 2, 4, 4);
       }
     }
@@ -298,8 +294,7 @@ export class Minimap {
       g.stroke();
     }
 
-    // player arrow: world forward = (sin yaw, cos yaw) -> map delta (-sin yaw, cos yaw)
-    // arrow at rotation 0 points up (0,-1); rotating by (PI + yaw) gives (-sin yaw, cos yaw)
+    // player arrow: game forward (sin yaw, cos yaw) -> map delta (-sin yaw, cos yaw)
     const rot = Math.PI + m.yaw;
     g.save();
     g.translate(R, R);

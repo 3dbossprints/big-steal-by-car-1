@@ -2,7 +2,8 @@
  * rent properties, radio stations, new settings, local voice wiring).
  * Mixed into Game in game.ts. */
 import { Color3, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from './needle';
-import { HALF, LANE, P, clamp, nodePos } from './constants';
+import { clamp } from './constants';
+import { LONDON_HALF, nearestRoad, randomRoadSpot } from './londonGeo';
 import { RADIO_STATIONS } from './audio';
 import { VoiceEngine, detectWebgpu, voiceFileList, VOICE_DOWNLOADED_KEY } from './voice';
 import { AI_DOWNLOADED_KEY } from './aiNpc';
@@ -13,7 +14,6 @@ import {
   VEHICLE_SHOP,
   computeRoadRoute,
   routeLength,
-  snapToRoad,
   type CityMapData,
 } from './catalog';
 import type { RadioInfo } from './types';
@@ -49,16 +49,6 @@ export const GameExtras5 = {
     };
     this.mapData = FALLBACK_MAP as CityMapData;
     this.radioName = RADIO_STATIONS[this.settings.radioStation ?? 1]?.name ?? 'Radio Off';
-    // the preloaded map JSON also feeds the full map and the minimap landmarks
-    try {
-      const res = await fetch('/assets/map/sunset-city.json', { cache: 'default' });
-      if (res.ok) {
-        const data = (await res.json()) as CityMapData;
-        if (data && Array.isArray(data.districts)) this.mapData = data;
-      }
-    } catch {
-      /* fallback map stays */
-    }
     this.audio.setRadio(this.settings.radioStation ?? 1, this.settings.radioOn !== false);
   },
 
@@ -185,27 +175,19 @@ export const GameExtras5 = {
     if (!this.carFactory || !this.player) return null;
     const px = this.px();
     const pz = this.pz();
-    const nx = snapToRoad(px);
-    const nz = snapToRoad(pz);
-    const nearNode: [number, number] = [nx, nz];
-    const onX = Math.abs(px - nx) <= Math.abs(pz - nz);
-    let x: number;
-    let z: number;
-    let yaw: number;
-    if (onX) {
-      // vertical road at x = nx: put the car ahead of the player, right-hand lane
-      x = nx + LANE;
-      z = clamp(pz + 16, -HALF + 20, HALF - 20);
-      yaw = 0;
-    } else {
-      z = nz - LANE;
-      x = clamp(px + 16, -HALF + 20, HALF - 20);
-      yaw = Math.PI / 2;
+    // find a spot on a real London street near the player and park it in the left-hand lane
+    let sp = randomRoadSpot(this.rng, px, pz, 8, 55, 4) || randomRoadSpot(this.rng, px, pz, 6, 90, 5);
+    if (!sp) {
+      const h = nearestRoad(px, pz, 5, 140);
+      if (!h) return null;
+      sp = { ...h };
     }
-    // if the player is right at an intersection, push the car one block off it
-    if (Math.abs(x - nearNode[0]) < 6 && Math.abs(z - nearNode[1]) < 6) z = clamp(z + 18, -HALF + 20, HALF - 20);
+    const off = Math.max(1.4, sp.w / 2 - 1.5);
+    const x = sp.x - Math.cos(sp.yaw) * off;
+    const z = sp.z + Math.sin(sp.yaw) * off;
     const car = this.carFactory.create(kind, undefined, 'parked');
-    car.place(x, z, yaw);
+    car.place(x, z, sp.yaw);
+    car.ai = 'none';
     this.cars.push(car);
     void Vector3;
     return car;
@@ -281,8 +263,8 @@ export const GameExtras5 = {
 
   plotRoute(this: any, x: number, z: number, silent = false): boolean {
     if (!this.player) return false;
-    const tx = clamp(x, -(HALF + 55), HALF + 55);
-    const tz = clamp(z, -(HALF + 55), HALF + 55);
+    const tx = clamp(x, -(LONDON_HALF - 20), LONDON_HALF - 20);
+    const tz = clamp(z, -(LONDON_HALF - 20), LONDON_HALF - 20);
     this.routeTarget = { x: tx, z: tz };
     this.routePts = computeRoadRoute(this.px(), this.pz(), tx, tz);
     this.rebuildGpsRoute();
@@ -404,9 +386,9 @@ export const GameExtras5 = {
   mapSnapshot(this: any) {
     if (!this.ready) return null;
     return {
-      city: this.mapData?.city ?? 'Sunset City',
-      half: this.mapData?.half ?? HALF,
-      block: this.mapData?.block ?? P,
+      city: this.mapData?.city ?? 'London',
+      half: this.mapData?.half ?? LONDON_HALF,
+      block: this.mapData?.block ?? 0,
       districts: this.mapData?.districts ?? [],
       landmarks: this.mapData?.landmarks ?? [],
       px: this.px(),
@@ -442,7 +424,7 @@ export const GameExtras5 = {
       voiceStats: this.voice ? { ...this.voice.stats } : null,
       mapData: this.mapData ? { districts: this.mapData.districts.length, landmarks: this.mapData.landmarks.length } : null,
       screen: this.screen,
-      node: nodePos(0),
+      node: { x: this.px ? this.px() : 0, z: this.pz ? this.pz() : 0 },
       lastMessages: _p6.lastMessages,
     };
   },

@@ -15,7 +15,7 @@ import { CAR_NAMES, clamp } from './constants';
 import { createCarDetailTexture } from './skins';
 import { buildModelCarVisual, type ModelWheel } from './carModels';
 
-export type CarKind = 'sedan' | 'sports' | 'suv' | 'van' | 'taxi' | 'police' | 'gt';
+export type CarKind = 'sedan' | 'sports' | 'suv' | 'van' | 'taxi' | 'police' | 'gt' | 'bus' | 'lorry';
 
 export interface CarSpec {
   kind: CarKind;
@@ -51,6 +51,8 @@ export const CAR_SPECS: Record<CarKind, CarSpec> = {
   taxi: { kind: 'taxi', name: CAR_NAMES.taxi, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 35, accel: 9.5, brake: 30, grip: 8.4, steerMax: 0.62, steerFalloff: 0.044, steerRate: 4.8, handbrakeGrip: 1.05, driftYaw: 1.5, rollGain: 0.0054, health: 100, mass: 1.2 },
   police: { kind: 'police', name: CAR_NAMES.police, length: 4.85, width: 1.98, wheelBase: 2.95, wheelRadius: 0.39, maxSpeed: 43, accel: 14, brake: 34, grip: 9.2, steerMax: 0.62, steerFalloff: 0.04, steerRate: 5.4, handbrakeGrip: 1.0, driftYaw: 1.6, rollGain: 0.0052, health: 140, mass: 1.5 },
   gt: { kind: 'gt', name: CAR_NAMES.gt, length: 4.6, width: 2.08, wheelBase: 2.75, wheelRadius: 0.38, maxSpeed: 50, accel: 17, brake: 36, grip: 9.8, steerMax: 0.58, steerFalloff: 0.034, steerRate: 6.2, handbrakeGrip: 0.85, driftYaw: 1.85, rollGain: 0.0042, health: 100, mass: 1.1 },
+  bus: { kind: 'bus', name: CAR_NAMES.bus, length: 10.2, width: 2.55, wheelBase: 5.6, wheelRadius: 0.5, maxSpeed: 22, accel: 5.2, brake: 18, grip: 7.2, steerMax: 0.5, steerFalloff: 0.09, steerRate: 2.6, handbrakeGrip: 1.3, driftYaw: 1.0, rollGain: 0.0095, health: 260, mass: 4.5 },
+  lorry: { kind: 'lorry', name: CAR_NAMES.lorry, length: 8.6, width: 2.45, wheelBase: 4.8, wheelRadius: 0.48, maxSpeed: 24, accel: 6.0, brake: 20, grip: 7.0, steerMax: 0.52, steerFalloff: 0.085, steerRate: 2.8, handbrakeGrip: 1.3, driftYaw: 1.0, rollGain: 0.009, health: 240, mass: 4.0 },
 };
 
 /** Mostly real-world paint tones with a few bright show colours. */
@@ -120,6 +122,8 @@ export class Car {
   private wheelT = 0;
 
   // AI state
+  /** London traffic route state (pass 7). */
+  _lon: { ci: number; dir: 1 | -1; s: number; lane: number; slow: number } | null = null;
   ai: 'none' | 'traffic' | 'police' | 'rival' = 'none';
   nodeI = 0;
   nodeJ = 0;
@@ -723,10 +727,159 @@ export class CarFactory {
     return m;
   }
 
+  /** Procedural London double-decker bus and box lorry (no GLB model needed). */
+  createBigVehicle(kind: 'bus' | 'lorry', colorHex: string, role: CarRole = 'traffic'): Car {
+    const spec = CAR_SPECS[kind];
+    const s = this.scene;
+    const L = spec.length;
+    const W = spec.width;
+    const wr = spec.wheelRadius;
+    const paint = this.paint(colorHex);
+    const root = new TransformNode(`car${this.nextId}`, s);
+    const parts: Mesh[] = [];
+    const box = (name: string, w: number, h: number, d: number, x: number, y: number, z: number, mat: StandardMaterial): Mesh => {
+      const m = new Mesh(name, s, new THREE.BoxGeometry(w, h, d));
+      m.material = mat;
+      m.position.set(x, y, z);
+      m.isPickable = false;
+      parts.push(m);
+      return m;
+    };
+    const tailMat = new StandardMaterial(`tail${this.nextId}`, s);
+    tailMat.disableLighting = true;
+    tailMat.emissiveColor = new Color3(1.7, 0.1, 0.08);
+    const dark = this.plastic;
+    const glass = this.glass;
+    const white = this.white;
+    const chrome = this.chrome;
+    if (kind === 'bus') {
+      box('busChassis', W - 0.3, 0.42, L - 0.5, 0, 0.5, 0, dark);
+      box('busLower', W, 1.32, L, 0, 1.42, 0, paint);
+      box('busBand', W + 0.02, 0.2, L + 0.02, 0, 2.17, 0, white);
+      box('busUpper', W, 1.72, L, 0, 3.13, 0, paint);
+      box('busRoof', W - 0.12, 0.14, L - 0.2, 0, 4.05, 0, white);
+      for (const side of [-1, 1]) {
+        const sx = side * (W / 2 + 0.012);
+        const nLow = 5;
+        const spanLow = L - 2.9;
+        const z0 = -L / 2 + 0.8;
+        for (let i = 0; i < nLow; i++) box('bWinL', 0.03, 0.74, spanLow / nLow - 0.16, sx, 1.58, z0 + (i + 0.5) * (spanLow / nLow), glass);
+        const nUp = 6;
+        const spanUp = L - 1.0;
+        for (let i = 0; i < nUp; i++) box('bWinU', 0.03, 0.98, spanUp / nUp - 0.16, sx, 3.22, -L / 2 + 0.5 + (i + 0.5) * (spanUp / nUp), glass);
+        box('bDoor', 0.035, 1.5, 0.95, sx, 1.62, L / 2 - 1.25, glass);
+        box('bMirrorArm', 0.34, 0.05, 0.05, side * (W / 2 + 0.16), 2.15, L / 2 - 0.1, dark);
+        box('bMirror', 0.1, 0.32, 0.18, side * (W / 2 + 0.32), 2.02, L / 2 - 0.06, dark);
+      }
+      box('bFrontLow', W - 0.36, 0.86, 0.04, 0, 1.56, L / 2 + 0.01, glass);
+      box('bDest', W - 0.5, 0.34, 0.05, 0, 2.36, L / 2 + 0.02, dark);
+      box('bDestGlow', W - 1.5, 0.16, 0.03, 0, 2.36, L / 2 + 0.05, this.signMat);
+      box('bFrontUp', W - 0.36, 0.98, 0.04, 0, 3.24, L / 2 + 0.01, glass);
+      box('bRearLow', W - 0.5, 0.62, 0.04, 0, 1.56, -L / 2 - 0.01, glass);
+      box('bRearUp', W - 0.5, 0.9, 0.04, 0, 3.24, -L / 2 - 0.01, glass);
+      box('bRearGrille', W - 1.2, 0.4, 0.05, 0, 0.95, -L / 2 - 0.02, dark);
+      box('bBumpF', W - 0.1, 0.24, 0.16, 0, 0.56, L / 2 + 0.02, dark);
+      box('bBumpR', W - 0.1, 0.24, 0.16, 0, 0.56, -L / 2 - 0.02, dark);
+      for (const side of [-1, 1]) box('bHead', 0.34, 0.2, 0.05, side * (W / 2 - 0.36), 0.84, L / 2 + 0.03, white);
+      box('bPod', 1.4, 0.22, 2.0, 0, 4.2, -L / 2 + 2.2, white);
+    } else {
+      const cabZ = L / 2 - 1.05;
+      box('lChassis', W - 0.5, 0.36, L - 0.4, 0, 0.62, 0, dark);
+      box('lCab', W - 0.06, 1.9, 2.1, 0, 1.72, cabZ, paint);
+      box('lCabRoof', W - 0.18, 0.16, 1.9, 0, 2.75, cabZ - 0.05, paint);
+      box('lWind', W - 0.38, 0.8, 0.05, 0, 2.02, cabZ + 1.06, glass);
+      for (const side of [-1, 1]) {
+        box('lSideWin', 0.04, 0.62, 0.85, side * (W / 2 - 0.01), 2.0, cabZ + 0.35, glass);
+        box('lMirrorArm', 0.3, 0.05, 0.05, side * (W / 2 + 0.14), 2.4, cabZ + 0.9, dark);
+        box('lMirror', 0.09, 0.36, 0.16, side * (W / 2 + 0.28), 2.22, cabZ + 0.95, dark);
+        box('lHead', 0.32, 0.22, 0.05, side * (W / 2 - 0.36), 0.9, cabZ + 1.08, white);
+        box('lTank', 0.4, 0.42, 1.1, side * (W / 2 - 0.34), 0.66, cabZ - 2.2, chrome);
+      }
+      box('lGrille', W - 1.1, 0.46, 0.05, 0, 1.2, cabZ + 1.08, dark);
+      box('lBumpF', W - 0.08, 0.26, 0.18, 0, 0.6, cabZ + 1.1, dark);
+      const cargoLen = L - 2.7;
+      const cargoZ = -L / 2 + cargoLen / 2;
+      box('lCargo', W, 2.62, cargoLen, 0, 2.24, cargoZ, white);
+      box('lCargoStripe', W + 0.03, 0.34, cargoLen + 0.02, 0, 1.42, cargoZ, paint);
+      box('lCargoTop', W - 0.16, 0.12, cargoLen - 0.14, 0, 3.6, cargoZ, this.paint('#c9ced6'));
+      box('lCargoRear', W - 0.24, 2.24, 0.05, 0, 2.22, cargoZ - cargoLen / 2 - 0.02, this.paint('#b9bec8'));
+      box('lRearBar', W - 0.1, 0.3, 0.14, 0, 0.62, -L / 2 + 0.02, dark);
+      box('lDoorSeam', 0.05, 2.2, 0.06, 0, 2.22, cargoZ - cargoLen / 2 - 0.03, dark);
+    }
+    // tail lights are separate meshes so braking pulses them through tailMat
+    const tailParts: Mesh[] = [];
+    for (const side of [-1, 1]) {
+      const t = new Mesh('bigTail', s, new THREE.BoxGeometry(0.26, 0.3, 0.06));
+      t.material = tailMat;
+      t.position.set(side * (W / 2 - 0.32), 0.86, -L / 2 - 0.04);
+      t.isPickable = false;
+      tailParts.push(t);
+    }
+    // merge the static body parts into one multi-material mesh (one group per material)
+    const matName = new Map<Mesh, string>();
+    for (const p of parts) {
+      const m = p.material as StandardMaterial | null;
+      matName.set(p, m ? m.name : '');
+    }
+    parts.sort((a, b) => {
+      const ka = matName.get(a) as string;
+      const kb = matName.get(b) as string;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    const body = Mesh.MergeMeshes(parts, true, true, undefined, false, true);
+    if (!body) throw new Error('big vehicle merge failed');
+    body.name = `bigBody${this.nextId}`;
+    body.parent = root;
+    body.isPickable = false;
+    body.receiveShadows = false;
+    if (this.shadow) this.shadow.addShadowCaster(body, false);
+    for (const t of tailParts) {
+      t.parent = body;
+      t.isPickable = false;
+    }
+    // wheels (first two are the steering front wheels)
+    const wheels: { pivot: TransformNode; mesh: Mesh }[] = [];
+    const halfTrack = W / 2 - 0.2;
+    const zFront = L / 2 - 1.35;
+    const zRear = -L / 2 + (kind === 'bus' ? 2.6 : 2.2);
+    const wheelProto = this.makeWheel(wr, this.rimDark);
+    const positions: [number, number][] = [
+      [-halfTrack, zFront],
+      [halfTrack, zFront],
+      [-halfTrack, zRear],
+      [halfTrack, zRear],
+    ];
+    for (let i = 0; i < positions.length; i++) {
+      const [wx, wz] = positions[i];
+      const pivot = new TransformNode(`wheelPivot${i}`, s);
+      pivot.parent = root;
+      pivot.position.set(wx, wr, wz);
+      let mesh: Mesh;
+      if (i === 0) {
+        wheelProto.parent = pivot;
+        wheelProto.position.set(0, 0, 0);
+        mesh = wheelProto;
+      } else {
+        mesh = wheelProto.clone(`wheel${this.nextId}_${i}`) as Mesh;
+        mesh.parent = pivot;
+        mesh.position.set(0, 0, 0);
+      }
+      mesh.isPickable = false;
+      wheels.push({ pivot, mesh });
+    }
+    const car = new Car(this.nextId++, spec, colorHex, role, root, body, wheels, tailMat);
+    car.amberBus = this.amberBus;
+    return car;
+  }
+
   create(kind: CarKind, colorHex?: string, role: CarRole = 'parked'): Car {
     const spec = CAR_SPECS[kind];
     const s = this.scene;
-    const color = colorHex ?? (kind === 'police' ? '#141a2e' : kind === 'taxi' ? '#f2b705' : kind === 'gt' ? '#ff4fa3' : PAINT_COLORS[this.nextId % PAINT_COLORS.length]);
+    if (kind === 'bus' || kind === 'lorry') {
+      const bigColor = colorHex ?? (kind === 'bus' ? '#d31f2b' : PAINT_COLORS[this.nextId % PAINT_COLORS.length]);
+      return this.createBigVehicle(kind, bigColor, role);
+    }
+    const color = colorHex ?? (kind === 'police' ? '#141a2e' : kind === 'taxi' ? '#141418' : kind === 'gt' ? '#ff4fa3' : PAINT_COLORS[this.nextId % PAINT_COLORS.length]);
     const mvVariant = this.nextId % 7;
     const mv = buildModelCarVisual(s, kind, spec, kind === 'police' ? '#ffffff' : color, mvVariant);
     if (mv) {
