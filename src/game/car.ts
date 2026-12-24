@@ -574,6 +574,10 @@ export class CarFactory {
   private plate: StandardMaterial;
   private white: StandardMaterial;
   private signMat: StandardMaterial;
+  private busDest!: StandardMaterial;
+  private busDestRear!: StandardMaterial;
+  private busAdA!: StandardMaterial;
+  private busAdB!: StandardMaterial;
   private cube: CubeTexture | null = null;
   private beamMat: StandardMaterial;
   private barRed: StandardMaterial;
@@ -654,6 +658,31 @@ export class CarFactory {
     this.signMat.disableLighting = true;
     this.signMat.emissiveColor = new Color3(1.7, 1.5, 0.95);
 
+    // Pass 8 bus liveries: lit destination blinds and painted side advert panels
+    this.busDest = new StandardMaterial('busDest', scene);
+    this.busDest.disableLighting = true;
+    this.busDest.diffuseColor = new Color3(0, 0, 0);
+    this.busDest.specularColor = new Color3(0, 0, 0);
+    this.busDest.emissiveColor = new Color3(1, 0.97, 0.9);
+    this.busDest.emissiveTexture = this.makeBusTexture('dest');
+    // rear face of the bus is seen through the mirrored side, so it needs a flipped blind
+    this.busDestRear = new StandardMaterial('busDestRear', scene);
+    this.busDestRear.disableLighting = true;
+    this.busDestRear.diffuseColor = new Color3(0, 0, 0);
+    this.busDestRear.specularColor = new Color3(0, 0, 0);
+    this.busDestRear.emissiveColor = new Color3(1, 0.97, 0.9);
+    this.busDestRear.emissiveTexture = this.makeBusTexture('dest', true);
+    for (const [nm, kind] of [['busAdA', 'adA'], ['busAdB', 'adB']] as const) {
+      const m = new StandardMaterial(nm, scene);
+      m.diffuseTexture = this.makeBusTexture(kind);
+      m.emissiveTexture = m.diffuseTexture;
+      m.emissiveColor = new Color3(0.16, 0.16, 0.16);
+      m.specularColor = new Color3(0.12, 0.12, 0.12);
+      m.specularPower = 30;
+      if (kind === 'adA') this.busAdA = m;
+      else this.busAdB = m;
+    }
+
     this.barRed = new StandardMaterial('barRed', scene);
     this.barRed.disableLighting = true;
     this.barRed.emissiveColor = new Color3(0.4, 0.05, 0.05);
@@ -671,6 +700,83 @@ export class CarFactory {
     this.beamMat.alphaMode = 1; // additive
     this.beamMat.disableLighting = true;
     this.beamMat.backFaceCulling = false;
+  }
+
+  /** Canvas decals for London buses: route/destination blinds and two advert panel designs. */
+  private makeBusTexture(kind: 'dest' | 'adA' | 'adB', mirror = false): Texture {
+    const c = document.createElement('canvas');
+    const g0 = c.getContext('2d')!;
+    if (kind === 'dest') {
+      c.width = 512;
+      c.height = 64;
+      g0.fillStyle = '#0a0c0f';
+      g0.fillRect(0, 0, 512, 64);
+      g0.fillStyle = '#111418';
+      g0.fillRect(0, 0, 512, 4);
+      g0.fillRect(0, 60, 512, 4);
+      g0.textBaseline = 'middle';
+      g0.fillStyle = '#f6b93b';
+      g0.font = 'bold 42px Arial, Helvetica, sans-serif';
+      g0.fillText('24', 14, 34);
+      g0.fillText('LONDON', 126, 34);
+      g0.fillStyle = '#f6b93b';
+      g0.fillRect(100, 12, 5, 40);
+      g0.fillStyle = '#e8ecef';
+      g0.font = 'bold 22px Arial, Helvetica, sans-serif';
+      g0.fillText('TRAFALGAR SQ', 322, 35);
+    } else {
+      c.width = 512;
+      c.height = 56;
+      if (kind === 'adA') {
+        g0.fillStyle = '#12365a';
+        g0.fillRect(0, 0, 512, 56);
+        g0.fillStyle = '#ffd447';
+        g0.fillRect(0, 0, 512, 4);
+        g0.textBaseline = 'middle';
+        g0.font = 'bold 30px Arial, Helvetica, sans-serif';
+        g0.fillText('VISIT LONDON', 20, 26);
+        g0.font = 'bold 12px Arial, Helvetica, sans-serif';
+        g0.fillStyle = '#e9eef4';
+        g0.fillText('EVERY STREET A PAYDAY', 22, 46);
+        g0.fillStyle = '#c8102e';
+        g0.fillRect(432, 4, 80, 52);
+        g0.fillStyle = '#ffffff';
+        g0.font = 'bold 26px Arial, Helvetica, sans-serif';
+        g0.fillText('GVH', 446, 31);
+      } else {
+        g0.fillStyle = '#a8121f';
+        g0.fillRect(0, 0, 512, 56);
+        g0.fillStyle = '#ffd447';
+        g0.fillRect(0, 0, 512, 4);
+        g0.textBaseline = 'middle';
+        g0.font = 'bold 28px Arial, Helvetica, sans-serif';
+        g0.fillStyle = '#ffffff';
+        g0.fillText('NEON FM 103.9', 22, 25);
+        g0.font = 'bold 12px Arial, Helvetica, sans-serif';
+        g0.fillStyle = '#ffd447';
+        g0.fillText('THE DRIVE HOME, LIVE', 24, 45);
+        g0.strokeStyle = '#ffffff';
+        g0.lineWidth = 4;
+        g0.beginPath();
+        g0.arc(468, 29, 18, 0, Math.PI * 2);
+        g0.stroke();
+        g0.beginPath();
+        g0.arc(468, 29, 5, 0, Math.PI * 2);
+        g0.fillStyle = '#ffffff';
+        g0.fill();
+      }
+    }
+    if (mirror) {
+      const m = document.createElement('canvas');
+      m.width = c.width;
+      m.height = c.height;
+      const mg = m.getContext('2d')!;
+      mg.translate(c.width, 0);
+      mg.scale(-1, 1);
+      mg.drawImage(c, 0, 0);
+      return new Texture(m.toDataURL('image/png'), this.scene, false, true);
+    }
+    return new Texture(c.toDataURL('image/png'), this.scene, false, true);
   }
 
   private makeBeamTexture() {
@@ -773,7 +879,7 @@ export class CarFactory {
       }
       box('bFrontLow', W - 0.36, 0.86, 0.04, 0, 1.56, L / 2 + 0.01, glass);
       box('bDest', W - 0.5, 0.34, 0.05, 0, 2.36, L / 2 + 0.02, dark);
-      box('bDestGlow', W - 1.5, 0.16, 0.03, 0, 2.36, L / 2 + 0.05, this.signMat);
+      box('bDestBoard', W - 0.72, 0.3, 0.03, 0, 2.36, L / 2 + 0.05, this.busDest);
       box('bFrontUp', W - 0.36, 0.98, 0.04, 0, 3.24, L / 2 + 0.01, glass);
       box('bRearLow', W - 0.5, 0.62, 0.04, 0, 1.56, -L / 2 - 0.01, glass);
       box('bRearUp', W - 0.5, 0.9, 0.04, 0, 3.24, -L / 2 - 0.01, glass);
@@ -782,6 +888,14 @@ export class CarFactory {
       box('bBumpR', W - 0.1, 0.24, 0.16, 0, 0.56, -L / 2 - 0.02, dark);
       for (const side of [-1, 1]) box('bHead', 0.34, 0.2, 0.05, side * (W / 2 - 0.36), 0.84, L / 2 + 0.03, white);
       box('bPod', 1.4, 0.22, 2.0, 0, 4.2, -L / 2 + 2.2, white);
+      // pass 8: destination blind on the rear, roof vents, side advert panels and wheel arch trims
+      box('bRearDest', W - 0.9, 0.26, 0.03, 0, 2.36, -L / 2 - 0.04, this.busDestRear);
+      for (const vz of [-2.2, 0.4]) box('bVent', 1.2, 0.12, 1.5, 0, 4.14, vz, dark);
+      box('bAdL', 0.03, 0.44, 4.4, W / 2 + 0.02, 1.05, -0.5, this.busAdA);
+      box('bAdR', 0.03, 0.44, 4.4, -W / 2 - 0.02, 1.05, -0.5, this.busAdB);
+      for (const zz of [-L / 2 + 2.6, L / 2 - 1.35]) {
+        for (const side of [-1, 1]) box('bArch', 0.07, 0.46, 1.22, side * (W / 2 + 0.01), 0.6, zz, dark);
+      }
     } else {
       const cabZ = L / 2 - 1.05;
       box('lChassis', W - 0.5, 0.36, L - 0.4, 0, 0.62, 0, dark);
@@ -805,6 +919,17 @@ export class CarFactory {
       box('lCargoRear', W - 0.24, 2.24, 0.05, 0, 2.22, cargoZ - cargoLen / 2 - 0.02, this.paint('#b9bec8'));
       box('lRearBar', W - 0.1, 0.3, 0.14, 0, 0.62, -L / 2 + 0.02, dark);
       box('lDoorSeam', 0.05, 2.2, 0.06, 0, 2.22, cargoZ - cargoLen / 2 - 0.03, dark);
+      // pass 8 lorry detail: cab wind deflector, side underrun guards, mudguards, rear door lock
+      // bars, roof ribs and a rear number plate
+      box('lDeflector', W - 0.34, 0.56, 0.86, 0, 3.06, cabZ - 0.56, paint);
+      box('lCabStripe', W - 0.02, 0.16, 2.12, 0, 1.28, cabZ, this.paint('#d8dbe0'));
+      for (const side of [-1, 1]) {
+        box('lUnderrun', 0.06, 0.14, cargoLen * 0.7, side * (W / 2 + 0.02), 0.72, cargoZ, dark);
+        box('lMudguard', 0.1, 0.07, 1.5, side * (W / 2 + 0.04), 0.99, -L / 2 + 2.2, dark);
+      }
+      for (const ox of [-0.68, 0.68]) box('lDoorBar', 0.07, 2.1, 0.05, ox, 2.22, -L / 2 - 0.05, chrome);
+      for (let i = 0; i < 4; i++) box('lCargoRib', W - 0.12, 0.05, 0.1, 0, 3.67, cargoZ - cargoLen / 2 + 0.9 + (i * (cargoLen - 1.8)) / 3, dark);
+      box('lRearPlate', 0.46, 0.12, 0.03, 0, 0.86, -L / 2 - 0.01, this.plate);
     }
     // tail lights are separate meshes so braking pulses them through tailMat
     const tailParts: Mesh[] = [];
@@ -881,7 +1006,8 @@ export class CarFactory {
     }
     const color = colorHex ?? (kind === 'police' ? '#141a2e' : kind === 'taxi' ? '#141418' : kind === 'gt' ? '#ff4fa3' : PAINT_COLORS[this.nextId % PAINT_COLORS.length]);
     const mvVariant = this.nextId % 7;
-    const mv = buildModelCarVisual(s, kind, spec, kind === 'police' ? '#ffffff' : color, mvVariant);
+    // taxis use the procedural black-cab body: the sourced GLB is a yellow toy-style car
+    const mv = kind === 'taxi' ? null : buildModelCarVisual(s, kind, spec, kind === 'police' ? '#ffffff' : color, mvVariant);
     if (mv) {
       const tailMat = new StandardMaterial(`tail${this.nextId}`, s);
       tailMat.disableLighting = true;

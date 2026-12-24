@@ -449,6 +449,43 @@ export class GameAudio {
       // sparse high pluck answering the bass
       if (inBar === 1) mk(note(root, 36), 'sawtooth', 0.14, 0.09, 3400);
       if (inBar === 5) mk(note(root, 43), 'sawtooth', 0.12, 0.075, 3600);
+    } else if (station === 6) {
+      // Camden Rock 98.6: driving rock — open power chords, kick/snare backbeat, crash cymbal
+      const roots = [82.41, 65.41, 98.0, 73.42]; // E2 C2 G2 D2
+      const step = this.musicStep % 32;
+      const bar = Math.floor(step / 8);
+      const inBar = step % 8;
+      const root = roots[bar];
+      if (inBar === 0 || inBar === 2 || inBar === 3 || inBar === 5 || inBar === 6) {
+        const dur = inBar === 0 ? 0.34 : 0.16;
+        mk(root, 'sawtooth', dur, 0.4, 950);
+        mk(note(root, 7), 'sawtooth', dur, 0.26, 1050);
+        mk(note(root, 12) * 2, 'square', dur, 0.08, 1900);
+      }
+      if (inBar === 0 || inBar === 4) mk(50, 'sine', 0.16, 0.62, 160);
+      if (inBar === 2 || inBar === 6) mk(180, 'triangle', 0.1, 0.3, 1500);
+      if (inBar === 3) mk(160, 'triangle', 0.07, 0.22, 1300, 0.12);
+      if (inBar % 2 === 0) mk(7000, 'square', 0.03, 0.03, 10500);
+      if (bar === 0 && inBar === 0) mk(8200, 'square', 0.22, 0.05, 12000);
+    } else if (station === 7) {
+      // Thames Jazz 91.2: swung late-night jazz — seventh chords, walking bass, brushed ride
+      const roots = [146.83, 98.0, 130.81, 110.0]; // D3 G2 C3 A2
+      const chords = [[0, 3, 7, 10], [0, 4, 7, 10], [0, 4, 7, 11], [0, 4, 7, 10]];
+      const step = this.musicStep % 16;
+      const bar = Math.floor(step / 4);
+      const inBar = step % 4;
+      const root = roots[bar];
+      const ch = chords[bar];
+      const walk = [0, 3, 7, 10];
+      mk(note(root / 2, walk[(inBar + bar) % 4]), 'triangle', 0.42, 0.46, 520);
+      if (inBar === 0 || inBar === 2) {
+        for (let i = 0; i < ch.length; i++) mk(note(root * 2, ch[i]), 'sine', inBar === 0 ? 0.55 : 0.4, 0.11, 2200);
+        mk(note(root * 2, ch[1] + 12), 'triangle', 0.3, 0.06, 2600);
+      }
+      if (inBar !== 1) mk(5600, 'square', 0.035, 0.024, 9000);
+      if (inBar === 1) mk(4800, 'square', 0.06, 0.02, 8000);
+      if (inBar === 0) mk(60, 'sine', 0.12, 0.3, 150);
+      if (bar === 3 && inBar === 3) mk(note(root * 4, 14), 'sine', 0.18, 0.08, 3000);
     } else {
       // Static 98: gritty rock power chords (E - G - A - D)
       const roots = [82.41, 98, 110, 73.42];
@@ -636,4 +673,6 @@ export const RADIO_STATIONS: { name: string; tagline: string; sfx: string | null
   { name: 'Static 98.1', tagline: 'garage rock', sfx: 'radio-static', step: 0.19 },
   { name: 'Bassline 104.4', tagline: 'UK garage & bass', sfx: null, step: 0.205 },
   { name: 'Rinse Grime 106.2', tagline: 'grime instrumentals', sfx: null, step: 0.225 },
+  { name: 'Camden Rock 98.6', tagline: 'loud guitar rock', sfx: null, step: 0.2 },
+  { name: 'Thames Jazz 91.2', tagline: 'late-night jazz', sfx: null, step: 0.46 },
 ];

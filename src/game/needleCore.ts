@@ -93,8 +93,11 @@ export class Engine {
     this.dom.classList.add('needle-host');
     // Reuse the game's existing canvas for Needle's renderer.
     this.threeCam = new THREE.PerspectiveCamera(60, 16 / 9, 0.25, 2800);
-    this.dom.style.setProperty('--gvh-pr', String(Math.min(1.5, window.devicePixelRatio || 1)));
-    this.pixelRatio = Math.min(1.5, window.devicePixelRatio || 1);
+    const dpr = window.devicePixelRatio || 1;
+    this.dom.style.setProperty('--gvh-pr', String(Math.min(1.5, dpr)));
+    // Pass 8: high quality targets an 8 GB+ machine, so it supersamples above native on standard
+    // displays (1.25x at 1080p) and up to 2x on hi-dpi screens. Low keeps the old cap.
+    this.pixelRatio = quality === 'high' ? Math.min(2, Math.max(1.25, dpr)) : Math.min(1.5, dpr);
     this.context = new Context({ domElement: this.dom, camera: this.threeCam, runInBackground: true });
     // Give Needle a renderer that draws into the game's existing canvas.
     this.context.createNewRenderer({

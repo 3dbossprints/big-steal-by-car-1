@@ -703,10 +703,14 @@ function buildBigBen(b: Builder, W: any) {
   const cream = b.mat(CREAM, { sp: 0.12, pw: 22 });
   const creamD = b.mat('#bfae88', { sp: 0.1, pw: 18 });
   const dark = b.mat('#2b3038');
+  // Pass 8: the tower and Palace wing moved off the Thames centreline so the river runs open
+  // past Westminster. The tower sits on the bank side of its map point (tx) and the palace wing
+  // is a compact block of three gothic bays hugging the bank instead of a 30-unit wall in the water.
+  const tx = x + 4.0;
   // Elizabeth Tower (scaled ~0.66 of real 96 m to fit the condensed map)
-  b.box(cream, 7, 3, 7, x - 1, 1.5, z);
-  b.tbox('gothic', 5.6, 30, 5.6, x - 1, 18, z, 0, 0, 0, 5);
-  b.box(creamD, 6.4, 8.6, 6.4, x - 1, 37.5, z);
+  b.box(cream, 7, 3, 7, tx, 1.5, z);
+  b.tbox('gothic', 5.6, 30, 5.6, tx, 18, z, 0, 0, 0, 5);
+  b.box(creamD, 6.4, 8.6, 6.4, tx, 37.5, z);
   // clock faces on four sides
   const faceMat = b.mat('#f7f1dc', { em: '#8a7f5c', sp: 0, pw: 4 });
   const hand = b.mat('#17181c');
@@ -717,44 +721,62 @@ function buildBigBen(b: Builder, W: any) {
     [-1, 0, -3.28],
   ];
   for (const [sx, sz, off] of sides) {
-    const fx = x - 1 + sx * off;
+    const fx = tx + sx * off;
     const fz = z + sz * off;
     if (sx !== 0) b.cyl(faceMat, 4.6, 4.6, 0.22, fx, 37.8, fz, 18, 0, Math.PI / 2);
     else b.cyl(faceMat, 4.6, 4.6, 0.22, fx, 37.8, fz, 18, Math.PI / 2, 0);
+    // hour markers + hands so the dial reads as a clock up close
+    for (let m = 0; m < 12; m++) {
+      const ang = (m / 12) * Math.PI * 2;
+      const mx = Math.cos(ang) * 1.75, my = Math.sin(ang) * 1.75;
+      if (sx !== 0) b.box(hand, 0.1, 0.42, 0.06, fx + sx * 0.15, 37.8 + my, fz + mx, 0, 0, 0);
+      else b.box(hand, 0.42, 0.1, 0.06, fx + mx, 37.8 + my, fz + sz * 0.15, 0, 0, 0);
+    }
     if (sx !== 0) b.box(hand, 0.26, 1.6, 0.1, fx + sx * 0.16, 38.3, fz, 0, 0, 0.5);
     else b.box(hand, 1.6, 0.26, 0.1, fx, 38.3, fz + sz * 0.16, 0, 0, 0.5);
   }
   // corner pinnacles, belfry and spire
   for (const [ox, oz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
-    b.box(creamD, 1.0, 3.4, 1.0, x - 1 + ox, 43.6, z + oz);
-    b.cyl(creamD, 0.05, 0.9, 2.6, x - 1 + ox, 46.6, z + oz, 6);
+    b.box(creamD, 1.0, 3.4, 1.0, tx + ox, 43.6, z + oz);
+    b.cyl(creamD, 0.05, 0.9, 2.6, tx + ox, 46.6, z + oz, 6);
   }
-  b.box(creamD, 5.0, 4.2, 5.0, x - 1, 43.8, z);
-  b.cyl(cream, 3.8, 5.2, 4.4, x - 1, 48.2, z, 4, 0, 0, Math.PI / 4);
-  b.cyl(SLATE, 0.08, 3.4, 9.0, x - 1, 54.6, z, 4, 0, 0, Math.PI / 4);
-  b.cyl(GOLD, 0.16, 0.16, 9.0, x - 1, 54.6, z, 4);
-  b.sph(GOLD, 1.1, 1.1, 1.1, x - 1, 59.4, z, 6);
-  solid(W, x - 1, z, 3.8, 3.8, 58, 'Big Ben');
-  // Palace of Westminster: long gothic wing running south along the river bank
-  const wx = x - 7;
-  for (let i = 0; i < 3; i++) {
-    const zz = z + 5.5 + i * 7.2;
-    b.tbox('gothic', 8.2, 15, 6.4, wx, 7.5, zz, 0, 0, 0, 5);
-    b.box(creamD, 8.8, 0.7, 7.0, wx, 15.3, zz);
+  b.box(creamD, 5.0, 4.2, 5.0, tx, 43.8, z);
+  b.cyl(cream, 3.8, 5.2, 4.4, tx, 48.2, z, 4, 0, 0, Math.PI / 4);
+  b.cyl(SLATE, 0.08, 3.4, 9.0, tx, 54.6, z, 4, 0, 0, Math.PI / 4);
+  b.cyl(GOLD, 0.16, 0.16, 9.0, tx, 54.6, z, 4);
+  b.sph(GOLD, 1.1, 1.1, 1.1, tx, 59.4, z, 6);
+  solid(W, tx, z, 3.4, 3.4, 58, 'Big Ben');
+  // Palace of Westminster: compact gothic wing of two bays stepping along the bank, each bay
+  // shifted slightly away from the water as the river bends, plus a slimmer Victoria Tower.
+  const bays: [number, number, number][] = [
+    [x + 4.7, z + 7.1, 5.6],
+    [x + 5.7, z + 13.4, 5.4],
+  ];
+  for (const [wx, wz, ww] of bays) {
+    b.tbox('gothic', ww, 14, ww, wx, 7, wz, 0, 0, 0, 5);
+    b.box(creamD, ww + 0.6, 0.7, ww + 0.6, wx, 14.3, wz);
+    b.box(creamD, ww - 1.6, 0.7, ww - 1.6, wx, 14.9, wz);
     // stone pinnacles along the roofline
-    for (let k = -1; k <= 1; k++) b.box(creamD, 0.6, 2.2, 0.6, wx - 4.1, 16.6, zz + k * 2.2);
-    b.box(creamD, 1.0, 3.2, 1.0, wx + 4.2, 16.8, zz - 2.8);
+    for (let k = -1; k <= 1; k++) {
+      b.box(creamD, 0.55, 2.0, 0.55, wx - ww / 2 + 0.5, 15.4, wz + k * 1.8);
+      b.box(creamD, 0.55, 2.0, 0.55, wx + ww / 2 - 0.5, 15.4, wz + k * 1.8);
+    }
+    // tall gothic window recesses on the front face
+    for (const ox of [-1.4, 0.05, 1.5]) b.tbox('gothic', 1.1, 6.5, 0.12, wx + ox, 8.4, wz - ww / 2 - 0.03, 0, 0, 0, 3.4);
+    solid(W, wx, wz, ww / 2 + 0.2, ww / 2 + 0.2, 14, 'Palace of Westminster');
   }
-  // Victoria Tower at the south end
-  b.tbox('gothic', 8.6, 30, 8.6, wx, 15, z + 31.2, 0, 0, 0, 5);
-  b.box(creamD, 9.6, 1.0, 9.6, wx, 30.4, z + 31.2);
-  for (const [ox, oz] of [[-3.6, -3.6], [3.6, -3.6], [-3.6, 3.6], [3.6, 3.6]]) {
-    b.box(creamD, 1.5, 5, 1.5, wx + ox, 33.2, z + 31.2 + oz);
-    b.cyl(creamD, 0.05, 1.3, 3.0, wx + ox, 37.1, z + 31.2 + oz, 6);
+  // Victoria Tower further along the bank (slimmer, stepped back from the water)
+  const vx = x + 6.6;
+  const vz = z + 20.6;
+  b.tbox('gothic', 6.2, 26, 6.2, vx, 13, vz, 0, 0, 0, 5);
+  b.box(creamD, 7.0, 0.9, 7.0, vx, 26.4, vz);
+  for (const [ox, oz] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) {
+    b.box(creamD, 1.25, 4.2, 1.25, vx + ox, 28.8, vz + oz);
+    b.cyl(creamD, 0.05, 1.1, 2.6, vx + ox, 32.1, vz + oz, 6);
   }
-  b.cyl(STEEL, 0.18, 0.18, 11, wx, 40, z + 31.2, 5);
-  b.box('#1e3a8a', 2.4, 1.4, 0.08, wx + 1.3, 43.6, z + 31.2);
-  solid(W, wx, z + 20, 4.6, 17, 30, 'Palace of Westminster');
+  b.cyl(STEEL, 0.16, 0.16, 9.5, vx, 35.2, vz, 5);
+  b.box('#1e3a8a', 2.2, 1.3, 0.08, vx + 1.2, 38.6, vz);
+  solid(W, vx, vz, 3.2, 3.2, 28, 'Victoria Tower');
 }
 
 function buildTowerBridge(b: Builder, W: any) {
@@ -880,9 +902,17 @@ function buildShard(b: Builder, W: any) {
   const p = L('shard');
   const x = p.x;
   const z = p.z;
-  const glass = b.mat('#a8cbe0', { sp: 0.85, pw: 110, em: '#16293b' });
-  const glassD = b.mat('#6f9bb8', { sp: 0.8, pw: 100, em: '#0f2030' });
+  const glass = b.mat('#5d8fb4', { sp: 0.9, pw: 120, em: '#12283a' });
+  const glassD = b.mat('#3f6d90', { sp: 0.85, pw: 110, em: '#0d2032' });
   const white = b.mat('#e8eef3', { sp: 0.5, pw: 60 });
+  // faint horizontal floor bands so the glass shards read as a storeyed tower, not a pale slab
+  const bandC = b.mat('#2c4f6b', { sp: 0.5, pw: 50, em: '#0a1826' });
+  const diaAt = (y: number): number => {
+    if (y <= 62.2) return 15.5 - (y - 1.2) * (4.5 / 61);
+    if (y <= 112.2) return 11 - (y - 62.2) * (6.4 / 50);
+    return 4.6 - (y - 112.2) * (4.1 / 44);
+  };
+  for (let y = 6; y <= 150; y += 5.5) b.tor(bandC, diaAt(y) + 0.12, 0.26, x, y, z, 16, 0, 0, 0);
   b.box('#3a4049', 14, 1.2, 14, x, 0.6, z);
   // eight sloping glass shards
   b.cyl(glass, 11, 15.5, 62, x, 32.2, z, 8, 0, 0, Math.PI / 8);
@@ -1867,14 +1897,15 @@ export function buildLondonStreetKit(W: any): void {
     placed.push({ x, z });
     const yaw = 0.35;
     // totem: dark frame, silver posts, red roundel finial
-    b.box(dark, 3.9, 2.5, 0.26, x, 4.55, z, yaw);
-    b.box('#e9e6dc', 3.62, 2.2, 0.3, x, 4.55, z, yaw);
+    // thin backing so the station-name atlas quads (offset 0.05 m) sit just in front of it
+    b.box(dark, 3.9, 2.5, 0.075, x, 4.55, z, yaw);
+    b.box('#e9e6dc', 3.62, 2.2, 0.06, x, 4.55, z, yaw);
     b.cyl(metal, 0.24, 0.28, 4.1, x - 1.35, 2.05, z, 8);
     b.cyl(metal, 0.24, 0.28, 4.1, x + 1.35, 2.05, z, 8);
     b.cyl(dark, 0.5, 0.6, 0.25, x - 1.35, 0.12, z, 8);
     b.cyl(dark, 0.5, 0.6, 0.25, x + 1.35, 0.12, z, 8);
     // finial roundel: red ring + blue bar above the sign
-    b.tor(red, 1.5, 0.26, x, 6.65, z, 18, 0, yaw, 0);
+    b.tor(red, 1.5, 0.26, x, 6.65, z, 18, Math.PI / 2, yaw, 0);
     b.box(b.mat('#0019a8', { sp: 0.3, pw: 36 }), 1.55, 0.42, 0.14, x, 6.65, z, yaw);
     b.cyl(metal, 0.14, 0.14, 0.8, x, 5.95, z, 6);
     // the station name board (atlas quad, front + back)

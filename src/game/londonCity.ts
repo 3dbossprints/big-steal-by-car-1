@@ -27,6 +27,8 @@ import {
 import { textureFromCanvas, createPuddleTexture, createLampPoolTexture } from './textures';
 import { setEnvRain } from './env';
 import { buildLondonLandmarks, buildLondonStreetKit } from './londonLandmarks';
+import { roadTexture, facadeTexture, shopTexture } from './londonTextures';
+import type { FacadeStyle } from './londonTextures';
 
 const WALL_TEX_W = 11; // world units covered by one facade texture repeat
 const WALL_TEX_H = 12;
@@ -119,177 +121,6 @@ function noise(g: CanvasRenderingContext2D, w: number, h: number, n: number, a: 
     const s = 1 + r.next() * 2.2;
     g.fillRect(r.next() * w, r.next() * h, s, s);
   }
-}
-
-function roadTexture(scene: any, kind: 'street' | 'aroad' | 'motorway'): Texture {
-  return canvasTex(scene, 256, 512, (g, w, h) => {
-    // asphalt base
-    g.fillStyle = kind === 'motorway' ? '#3a3e45' : kind === 'aroad' ? '#3d4148' : '#41454c';
-    g.fillRect(0, 0, w, h);
-    // tar patches and tyre wear
-    const r = makeRng(kind === 'street' ? 71 : kind === 'aroad' ? 72 : 73);
-    for (let i = 0; i < 26; i++) {
-      g.fillStyle = `rgba(${r.chance(0.5) ? '20,22,26' : '108,112,120'},${0.05 + r.next() * 0.08})`;
-      g.fillRect(r.next() * w, r.next() * h, 20 + r.next() * 70, 8 + r.next() * 40);
-    }
-    // lighter worn wheel tracks
-    const tracks = kind === 'street' ? [[0.3, 0.7]] : [[0.24, 0.42, 0.6, 0.78]];
-    g.fillStyle = 'rgba(160,165,175,0.07)';
-    for (const row of tracks) for (const u of row) g.fillRect(u * w - 12, 0, 24, h);
-    noise(g, w, h, 1800, 0.16, 5);
-    const yellow = '#e8c22a';
-    const white = '#f0efe8';
-    // yellow kerb lines (UK): double yellows on residential streets, a single thinner line on A-roads
-    g.fillStyle = kind === 'aroad' ? 'rgba(232,194,42,0.78)' : yellow;
-    if (kind === 'aroad' || kind === 'motorway') {
-      for (const x of [0.04, 1 - 0.04]) g.fillRect(x * w - 1.4, 0, 2.8, h);
-    } else {
-      for (const x of [0.05, 0.078, 1 - 0.078, 1 - 0.05]) g.fillRect(x * w - 1.7, 0, 3.4, h);
-    }
-    if (kind === 'motorway') {
-      // 3-lane carriageway: solid edge lines, dashed lane separators
-      g.fillStyle = white;
-      g.fillRect(0.115 * w - 2.5, 0, 5, h);
-      g.fillRect(0.885 * w - 2.5, 0, 5, h);
-      for (const u of [0.37, 0.63]) {
-        for (let y = 0; y < h; y += 128) g.fillRect(u * w - 3, y, 6, 62);
-      }
-    } else if (kind === 'aroad') {
-      g.fillStyle = white;
-      g.fillRect(0.15 * w - 2, 0, 4, h);
-      g.fillRect(0.85 * w - 2, 0, 4, h);
-      // white centre line: dashed 4 m / 4 m (texture covers 12 m)
-      for (let y = 0; y < h; y += 170) g.fillRect(w / 2 - 3.5, y, 7, 82);
-    } else {
-      // residential street: faint worn centre dashes only
-      g.fillStyle = 'rgba(240,240,235,0.34)';
-      for (let y = 0; y < h; y += 256) g.fillRect(w / 2 - 2, y + 70, 4, 44);
-    }
-  });
-}
-
-function facadeTexture(scene: any, kind: 'brick' | 'stucco' | 'glass' | 'stone'): Texture {
-  return canvasTex(scene, 128, 128, (g, w, h) => {
-    const r = makeRng(kind === 'brick' ? 11 : kind === 'stucco' ? 12 : kind === 'glass' ? 13 : 14);
-    if (kind === 'brick') {
-      g.fillStyle = '#8b4e3a';
-      g.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 6) {
-        g.fillStyle = 'rgba(40,20,14,0.35)';
-        g.fillRect(0, y, w, 1);
-        for (let x = (y / 6) % 2 ? 0 : 8; x < w; x += 16) g.fillRect(x, y, 1, 6);
-      }
-      for (let i = 0; i < 90; i++) {
-        g.fillStyle = `rgba(${r.chance(0.5) ? '220,140,110' : '60,28,20'},${0.1 + r.next() * 0.14})`;
-        g.fillRect(r.next() * w, r.next() * h, 7 + r.next() * 8, 4);
-      }
-      // two white sash windows with stone lintels
-      for (const wx of [16, 76]) {
-        g.fillStyle = '#efe7d8';
-        g.fillRect(wx - 3, 24, 40, 74);
-        g.fillStyle = '#2b3a4a';
-        g.fillRect(wx, 28, 34, 66);
-        g.fillStyle = 'rgba(160,190,215,0.35)';
-        g.fillRect(wx + 2, 30, 13, 26);
-        g.fillStyle = '#efe7d8';
-        g.fillRect(wx + 16, 28, 2.5, 66);
-        g.fillRect(wx, 46, 34, 2.5);
-        g.fillRect(wx, 62, 34, 2.5);
-        g.fillStyle = '#d8cdb8';
-        g.fillRect(wx - 5, 20, 44, 5);
-        g.fillRect(wx - 4, 97, 42, 4);
-      }
-    } else if (kind === 'stucco') {
-      const grd = g.createLinearGradient(0, 0, 0, h);
-      grd.addColorStop(0, '#e6dac4');
-      grd.addColorStop(1, '#c9bca4');
-      g.fillStyle = grd;
-      g.fillRect(0, 0, w, h);
-      noise(g, w, h, 300, 0.06, 3);
-      for (const wx of [14, 74]) {
-        g.fillStyle = '#fbf7ee';
-        g.fillRect(wx - 4, 18, 44, 84);
-        g.fillStyle = '#26394d';
-        g.fillRect(wx, 22, 36, 76);
-        g.fillStyle = 'rgba(150,190,220,0.32)';
-        g.fillRect(wx + 2, 24, 14, 30);
-        g.fillStyle = '#fbf7ee';
-        g.fillRect(wx + 17, 22, 2.5, 76);
-        g.fillRect(wx, 44, 36, 2.5);
-        g.fillRect(wx, 66, 36, 2.5);
-      }
-      // balcony rail
-      g.fillStyle = '#22262b';
-      g.fillRect(0, 106, w, 2.5);
-      for (let x = 2; x < w; x += 6) g.fillRect(x, 106, 1.4, 14);
-      g.fillRect(0, 119, w, 2.5);
-    } else if (kind === 'glass') {
-      const cols = 4, rows = 4, cw = w / cols, ch = h / rows;
-      for (let i = 0; i < cols; i++) {
-        for (let j = 0; j < rows; j++) {
-          const lit = r.chance(0.09);
-          const grd = g.createLinearGradient(0, j * ch, 0, (j + 1) * ch);
-          if (lit) {
-            grd.addColorStop(0, '#ffe6b0');
-            grd.addColorStop(1, '#d9a95e');
-          } else {
-            const t = r.next();
-            grd.addColorStop(0, `rgb(${60 + t * 40},${100 + t * 45},${140 + t * 45})`);
-            grd.addColorStop(1, `rgb(${25 + t * 25},${55 + t * 30},${85 + t * 35})`);
-          }
-          g.fillStyle = grd;
-          g.fillRect(i * cw + 2, j * ch + 2, cw - 4, ch - 4);
-          if (!lit && r.chance(0.3)) {
-            g.fillStyle = 'rgba(210,235,255,0.22)';
-            g.beginPath();
-            g.moveTo(i * cw + 3, j * ch + ch * 0.6);
-            g.lineTo(i * cw + cw * 0.65, j * ch + 3);
-            g.lineTo(i * cw + cw - 3, j * ch + 3);
-            g.lineTo(i * cw + 3, j * ch + ch - 3);
-            g.closePath();
-            g.fill();
-          }
-        }
-      }
-      g.strokeStyle = '#1c2630';
-      g.lineWidth = 4;
-      for (let i = 0; i <= cols; i++) {
-        g.beginPath();
-        g.moveTo(i * cw, 0);
-        g.lineTo(i * cw, h);
-        g.stroke();
-      }
-      for (let j = 0; j <= rows; j++) {
-        g.beginPath();
-        g.moveTo(0, j * ch);
-        g.lineTo(w, j * ch);
-        g.stroke();
-      }
-    } else {
-      // Portland stone office / civic block
-      g.fillStyle = '#c6bba5';
-      g.fillRect(0, 0, w, h);
-      noise(g, w, h, 260, 0.07, 9);
-      g.fillStyle = '#b0a58f';
-      g.fillRect(0, 0, w, 7);
-      g.fillRect(0, h - 6, w, 6);
-      for (const wx of [16, 76]) {
-        g.fillStyle = '#b3a891';
-        g.fillRect(wx - 5, 16, 46, 90);
-        g.fillStyle = '#32465c';
-        g.fillRect(wx, 20, 36, 82);
-        g.fillStyle = 'rgba(155,195,225,0.3)';
-        g.fillRect(wx + 2, 22, 14, 34);
-        g.fillStyle = '#cfc5b1';
-        g.fillRect(wx + 17, 20, 2.5, 82);
-        g.fillRect(wx, 42, 36, 2.5);
-        g.fillRect(wx, 62, 36, 2.5);
-        g.fillRect(wx, 82, 36, 2.5);
-      }
-      g.fillStyle = '#c2b8a4';
-      g.fillRect(58, 0, 12, h);
-    }
-  });
 }
 
 function grassTexture(scene: any): Texture {
@@ -571,10 +402,18 @@ export const LondonCity = {
     L.grass = std('ldGrass', grassTexture(s), [0.86, 0.95, 0.82], 0.04, 12, true);
     L.land = std('ldLand', null, [0.36, 0.4, 0.34], 0.02, 10, false);
     L.country = std('ldCountry', null, [0.25, 0.37, 0.21], 0.02, 10, false);
-    L.brick = std('ldBrick', facadeTexture(s, 'brick'), [1, 1, 1], 0.16, 24, false);
-    L.stucco = std('ldStucco', facadeTexture(s, 'stucco'), [1, 1, 1], 0.2, 26, false);
-    L.glass = std('ldGlass', facadeTexture(s, 'glass'), [1, 1, 1], 0.72, 120, false);
-    L.stone = std('ldStone', facadeTexture(s, 'stone'), [1, 1, 1], 0.18, 24, false);
+    // high quality: facade and shopfront canvases are drawn at double resolution (4x the pixels)
+    const hq = quality === 'high';
+    L.brick = std('ldBrick', facadeTexture(s, 'brick', hq), [1, 1, 1], 0.16, 24, false);
+    L.stock = std('ldStock', facadeTexture(s, 'stock', hq), [1, 1, 1], 0.16, 24, false);
+    L.stucco = std('ldStucco', facadeTexture(s, 'stucco', hq), [1, 1, 1], 0.2, 26, false);
+    L.glass = std('ldGlass', facadeTexture(s, 'glass', hq), [1, 1, 1], 0.72, 120, false);
+    L.modern = std('ldModern', facadeTexture(s, 'modern', hq), [1, 1, 1], 0.34, 60, false);
+    L.stone = std('ldStone', facadeTexture(s, 'stone', hq), [1, 1, 1], 0.18, 24, false);
+    L.shopA = std('ldShopA', shopTexture(s, 0, hq), [1, 1, 1], 0.3, 50, false);
+    L.shopB = std('ldShopB', shopTexture(s, 1, hq), [1, 1, 1], 0.3, 50, false);
+    L.shopC = std('ldShopC', shopTexture(s, 2, hq), [1, 1, 1], 0.3, 50, false);
+    L.roofDetail = std('ldRoofDetail', null, [0.5, 0.5, 0.52], 0.24, 36, false);
     L.roofFlat = std('ldRoofFlat', null, [0.24, 0.25, 0.27], 0.26, 40, false);
     L.roofSlate = std('ldRoofSlate', null, [0.22, 0.25, 0.31], 0.3, 50, false);
     L.roofTile = std('ldRoofTile', null, [0.52, 0.27, 0.19], 0.14, 24, false);
@@ -591,7 +430,6 @@ export const LondonCity = {
     this.waterMat.diffuseColor = new Color3(0.1, 0.26, 0.43);
     this.waterMat.specularColor = new Color3(0.72, 0.84, 0.96);
     this.waterMat.specularPower = 190;
-    void quality;
   },
 
   /* ---------- ground ---------- */
@@ -765,19 +603,28 @@ export const LondonCity = {
     const lmPts = LANDMARKS.map((lm) => ({ ...project(lm.lat, lm.lon), r: KEEP_CLEAR[lm.id] ?? 6 }));
     const nearLm = (x: number, z: number, pad = 0) => {
       for (const p of lmPts) if (Math.hypot(x - p.x, z - p.z) < p.r + pad) return true;
+      // clear the strip beside the river at Westminster for the new Palace of Westminster wing
+      if (x > -8.5 && x < 4.6 && z > 18 && z < 56) return true;
       return false;
     };
     const buckets = {
       brick: new Geo(),
+      stock: new Geo(),
       stucco: new Geo(),
       glass: new Geo(),
+      modern: new Geo(),
       stone: new Geo(),
+      shopA: new Geo(),
+      shopB: new Geo(),
+      shopC: new Geo(),
       roofFlat: new Geo(),
       roofSlate: new Geo(),
       roofTile: new Geo(),
       chimney: new Geo(),
+      roofDetail: new Geo(),
     };
-    const addBuildingFootprint = (poly: { x: number; z: number }[], h: number, style: 'brick' | 'stucco' | 'glass' | 'stone', roofKind: 'flat' | 'slate' | 'tile') => {
+    const shopB = [buckets.shopA, buckets.shopB, buckets.shopC];
+    const addBuildingFootprint = (poly: { x: number; z: number }[], h: number, style: FacadeStyle, roofKind: 'flat' | 'slate' | 'tile', seed = 0) => {
       const g = buckets[style];
       let perim = 0;
       let area = 0;
@@ -807,6 +654,17 @@ export const LondonCity = {
         const u0 = perim / WALL_TEX_W, u1 = (perim + len) / WALL_TEX_W;
         const v0 = 0, v1 = h / WALL_TEX_H;
         g.addQuad([a.x, 0, a.z], [b.x, 0, b.z], [b.x, h, b.z], [a.x, h, a.z], [u0, v0, u1, v0, u1, v1, u0, v1], [nx, 0, nz]);
+        // ground-floor shopfront band (fascia sign, display window, door) on faces that look onto a road
+        if (h >= 6.5 && len > 3.4 && h < 60) {
+          const mx = (a.x + b.x) / 2 + nx * 1.3, mz = (a.z + b.z) / 2 + nz * 1.3;
+          const rd = nearestRoad(mx, mz, 5, 8.5);
+          if (rd) {
+            const ox = nx * 0.07, oz = nz * 0.07;
+            const sg = shopB[Math.abs(seed + i) % 3];
+            const su0 = perim / 8, su1 = (perim + len) / 8;
+            sg.addQuad([a.x + ox, 0.03, a.z + oz], [b.x + ox, 0.03, b.z + oz], [b.x + ox, 3.55, b.z + oz], [a.x + ox, 3.55, a.z + oz], [su0, 0, su1, 0, su1, 1, su0, 1], [nx, 0, nz]);
+          }
+        }
         perim += len;
       }
       // roof: flat deck for all, plus a sloped gable for houses
@@ -814,6 +672,26 @@ export const LondonCity = {
       for (let i = 0; i < poly.length; i++) {
         const a = poly[i], b = poly[(i + 1) % poly.length];
         rg.addTri([cx, h, cz], [a.x, h, a.z], [b.x, h, b.z], [0.5, 0.5, 0.5 + (a.x - cx) * 0.1, 0.5 + (a.z - cz) * 0.1, 0.5 + (b.x - cx) * 0.1, 0.5 + (b.z - cz) * 0.1], [0, 1, 0]);
+      }
+      if (roofKind === 'flat') {
+        // rooftop plant rooms, stair heads, lift overruns and water tanks
+        let rminX = 1e9, rmaxX = -1e9, rminZ = 1e9, rmaxZ = -1e9;
+        for (const p of poly) {
+          rminX = Math.min(rminX, p.x); rmaxX = Math.max(rmaxX, p.x);
+          rminZ = Math.min(rminZ, p.z); rmaxZ = Math.max(rmaxZ, p.z);
+        }
+        const rw = rmaxX - rminX, rdpt = rmaxZ - rminZ;
+        if (rw > 2.4 && rdpt > 2.4) {
+          const k = Math.abs(seed) % 5;
+          const bw = Math.min(2.6, rw * 0.32), bd = Math.min(2.1, rdpt * 0.3), bh = 0.75 + (k % 4) * 0.4;
+          const bx = cx + rw * (k === 0 ? 0.19 : k === 1 ? -0.17 : k === 2 ? 0.04 : k === 3 ? -0.08 : 0.14);
+          const bz = cz + rdpt * (k % 2 ? 0.14 : -0.13);
+          buckets.roofDetail.addBox(bx, h, bz, bw, bh, bd, 0.2, true);
+          if ((k === 1 || k === 4) && rw > 4.2 && rdpt > 4.2) {
+            // cylindrical rooftop water tank on a steel frame
+            buckets.roofDetail.addBox(bx - Math.sign(bx - cx || 1) * Math.min(1.8, rw * 0.26), h, bz - Math.sign(bz - cz || 1) * Math.min(1.4, rdpt * 0.22), 1.2, 1.7, 1.2, 0.2, true);
+          }
+        }
       }
       if (roofKind !== 'flat') {
         // simple hipped/gabled cap: raise roof edges to a ridge line through the centroid
@@ -840,6 +718,31 @@ export const LondonCity = {
           buckets.chimney.addBox(cx - (alongX ? (maxX - minX) * 0.22 : 0), h + rh - 0.4, cz - (alongX ? 0 : (maxZ - minZ) * 0.22), 0.7, 1.6, 0.55, 0.2, true);
         }
       }
+    };
+
+    /* facade style by place and height: heritage stone around the landmarks, red-brick and
+     * London stock terraces everywhere else, glass and modern panels only for tall offices and
+     * the City / Canary Wharf / Stratford tower zones. */
+    const lmPos = (id: string) => {
+      const d = LANDMARKS.find((l) => l.id === id);
+      return d ? project(d.lat, d.lon) : { x: 0, z: 0 };
+    };
+    const heritage = [lmPos('bigben'), lmPos('trafalgar'), lmPos('buckingham'), lmPos('stpauls'), lmPos('museum'), lmPos('tower'), lmPos('towerbridge'), lmPos('belfast'), lmPos('nationalgallery'), lmPos('admiralty')];
+    const glassZones = [
+      { x: lmPos('gherkin').x, z: lmPos('gherkin').z, r: 78 },
+      { x: lmPos('shard').x, z: lmPos('shard').z, r: 40 },
+      { x: lmPos('canarywharf').x, z: lmPos('canarywharf').z, r: 75 },
+      { x: project(51.5416, -0.0042).x, z: project(51.5416, -0.0042).z, r: 42 },
+      { x: project(51.3762, -0.0982).x, z: project(51.3762, -0.0982).z, r: 28 },
+    ];
+    const pickStyle = (x: number, z: number, h: number, r: number): FacadeStyle => {
+      if (h > 42) return r < 0.62 ? 'glass' : 'modern';
+      if (h > 24) {
+        for (const g of glassZones) if (Math.hypot(x - g.x, z - g.z) < g.r && r < 0.65) return 'glass';
+        return r < 0.42 ? 'stone' : r < 0.74 ? 'modern' : 'stock';
+      }
+      for (const g of heritage) if (Math.hypot(x - g.x, z - g.z) < 85) return r < 0.5 ? 'stone' : r < 0.82 ? 'stucco' : 'brick';
+      return r < 0.32 ? 'brick' : r < 0.56 ? 'stock' : r < 0.78 ? 'stucco' : r < 0.94 ? 'stone' : 'modern';
     };
 
     /* --- 1. real OSM building footprints in central London --- */
@@ -882,9 +785,9 @@ export const LondonCity = {
       if (Math.abs(area) < 6) continue;
       const h = b.h;
       const r = rng.next();
-      const style: 'brick' | 'stucco' | 'glass' | 'stone' = h > 34 ? 'glass' : h < 20 ? (r < 0.46 ? 'brick' : r < 0.72 ? 'stucco' : 'stone') : r < 0.3 ? 'stone' : r < 0.6 ? 'glass' : r < 0.8 ? 'brick' : 'stucco';
-      const roofKind = h > 26 ? 'flat' : style === 'brick' ? 'slate' : 'flat';
-      addBuildingFootprint(poly, h, style, roofKind);
+      const style = pickStyle(cx, cz, h, r);
+      const roofKind: 'flat' | 'slate' | 'tile' = h > 26 || style === 'glass' || style === 'modern' || style === 'stone' ? 'flat' : style === 'brick' ? 'slate' : 'tile';
+      addBuildingFootprint(poly, h, style, roofKind, osmCount * 7 + 3);
       let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
       for (const p of poly) {
         minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
@@ -934,7 +837,7 @@ export const LondonCity = {
       }
       return best;
     };
-    const maxProc = quality === 'high' ? 2300 : 1350;
+    const maxProc = quality === 'high' ? 3600 : 1350;
     let procCount = 0;
     const brng = makeRng(424242);
     const townRng = makeRng(1337);
@@ -978,21 +881,21 @@ export const LondonCity = {
           const tb = towerBoost(px, pz);
           const r = brng.next();
           let w: number, d: number, h: number;
-          let style: 'brick' | 'stucco' | 'glass' | 'stone';
+          let style: FacadeStyle;
           let roofKind: 'flat' | 'slate' | 'tile' = 'flat';
           if (tb > 0.25 || (town > 0.55 && r < 0.16)) {
             // office / tower
             w = brng.range(7.5, 11.5);
             d = brng.range(7.5, 11.5);
             h = 24 + (tb + (r < 0.2 ? 0.4 : 0)) * brng.range(35, 95) + brng.range(0, 14);
-            style = 'glass';
+            style = r < 0.72 ? 'glass' : 'modern';
           } else {
             const inner = town > 0 || Math.hypot(px, pz) < 420;
             w = inner ? brng.range(8.5, 12.5) : brng.range(8, 10.5);
             d = inner ? brng.range(7, 9.5) : brng.range(6.5, 8.5);
             h = inner ? brng.range(11, 19) : brng.range(7.5, 10.5);
-            style = r < 0.5 ? 'brick' : r < 0.78 ? 'stucco' : r < 0.9 ? 'stone' : 'glass';
-            roofKind = style === 'glass' ? 'flat' : r < 0.5 ? 'slate' : 'tile';
+            style = pickStyle(px, pz, h, r);
+            roofKind = style === 'glass' || style === 'modern' || style === 'stone' ? 'flat' : style === 'brick' ? 'slate' : 'tile';
           }
           const off = c.w / 2 + 1.35 + 1.2 + d / 2;
           const bx = px + nx * off, bz = pz + nz * off;
@@ -1007,7 +910,7 @@ export const LondonCity = {
             // local z along road direction, local x along normal (nx,nz)
             corners.push({ x: bx + nx * u + dx * v, z: bz + nz * u + dz * v });
           }
-          addBuildingFootprint(corners, h, style, roofKind);
+          addBuildingFootprint(corners, h, style, roofKind, procCount * 5 + 11);
           this.addColliderBox(bx, bz, w * 0.5 + 0.3, d * 0.5 + 0.3, h);
           procCount++;
           void cy;
@@ -1018,13 +921,19 @@ export const LondonCity = {
 
     const mats: [keyof typeof buckets, StandardMaterial, string][] = [
       ['brick', L.brick, 'ldBldBrick'],
+      ['stock', L.stock, 'ldBldStock'],
       ['stucco', L.stucco, 'ldBldStucco'],
       ['glass', L.glass, 'ldBldGlass'],
+      ['modern', L.modern, 'ldBldModern'],
       ['stone', L.stone, 'ldBldStone'],
+      ['shopA', L.shopA, 'ldShopsA'],
+      ['shopB', L.shopB, 'ldShopsB'],
+      ['shopC', L.shopC, 'ldShopsC'],
       ['roofFlat', L.roofFlat, 'ldRoofFlat'],
       ['roofSlate', L.roofSlate, 'ldRoofSlate'],
       ['roofTile', L.roofTile, 'ldRoofTile'],
       ['chimney', L.chimney, 'ldChimneys'],
+      ['roofDetail', L.roofDetail, 'ldRoofDetail'],
     ];
     for (const [key, mat, nm] of mats) {
       const m = buckets[key].mesh(nm, s, mat, true);
@@ -1196,7 +1105,7 @@ export const LondonCity = {
       addZebra(x, z, yaw, c.w);
       zebras++;
     }
-    const maxTrees = quality === 'high' ? 150 : 90;
+    const maxTrees = quality === 'high' ? 300 : 110;
     let placed = 0;
     for (let i = 0; i < central.length && placed < maxTrees; i += 2) {
       const c = central[i];
@@ -1297,16 +1206,16 @@ export const LondonCity = {
     const rng = makeRng(8801);
     const mat = new StandardMaterial('ldPuddle', s);
     mat.diffuseTexture = createPuddleTexture(s);
-    mat.diffuseColor = new Color3(0.17, 0.19, 0.24);
-    mat.specularColor = new Color3(0.78, 0.84, 1);
-    mat.specularPower = 300;
-    mat.alpha = 0.42;
+    mat.diffuseColor = new Color3(0.44, 0.52, 0.64);
+    mat.specularColor = new Color3(0.86, 0.92, 1);
+    mat.specularPower = 320;
+    mat.alpha = 0.3;
     mat.useAlphaFromDiffuseTexture = true;
     mat.backFaceCulling = false;
     mat.disableDepthWrite = true;
     this.puddleMat = mat;
     const parts: Mesh[] = [];
-    const want = quality === 'high' ? 54 : 30;
+    const want = quality === 'high' ? 80 : 34;
     let made = 0;
     for (let tries = 0; tries < 200 && made < want; tries++) {
       const a = rng.next() * Math.PI * 2, d = rng.next() * 240;

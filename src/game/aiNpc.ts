@@ -267,6 +267,97 @@ const SCRIPTED: Record<string, string[]> = {
   ],
 };
 
+/* Pass 8: extra base lines per intent so pedestrians, shopkeepers and drivers repeat themselves
+ * far less often, with London street detail in each one. */
+const EXTRA_LINES: Record<string, string[]> = {
+  greet: [
+    'Alright? You look like you have had a long day already.',
+    'Mind the kerb, the buses do not hang about on this road.',
+    'Hello hello. Keep your wallet where you can see it around here.',
+    'Busy one today. Tourists everywhere near the river.',
+    'Yeah? What do you need, mate?',
+    'Fresh out of the station? Mind the gap and mind the traffic.',
+  ],
+  who: [
+    'Name is {name}. I have stood on this corner longer than that bus has been running.',
+    '{name}. {trait}. Do not wear it out.',
+    'People round here call me {name}. I mind my own business, mostly.',
+  ],
+  city: [
+    'You are in {district}. River is that way, West End the other way, and the M25 wraps the lot.',
+    '{district}, London. Big Ben, the Shard, Canary Wharf, the lot, all inside the ring road.',
+    'This is {district}. Walk five minutes and the whole place changes.',
+    'Real streets these, not a film set. {district} keeps you on your toes.',
+  ],
+  jobs: [
+    'Phone jobs pay the rent. Press M, pick one, and get moving before the clock runs out.',
+    'Deliveries, races, robberies, hit jobs. The job phone on M has them all.',
+    'If you are skint, press M. The pay is decent if you do not crash.',
+  ],
+  store: [
+    'GUNS kiosk is up by the spawn. Ammo and armour, cash only.',
+    'Need armour? The GUNS kiosk takes $250. Ammo refill is $120.',
+  ],
+  policeThreat: [
+    'Drop the heat. Get inside a building or behind a block and stay quiet.',
+    'The Met does not give up easy. Break their sight and let the stars fade.',
+    'If the chopper is up, get under cover and change cars.',
+  ],
+  car: [
+    'Press F by any car to take it. Black cabs are quick off the line, buses are like tanks.',
+    'Careful nicking a car with people watching, the cops get called fast.',
+    'Any set of wheels works. Just do not drive on the pavement.',
+  ],
+  directions: [
+    'Use the map on N and click where you want to go. The route draws itself.',
+    'Follow the yellow route line, or use the A-roads to get across town quicker.',
+    'You are in {district}. Check the minimap bottom left, the N marker tells you which way is north.',
+  ],
+  insult: [
+    'Charming. They teach you that down the pub?',
+    'Yeah, alright. Off you pop.',
+    'You speak to your mother with that mouth?',
+  ],
+  threat: [
+    'Do not start nothing on this street, pal.',
+    'Step back and keep walking.',
+    'I saw nothing, you saw nothing. Now go.',
+  ],
+  thanks: ['Cheers. Mind how you go.', 'No worries, pal.', 'All good. Stay out of trouble.'],
+  bye: ['See you round.', 'Take it easy.', 'Mind the buses out there.'],
+  chat: [
+    'Weather is turning. Typical London, four seasons in a day.',
+    'The Underground is packed and the roads are worse. At least the river looks nice.',
+    'My cousin drives a cab in the West End. Says it is mad out there.',
+    'I like the noise, me. Quiet streets are boring.',
+    'Nothing ever happens and then everything happens at once around here.',
+    'You hear the sirens at night? That is just the Met doing its rounds.',
+  ],
+  event_gunOut: [
+    'No no no, put it away! There are kids around here!',
+    'You are mental! Somebody call 999!',
+    'Whoa whoa whoa! Easy, pal, easy!',
+  ],
+  event_stolen: [
+    'Oi! That is not yours! Someone get the plate!',
+    'The cheek of it. Stealing a car in broad daylight.',
+    'Call the cops, that one is nicking a motor!',
+  ],
+  event_police: [
+    'Sirens! That is your cue to vanish, mate.',
+    'You are not going to outrun the Met on these roads.',
+    'Cops on the chase! I am going to stand over here.',
+  ],
+  event_bumped: [
+    'Oi! Watch it, I am walking here!',
+    'Pavement is not a race track, pal.',
+    'Mind where you are going, yeah?',
+  ],
+};
+for (const k of Object.keys(EXTRA_LINES)) {
+  if (SCRIPTED[k]) SCRIPTED[k].push(...EXTRA_LINES[k]);
+}
+
 export function scriptedLine(persona: NpcPersona, intent: string, ctx: AiContext, seed = 0): string {
   const key = intent === 'event' || intent === 'event_talk' ? 'greet' : intent;
   const pool = SCRIPTED[key] ?? SCRIPTED.chat;

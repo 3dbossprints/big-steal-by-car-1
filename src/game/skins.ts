@@ -38,6 +38,21 @@ export const LOOKS: HumanLook[] = [
   { key: 'tee_blue', build: 'tee', shirt: '#3d6bff', shirt2: '#ffffff', pants: '#1c1d24', skin: '#6a3d22', hair: '#16120f', hairStyle: 'bald', logo: 'CITY', shorts: false , model: 'male_shirt' },
   { key: 'hivis_green', build: 'hivis', shirt: '#b6ff3d', shirt2: '#22252e', pants: '#2d3142', skin: '#d9a173', hair: '#3a2416', hairStyle: 'short', logo: '', shorts: false , model: 'male_longsleeve' },
   { key: 'jiu_jacket', build: 'jacket', shirt: '#1e2a4a', shirt2: '#e8e4dc', pants: '#161a28', skin: '#c4885a', hair: '#16120f', hairStyle: 'cap', logo: '', shorts: false, capColor: '#1e2a4a' , model: 'female_alternative' },
+  // Pass 8: a wider cross-section of London street looks (city workers, trades, market traders, students, nurses, pensioners, tourists)
+  { key: 'city_blue', build: 'suit', shirt: '#2f4d7a', shirt2: '#eef1f5', pants: '#243350', skin: '#e3b48a', hair: '#4a3524', hairStyle: 'short', logo: '', shorts: false, model: 'male_suit' },
+  { key: 'city_charcoal', build: 'suit', shirt: '#3a3d44', shirt2: '#d9c8a8', pants: '#26282e', skin: '#c4885a', hair: '#1a1410', hairStyle: 'short', logo: '', shorts: false, model: 'male_suit' },
+  { key: 'builder_hi', build: 'hivis', shirt: '#ff9d1f', shirt2: '#dfe6ea', pants: '#394252', skin: '#8a5632', hair: '#16120f', hairStyle: 'cap', logo: '', shorts: false, capColor: '#f4c430', model: 'male_longsleeve' },
+  { key: 'market_tee', build: 'tee', shirt: '#e2533a', shirt2: '#f7ecd4', pants: '#2c3b4d', skin: '#a8703f', hair: '#201812', hairStyle: 'short', logo: 'PORT', shorts: false, model: 'male_shirt' },
+  { key: 'courier_hood', build: 'hoodie', shirt: '#263238', shirt2: '#f2a33a', pants: '#1d2228', skin: '#6a3d22', hair: '#16120f', hairStyle: 'short', logo: '', shorts: false, model: 'male_casual' },
+  { key: 'art_student', build: 'tee', shirt: '#f2efe6', shirt2: '#1d5e8a', pants: '#3a3a4a', skin: '#f7dcc0', hair: '#b23a48', hairStyle: 'long', logo: 'ART', shorts: false, model: 'female_tanktop' },
+  { key: 'nurse_tunic', build: 'tank', shirt: '#3f7fb8', shirt2: '#ffffff', pants: '#2b3a52', skin: '#5c3620', hair: '#16120f', hairStyle: 'bun', logo: '', shorts: false, model: 'female_casual' },
+  { key: 'nana_coat', build: 'jacket', shirt: '#7a6ea8', shirt2: '#e8e2d2', pants: '#3a3a44', skin: '#f2c9a0', hair: '#c9c9cf', hairStyle: 'bun', logo: '', shorts: false, model: 'female_casual' },
+  { key: 'grandad_cardigan', build: 'jacket', shirt: '#3f5a3a', shirt2: '#d8c9a8', pants: '#2f3038', skin: '#d9a173', hair: '#b9b3aa', hairStyle: 'bald', logo: '', shorts: false, model: 'male_casual' },
+  { key: 'tourist_mac', build: 'hoodie', shirt: '#d9c23a', shirt2: '#1d3b6b', pants: '#3b4a63', skin: '#f7dcc0', hair: '#e0b45a', hairStyle: 'cap', logo: '', shorts: false, capColor: '#d9c23a', model: 'male_longsleeve' },
+  { key: 'summer_dress', build: 'tank', shirt: '#e0607e', shirt2: '#f7e9d8', pants: '#e0607e', skin: '#7a4a2a', hair: '#16120f', hairStyle: 'long', logo: '', shorts: false, model: 'female_dress' },
+  { key: 'barista_apron', build: 'tee', shirt: '#2e7d5b', shirt2: '#f5ecd8', pants: '#26262c', skin: '#e3b48a', hair: '#6b4a2a', hairStyle: 'bun', logo: 'BEAN', shorts: false, model: 'female_alternative' },
+  { key: 'night_shift', build: 'hoodie', shirt: '#1c1f2a', shirt2: '#7a3ff2', pants: '#14151c', skin: '#9a6440', hair: '#16120f', hairStyle: 'short', logo: '', shorts: false, model: 'male_longsleeve' },
+  { key: 'tourist_camera', build: 'tee', shirt: '#3a9ad9', shirt2: '#f4f4f0', pants: '#c9b98f', skin: '#f2c9a0', hair: '#3a2416', hairStyle: 'short', logo: 'LDN', shorts: true, model: 'male_shirt' },
 ];
 
 function mk(w: number, h: number) {

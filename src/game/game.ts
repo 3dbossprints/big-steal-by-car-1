@@ -365,7 +365,7 @@ export class Game implements MissionHost {
     await step(0.87, 'Setting up light and sky…');
     this.env = new Environment(this.scene, null);
     // Real cast shadows in both modes: 2048 map on high, 1024 on low (cheap and still grounds cars and people)
-    this.shadowGen = new ShadowGenerator(quality === 'high' ? 2048 : 1024, this.env.sun);
+    this.shadowGen = new ShadowGenerator(quality === 'high' ? 4096 : 1024, this.env.sun);
     this.shadowGen.usePercentageCloserFiltering = true;
     this.shadowGen.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
     this.shadowGen.bias = 0.0015;
@@ -415,7 +415,7 @@ export class Game implements MissionHost {
     await step(0.95);
     this.player = new Player(this.scene, this.humans);
     this.player.place(this.world.spawn.x, this.world.spawn.z, 0.6);
-    this.peds = new PedSystem(this.scene, this.humans, this.physics, this.world, quality === 'high' ? 44 : 24);
+    this.peds = new PedSystem(this.scene, this.humans, this.physics, this.world, quality === 'high' ? 64 : 24);
     this.missions = new MissionSystem(this);
     this.spawnStaticWorld(quality);
     this.fx = new CombatFx(this.scene, quality === 'low');
@@ -430,7 +430,7 @@ export class Game implements MissionHost {
     await step(0.96, 'Placing traffic and people…');
 
     // parked cars
-    const parkedCount = quality === 'high' ? 16 : 10;
+    const parkedCount = quality === 'high' ? 30 : 10;
     const spots = [...this.world.parking];
     for (let i = spots.length - 1; i > 0; i--) {
       const j = Math.floor(this.rng.next() * (i + 1));
@@ -444,12 +444,12 @@ export class Game implements MissionHost {
       this.cars.push(car);
     }
     // traffic
-    const trafficCount = quality === 'high' ? 14 : 9;
+    const trafficCount = quality === 'high' ? 22 : 9;
     for (let i = 0; i < trafficCount; i++) this.spawnTraffic(40, 190);
     // extra London traffic around the player + parked cars along the kerbs
-    const extra = quality === 'high' ? 4 : 2;
+    const extra = quality === 'high' ? 10 : 2;
     for (let i = 0; i < extra; i++) this.spawnTraffic(50, 200);
-    this.spawnRingParked(quality === 'high' ? 8 : 5);
+    this.spawnRingParked(quality === 'high' ? 16 : 5);
     await step(0.975, 'Setting the route…');
 
     const mm = document.getElementById('bsc-minimap') as HTMLCanvasElement | null;
@@ -514,7 +514,7 @@ export class Game implements MissionHost {
       c.material = orange;
       return Mesh.MergeMeshes([a, b, c], true, true, undefined, false, true) as Mesh;
     };
-    const count = quality === 'high' ? 34 : 16;
+    const count = quality === 'high' ? 48 : 16;
     for (let i = 0; i < count; i++) {
       const isCone = i % 3 !== 0;
       let mesh: Mesh;

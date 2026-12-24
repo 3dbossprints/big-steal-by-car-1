@@ -21,10 +21,10 @@ Click **Play** to start a new game: a short London opening cinematic plays (skip
 
 ## Quality options
 
-- `http://localhost:3000/?quality=low` — lighter mode: 0.85 render scale, lighter bloom, 1024 shadow map, fewer pedestrians/cars, 31 preload files (about 16.8 MB transferred, measured).
-- `http://localhost:3000/?quality=high` — full look: 1.0 render scale, bloom, 2048 shadow map, more people, traffic, trees and building detail (about 45.3 MB transferred, measured).
+- `http://localhost:3000/?quality=low` — lighter mode: 0.85 render scale, lighter bloom, 1024 shadow map, fewer pedestrians/cars, 31 preload files (about 16 MB transferred, measured).
+- `http://localhost:3000/?quality=high` — **8 GB RAM machine target**: 4096 shadow map, pixel ratio up to 2.0 (super-sampled), double-resolution facade and shopfront textures, up to 64 pedestrians, 32 traffic vehicles, 30 parked + 16 kerb cars, 300 street trees, all building detail (86 preload requests, about 45 MB transferred, measured in pass 7).
 - You can also switch graphics between **Low** and **High** in **Esc → Controls & Options**. The choice is saved with your settings.
-- Quality scales automatically if the frame rate drops, so low-end laptops stay playable.
+- Quality scales automatically if the frame rate drops, so low-end laptops stay playable. "8 GB" is the machine target for high; the game grows with it and does not reserve or allocate 8 GB up front.
 
 ## Controls
 
@@ -45,7 +45,7 @@ Click **Play** to start a new game: a short London opening cinematic plays (skip
 | `H` | Horn |
 | `M` | Job phone: Jobs · Garage (Westminster Motors) · Property |
 | `N` | Full map of London inside the M25: click anywhere to plot a road-following GPS route |
-| `B` | Next radio station (Neon FM 103.9 · London Soul 87.6 · Static 98.1 · Bassline 104.4 · Rinse Grime 106.2 · Off) |
+| `B` | Next radio station (Neon FM 103.9 · London Soul 87.6 · Static 98.1 · Bassline 104.4 · Rinse Grime 106.2 · Camden Rock 98.6 · Thames Jazz 91.2 · Off) |
 | `T` | Talk to a nearby pedestrian (opens the dialogue panel) |
 | `Z` | Minimap zoom: near / far / street |
 | `V` | Change the player outfit |
@@ -63,9 +63,41 @@ The GUNS kiosk is beside the spawn point. Walk up to it and press `E` to refill 
 - **Effects:** muzzle flashes, tracers, shell casings, sparks, blood/debris decals, skid marks, light grey tyre smoke during drifts, grey damage smoke and flames on hurt/wrecked cars, explosions.
 - **Pass 6 additions:** full preload loading screen, full city map with click-to-plot GPS (pink line on the map and minimap, chevrons on the road), Sunset Motors car shop (6 cars to own and call out), 3 rent properties ($12k–$40k, rent every 30 s), 3-station radio with synth music and station idents, settings for mouse sensitivity / frame cap (30/60/120/Off) / radio / local AI voice, and a local neural voice for AI NPC replies and barks.
 
+## Pass 8 — realism, detail and the 8 GB high-quality target
+
+Owner feedback after pass 7: the map looked rough and needed real vehicles and assets, with small detail on every building, face, character and voice, and high quality that can use a machine with at least 8 GB RAM. Pass 8 reworks the London look and raises the high-quality budgets.
+
+- **Cleaner roads and map:** `scripts/build-london.mjs` widens major roads (motorway 16 m, trunk 10, primary 8, secondary 6.6, tertiary 5.4, residential 4.4) and drops short stubs and dead-end service alleys. `public/assets/map/london.json` now holds **21,513 road ways and 31,687 nodes (1.79 MB)** (was 30,087 / 35,355, 2.2 MB). New canvas road textures: calm dark tarmac, thin UK centre and edge lines, double yellow lines and calmer surfaces; puddles are lighter and fewer (80 high / 34 low).
+- **Buildings:** new canvas facades in `src/game/londonTextures.ts` (brick, London stock, stucco, Portland stone, glass curtain wall, modern panels) at 256 px low and **512 px high**, with sash and casement windows, arches, deep reveals, glazing bars, curtains and weathering. The style is picked by location and height: heritage stone/stucco near 10 landmarks, glass only for tall towers or in the City, Canary Wharf, Stratford and Croydon zones, brick/stock/stucco/stone elsewhere. Ground floors that face a road get a 3.5 m **shopfront band** (fascia sign such as CAFE, BAKERY, BOOKS, TEA ROOM, RECORDS, PUB, lit display window and door) at 512×128 low and **1024×256 high**. Flat roofs get plant boxes, vents and tanks.
+- **Landmarks:** Big Ben is rebuilt: the clock tower sits at its bridge-side position with hour markers, clock faces, gothic belfry and pinnacles; the Palace of Westminster is two compact gothic bays plus the slim Victoria Tower, with a cleared rectangle that keeps the Thames visible up to the embankment. The Shard is deep blue glass with floor bands and steel splinters (was a pale slab). **Underground station totems were fixed**: the station-name sign was hidden inside its own white backing box and the red ring lay flat; totems now read real station names (for example ST JAMES'S PARK, OXFORD CIRCUS) from both sides, under an upright red ring and blue bar.
+- **Vehicles:** black cabs use the procedural cab body (the sourced GLB was a yellow toy-style car); buses get lit front and rear destination blinds ("24 LONDON TRAFALGAR SQ", the rear flipped so it reads correctly), roof vents, wheel-arch trims and side advert panels ("VISIT LONDON", "NEON FM 103.9"); box lorries get a wind deflector, cab stripe, underrun guards, mudguards and tank lock bars. Low runs 29 cars at spawn (sedans, sports, SUVs, vans, 4 black cabs, 4 buses, 2 GT, 2 lorries) and 5 river boats; high uses 22 + 10 traffic, 30 parked and 16 kerb-parked cars.
+- **People and voices:** 14 new character looks (city suits, builder hi-vis, market tee, courier hood, art student, nurse tunic, nana coat, grandad cardigan, tourist mac, summer dress, barista apron, night shift, tourist with camera and more), extra London lines in every scripted dialogue pool (greetings, directions, warnings, events), and a wider local-voice pool with a wider speed range.
+- **Radio:** 7 stations — **Camden Rock 98.6** (rock) and **Thames Jazz 91.2** (jazz) join Neon FM 103.9, London Soul 87.6, Static 98.1, Bassline 104.4 and Rinse Grime 106.2.
+- **8 GB high-quality target:** `?quality=high` now uses pixel ratio up to 2.0 (at least 1.25× at 1080p, so the 3D view is super-sampled), a 4096 shadow map, double-resolution facade and shopfront textures, 64 pedestrians, 32 traffic vehicles, 30 parked + 16 kerb cars, 300 street trees, 80 puddles, 3,600 generated buildings plus all 4,200 OSM footprints, and 48 breakable street props. `?quality=low` keeps the smaller budgets and the adaptive scaler. "8 GB" is the machine target for high quality; the game does not reserve or allocate 8 GB up front.
+
+### Measured checks (pass 8, headless Chromium, software rendering)
+
+| Check | Low | High |
+| --- | --- | --- |
+| Console errors, boot to play | 0 (1 engine warning: "Camera fit size is zero mn") | 0 (same 1 engine warning) |
+| Preload files | 31 / 31 | 35 / 35 |
+| Transfer | 15.9 MB | 43.2 MB |
+| Time to ready | 35 s | 40 s |
+| Draw calls / triangles (spawn, 1280×720) | 202 / 542,455 | 707 / 674,745 |
+| Engine FPS (SwiftShader, not a GPU number) | 31–40 | 35 |
+| JS heap at spawn | 159 MB | 273 MB |
+| Textures / shader programs | 91 / 44 | 131 / 43 |
+| Active cars / pedestrians / boats | 29 / 24 / 5 | 78 / 64 / 5 |
+| Render pixel ratio at spawn (adaptive) | 0.72 | 0.85 (starts at 1.25+, scaler stepped down in software rendering) |
+
+- Low shots checked (1280×720): HUD at the Westminster spawn, Big Ben and the Palace of Westminster, the London Eye / County Hall street, City skyline with the Shard, Canary Wharf, Buckingham Palace, bus rear, black cab, box lorry. High shots checked: HUD at spawn, City skyline, bus rear with the golden post box and London Eye, Westminster.
+- What the shots show: Underground totems with real station names (ST JAMES'S PARK, OXFORD CIRCUS) under a red ring and blue bar; black cabs instead of the yellow toy car; legible rear bus blind ("24 LONDON TRAFALGAR SQ"); sharper facade stonework and window frames on high (512 px textures); a deep blue banded Shard with steel splinters; the gothic Big Ben tower and Palace wing; buses, post boxes, phone boxes, trees and lamp posts along clean dark tarmac with yellow lines.
+- Not verified here: real-GPU frame rate, real-GPU memory (the 8 GB target), audio playback and voice sound, and any high-quality run on a real graphics card. The JS heap grew from 159 MB (low) to 273 MB (high); the extra GPU memory for the 4096 shadow map, super-sampled render target and 512/1024 px textures could not be measured in software rendering. Check these on your own machine with a real GPU.
+- Remaining visual limits: pavements and ground around junctions still show pale wedge patches where OSM pavements overlap, some generated buildings show plain wall areas at very close range, and the Thames through Westminster is partly covered by the bridge and embankment roads (it is visible beside Big Ben and from the south bank).
+
 ## Pass 7 rebuild — London inside the M25
 
-- **Map data:** OpenStreetMap extracts (`.tools/fetch-osm.mjs`) are compacted by `scripts/build-london.mjs` into `public/assets/map/london.json` (2.2 MB): 35,355 road nodes and 30,087 road ways (M25, trunk, A-roads, residential streets, with names), 175 River Thames centreline ways, 150 stations and 4,200 building footprints. The data is (c) OpenStreetMap contributors, ODbL 1.0 — see [CREDITS.md](CREDITS.md).
+- **Map data:** OpenStreetMap extracts (`.tools/fetch-osm.mjs`) are compacted by `scripts/build-london.mjs` into `public/assets/map/london.json` (2.2 MB in pass 7; rebuilt to 1.79 MB with 31,687 road nodes and 21,513 road ways in pass 8): M25, trunk, A-roads and residential streets with names, 175 River Thames centreline ways, 150 stations and 4,200 building footprints. The data is (c) OpenStreetMap contributors, ODbL 1.0 — see [CREDITS.md](CREDITS.md).
 - **Projection:** `LAT0=51.5074, LON0=-0.1278, K=4200` (condensed geography, human-scale streets and vehicles). Raw data is projected once and X-mirrored once into game space because the engine mirrors the scene in X; minimap, CityMap, signs and lane offsets all compensate so text reads correctly and traffic drives on the left.
 - **Look:** brighter saturated sunlit grading, real sun shadows, wet tarmac specular on roads and the river, bloom and tone mapping on high, damped albedo so whites do not clip, textured landmark facades (gothic, stone, brick, glass) and slimmer road widths so the dense London street grid does not merge into one sheet of tarmac.
 - **Traffic and people:** graph-following traffic on real streets (sedans, sports cars, GT, vans, SUVs, black cabs, double-deckers, box lorries — 26 cars active at low), 5 river boats on the Thames, pedestrians walking real pavements and turning at junctions.
