@@ -17,7 +17,7 @@ const TAGLINE = 'Real London inside the M25. Every street is a payday — if you
 
 const LOAD_TIPS: string[] = [
   'Press N for the full map of London inside the M25, then click anywhere to plot a GPS route.',
-  'Press B to switch radio: Neon FM, London Soul, Static 98, Bassline 104.4 or Rinse Grime 106.2.',
+  'Press B to switch radio: Neon FM, London Soul, Static 98.1, Bassline 104.4, Rinse Grime 106.2, Camden Rock 98.6 or Thames Jazz 91.2.',
   'The job phone (M) also has a Garage and Property tab. Cars you own are delivered to you free.',
   'Properties pay rent every 30 seconds, even while you are busy driving around.',
   'Hold Tab to open the weapon wheel, flick toward a weapon and release to equip it.',
@@ -915,7 +915,7 @@ export default function App() {
               <span>6 job types &amp; story intro</span>
               <span>London map &amp; GPS routes</span>
               <span>Cars &amp; property to buy</span>
-              <span>5 radio stations</span>
+              <span>7 radio stations</span>
               <span>Optional local AI NPC talk &amp; voice</span>
             </div>
             <div className="title-foot">
@@ -1198,7 +1198,7 @@ export default function App() {
                 <div className="opt-group">
                   <div className="opt-title">Graphics &amp; extras</div>
                   <button type="button" className="btn ghost opt-btn" onClick={toggleQuality}>
-                    Graphics: {quality === 'high' ? 'High (shadows + glow)' : 'Low (faster)'}
+                    Graphics: {quality === 'high' ? 'High (8 GB RAM target: 4K shadows, full detail)' : 'Low (faster, laptop friendly)'}
                   </button>
                   <button type="button" className="btn ghost opt-btn" onClick={() => pauseAction((g) => g.updateSettings({ blood: !g.settings.blood }))}>
                     Blood: {ui.settings.blood ? 'On' : 'Off'}

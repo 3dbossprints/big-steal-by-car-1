@@ -103,7 +103,10 @@ function hash32(n: number): number {
 /** Deterministic Kokoro-style voice pick from the persona key. */
 export function voiceForPersona(persona: NpcPersona): TtsVoice {
   const h = hash32(persona.key.length * 97 + Math.round(persona.pitch * 100) * 31 + persona.name.length * 7);
-  const pool = persona.role === 'shopkeeper' ? TTS_VOICES.filter((v) => v.gender === 'f') : TTS_VOICES;
+  // pass 8: lower-pitched personas get the female voice set and higher-pitched ones the male set,
+  // so a street full of NPCs sounds mixed instead of drawing from one flat pool
+  const female = persona.role === 'shopkeeper' ? persona.pitch < 1.24 : persona.pitch < 1.0;
+  const pool = TTS_VOICES.filter((v) => v.gender === (female ? 'f' : 'm'));
   return pool[h % pool.length];
 }
 
@@ -241,7 +244,7 @@ export class VoiceEngine {
     const clean = text.replace(/\s+/g, ' ').trim().slice(0, 240);
     if (!clean) return null;
     const voice = voiceForPersona(persona);
-    const speed = Math.max(0.85, Math.min(1.15, persona.rate));
+    const speed = Math.max(0.8, Math.min(1.2, persona.rate));
     const key = `${voice.id}|${speed.toFixed(2)}|${clean}`;
     const hit = this.clips.get(key);
     if (hit) {

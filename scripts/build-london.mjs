@@ -14,11 +14,11 @@ const r1 = (v) => Math.round(v * 10) / 10;
 // Road widths are in game units (~2 m each) while the map itself is condensed ~26x, so London's
 // dense street grid needs slim carriageways or the streets merge into one sheet of tarmac.
 const CLASSES = [
-  { prefix: 'motorway', cls: 0, w: 20 },
-  { prefix: 'trunk', cls: 1, w: 12.5 },
-  { prefix: 'primary', cls: 2, w: 10 },
-  { prefix: 'secondary', cls: 3, w: 8.2 },
-  { prefix: 'tertiary', cls: 4, w: 5.8 },
+  { prefix: 'motorway', cls: 0, w: 16 },
+  { prefix: 'trunk', cls: 1, w: 10 },
+  { prefix: 'primary', cls: 2, w: 8 },
+  { prefix: 'secondary', cls: 3, w: 6.6 },
+  { prefix: 'tertiary', cls: 4, w: 5.4 },
   { prefix: 'residential', cls: 5, w: 4.4 },
 ];
 
@@ -166,6 +166,8 @@ const idxOf = (id) => {
 
 const outRoads = [];
 let rawPts = 0;
+let dropped = 0;
+let droppedLen = 0;
 for (const ch of chains) {
   const raw = ch.ids.map((id) => nodePos.get(id));
   rawPts += raw.length;
@@ -181,6 +183,18 @@ for (const ch of chains) {
     }
   }
   if (ids.length < 2) continue;
+  // drop tiny stubs and dead-end alleys (pass 8): thousands of 1-2 unit fragments in the OSM
+  // extracts painted overlapping tarmac and markings over each other in central London.
+  let len = 0;
+  for (let i = 0; i + 1 < ids.length; i++) {
+    const a = nodePos.get(ids[i]), b = nodePos.get(ids[i + 1]);
+    len += Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  const degA = (adj.get(ids[0]) || []).length, degB = (adj.get(ids[ids.length - 1]) || []).length;
+  if (ch.cls >= 3 && len < 2.4) continue;
+  if (ch.cls >= 4 && len < 7 && degA <= 1 && degB <= 1) continue;
+  droppedLen += len;
+  void dropped; void droppedLen;
   const p = ids.map(idxOf);
   outRoads.push({ p, w: ch.w, c: ch.cls, n: ch.n });
 }
@@ -293,6 +307,7 @@ const out = {
 };
 const json = JSON.stringify(out);
 writeFileSync('public/assets/map/london.json', json);
+console.log(`dropped stubs ${dropped} (${droppedLen.toFixed(0)} units)`);
 console.log(`ways ${wayCount} chains ${chains.length} roads ${outRoads.length} nodes ${outNodes.length / 2} (raw pts ${rawPts})`);
 console.log(`names ${nameList.length} thames ways ${thames.length} stations ${keptStations.length} buildings ${keptB.length} (candidates ${blds.length})`);
 console.log(`extent x ${minX.toFixed(0)}..${maxX.toFixed(0)} z ${minZ.toFixed(0)}..${maxZ.toFixed(0)} json ${(json.length / 1024).toFixed(0)} KB`);
