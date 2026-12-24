@@ -11,6 +11,7 @@ import {
   TransformNode,
 } from './needle';
 import { angleLerp, clamp, HALF, N, P, ROAD_HALF, wrapAngle } from './constants';
+import { chainPointAt, graphNeighbours, nearestRoad, randomRoadSpot, roadChains } from './londonGeo';
 import type { Car } from './car';
 import type { Physics } from './physics';
 import { makeRng, type Rng } from './rng';
@@ -1052,7 +1053,7 @@ export class PedSystem {
       const human = factory.create(look, i % 6);
       const ped = this.makePed(i, human, look, 'civilian', false);
       this.peds.push(ped);
-      this.placeOnRing(ped, 0, 0, 20, 150);
+      this.placeOnRing(ped, this.world.spawn.x, this.world.spawn.z, 12, 130);
     }
   }
 
@@ -1133,43 +1134,59 @@ export class PedSystem {
   }
 
   private placeOnRing(ped: Ped, px: number, pz: number, minD: number, maxD: number) {
-    for (let tries = 0; tries < 30; tries++) {
-      const bx = this.rng.int(0, N - 1);
-      const bz = this.rng.int(0, N - 1);
-      const midX = bx * P - HALF + P / 2;
-      const midZ = bz * P - HALF + P / 2;
-      const d = Math.hypot(midX - px, midZ - pz);
-      if (d < minD || d > maxD) continue;
-      const c = this.rng.int(0, 3);
+    const chains = roadChains();
+    for (let tries = 0; tries < 26 && chains.length; tries++) {
+      const spot = randomRoadSpot(this.rng, px, pz, minD, maxD, 5);
+      if (!spot) continue;
+      const c = chains[spot.ci];
+      if (c.len < 2) continue;
+      const side: 1 | -1 = this.rng.chance(0.5) ? 1 : -1;
       const dir: 1 | -1 = this.rng.chance(0.5) ? 1 : -1;
-      const target = (c + dir + 4) % 4;
-      const [ax, az] = cornerPos(bx, bz, c);
-      const [bx2, bz2] = cornerPos(bx, bz, target);
-      const t = this.rng.next();
-      ped.x = ax + (bx2 - ax) * t;
-      ped.z = az + (bz2 - az) * t;
-      ped.y = 0.14;
-      ped.corner = c;
-      ped.target = target;
+      let s = 0;
+      if (dir === 1) s = c.cum[spot.si] + (c.cum[spot.si + 1] - c.cum[spot.si]) * spot.t;
+      else s = c.len - (c.cum[spot.si] + (c.cum[spot.si + 1] - c.cum[spot.si]) * spot.t);
+      s = clamp(s, 1, c.len - 1);
+      const arc = dir === 1 ? s : c.len - s;
+      const p = chainPointAt(c, arc);
+      const yaw = dir === 1 ? p.yaw : p.yaw + Math.PI;
+      const hx = Math.sin(yaw), hz = Math.cos(yaw);
+      const off = c.w / 2 + 1.3;
+      const x = p.x + hz * side * off;
+      const z = p.z - hx * side * off;
+      if (this.world.blocked(x, z, 0.4)) continue;
+      ped.x = x;
+      ped.z = z;
+      ped.y = this.world.groundY(x, z);
       ped.dir = dir;
       ped.state = 'walk';
       ped.timer = 0;
-      ped.yaw = Math.atan2(bx2 - ax, bz2 - az);
+      ped.yaw = yaw;
       ped.speed = this.rng.range(1.15, 1.9);
       ped.phase = this.rng.range(0, 6);
+      (ped as any)._lon = { ci: spot.ci, s, dir, side };
       if (ped.agg) {
         this.physics.disposeAgg(ped.agg);
         ped.agg = null;
       }
       ped.human.root.rotationQuaternion = null;
       ped.human.root.rotation.set(0, ped.yaw, 0);
+      ped.human.root.position.set(ped.x, ped.y, ped.z);
       ped.human.root.setEnabled(true);
       return;
     }
-    const [ax, az] = cornerPos(3, 3, 0);
-    ped.x = ax + 8;
-    ped.z = az;
+    // fallback: beside the player on the nearest street
+    const h = chains.length ? nearestRoad(px, pz, 5, 120) : null;
+    if (h) {
+      ped.x = h.x + 3;
+      ped.z = h.z;
+      (ped as any)._lon = { ci: h.ci, s: h.si + 0.5, dir: 1, side: 1 };
+    } else {
+      ped.x = this.world.spawn.x + 3;
+      ped.z = this.world.spawn.z + 3;
+    }
+    ped.y = this.world.groundY(ped.x, ped.z);
     ped.state = 'walk';
+    ped.human.root.setEnabled(true);
   }
 
   /** Knock a pedestrian down. vx/vz = hit velocity of the car or bullet. */
@@ -1458,46 +1475,64 @@ export class PedSystem {
         ped.human.root.position.set(ped.x, ped.y, ped.z);
         continue;
       }
-      // find the block from the ped's position
-      const bx = clamp(Math.floor((ped.x + HALF) / P), 0, N - 1);
-      const bz = clamp(Math.floor((ped.z + HALF) / P), 0, N - 1);
-      const [tx, tz] = cornerPos(bx, bz, ped.target);
-      const dx = tx - ped.x;
-      const dz = tz - ped.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 0.3) {
-        ped.x = tx;
-        ped.z = tz;
-        ped.corner = ped.target;
-        if (rng.chance(0.16)) {
-          ped.state = 'idle';
-          ped.timer = rng.range(1.2, 3.5);
+      // walk along the pavement of the London street the ped is on
+      {
+        const chains = roadChains();
+        const st = (ped as any)._lon as { ci: number; s: number; dir: 1 | -1; side: 1 | -1 } | undefined;
+        if (!st || !chains[st.ci]) {
+          this.placeOnRing(ped, playerX, playerZ, 25, 120);
           continue;
         }
-        if (rng.chance(0.12)) ped.dir = ped.dir === 1 ? -1 : 1;
-        // sometimes cross the road on the zebra crossing at this corner
-        if (rng.chance(0.3)) {
-          const x0 = bx * P - HALF;
-          const z0 = bz * P - HALF;
-          const ox = Math.abs(tx - (x0 + ROAD_HALF + 2)) < 0.5 ? -1 : 1;
-          const oz = Math.abs(tz - (z0 + ROAD_HALF + 2)) < 0.5 ? -1 : 1;
-          // alternate between crossing the N-S street and the E-W street
-          const acrossX = rng.chance(0.5);
-          ped.crossX = acrossX ? tx + ox * 17 : tx;
-          ped.crossZ = acrossX ? tz : tz + oz * 17;
-          ped.state = 'cross';
-          ped.timer = 0;
-          ped.yaw = Math.atan2(ped.crossX - ped.x, ped.crossZ - ped.z);
-          continue;
+        let c = chains[st.ci];
+        const step = ped.speed * dt;
+        st.s += step;
+        if (st.s >= c.len - 0.6) {
+          // turn into the next street at the junction (or walk back at a dead end)
+          const node = st.dir === 1 ? c.b : c.a;
+          const pEnd = chainPointAt(c, st.dir === 1 ? c.len : 0);
+          const hy = st.dir === 1 ? pEnd.yaw : pEnd.yaw + Math.PI;
+          const nb = graphNeighbours(node).filter((e) => e.ci !== st.ci);
+          const list = nb.length ? nb : graphNeighbours(node);
+          if (list.length) {
+            const e = list[this.rng.int(0, list.length - 1)];
+            st.ci = e.ci;
+            st.dir = e.dir as 1 | -1;
+            st.s = clamp(st.s - c.len, 0, 3);
+            // avoid stepping into a wall when the pavement switches side
+            st.side = this.rng.chance(0.85) ? st.side : (st.side > 0 ? -1 : 1);
+            c = chains[st.ci];
+            ped.dir = st.dir;
+          } else {
+            st.dir = (st.dir === 1 ? -1 : 1) as 1 | -1;
+            st.s = 0.2;
+          }
+          void hy;
         }
-        ped.target = (ped.corner + ped.dir + 4) % 4;
-        const [nx, nz] = cornerPos(bx, bz, ped.target);
-        ped.yaw = Math.atan2(nx - ped.x, nz - ped.z);
-      } else {
-        const step = Math.min(d, ped.speed * dt);
-        ped.x += (dx / d) * step;
-        ped.z += (dz / d) * step;
-        ped.yaw = angleLerp(ped.yaw, Math.atan2(dx, dz), 1 - Math.exp(-8 * dt));
+        const arc = clamp(st.dir === 1 ? st.s : c.len - st.s, 0, c.len);
+        const p = chainPointAt(c, arc);
+        const yaw = st.dir === 1 ? p.yaw : p.yaw + Math.PI;
+        const hx = Math.sin(yaw), hz = Math.cos(yaw);
+        const off = c.w / 2 + 1.25;
+        const tx = p.x + hz * st.side * off;
+        const tz = p.z - hx * st.side * off;
+        // move smoothly toward the pavement point (keeps corners tidy and clears walls)
+        let mx = tx - ped.x, mz = tz - ped.z;
+        const md = Math.hypot(mx, mz);
+        if (md > 6) {
+          // lost the pavement (knocked away or a jump at a junction): snap back
+          const col = this.world.collideCircle(tx, tz, 0.36);
+          ped.x = col.x;
+          ped.z = col.z;
+        } else if (md > 0.01) {
+          const mv = Math.min(md, Math.max(step * 1.35, 0.02));
+          mx /= md;
+          mz /= md;
+          const col = this.world.collideCircle(ped.x + mx * mv, ped.z + mz * mv, 0.36);
+          const pc = this.world.collideProps(col.x, col.z, 0.36);
+          ped.x = pc.x;
+          ped.z = pc.z;
+        }
+        ped.yaw = angleLerp(ped.yaw, yaw, 1 - Math.exp(-8 * dt));
       }
       ped.y = this.world.groundY(ped.x, ped.z);
       ped.phase += dt * (2.4 + ped.speed * 2.4);

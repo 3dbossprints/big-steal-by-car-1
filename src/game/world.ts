@@ -38,6 +38,7 @@ import {
 import { Weather } from './weather';
 import { setEnvRain } from './env';
 import { CityDesign } from './cityDesign';
+import { LondonCity } from './londonCity';
 
 export interface Box2 {
   minX: number;
@@ -177,17 +178,8 @@ export class World {
     this.scene = scene;
     this.rng = makeRng(20261220);
     this.buildMaterials();
-    this.buildGround();
-    this.buildBlocks();
-    this.flushBuildings();
-    this.flushBuildingDetails();
-    this.buildSkyline();
-    this.buildStreetFurniture();
-    this.buildPuddles();
-    this.buildLampPools();
-    this.buildTrafficLights();
-    (this as any).buildHighway();
-    this.collectParking();
+    // Pass 7: the playable world is real London inside the M25 ring (see londonCity.ts).
+    (this as any).buildLondonWorld();
     this.weather = new Weather(scene, quality === 'low');
     this.rng = makeRng(9911);
   }
@@ -1905,3 +1897,4 @@ export class World {
 }
 
 Object.assign(World.prototype, CityDesign);
+Object.assign(World.prototype, LondonCity);

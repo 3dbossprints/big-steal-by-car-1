@@ -5,7 +5,7 @@ export const HALF = (N * P) / 2; // 360
 export const ROAD_HALF = 8;
 export const SIDEWALK = 4;
 export const CITY_EDGE = HALF + ROAD_HALF; // 368
-export const BOUND = 438; // hard limit for actors (outer edge of the highway loop)
+export const BOUND = 1125; // pass 7: hard limit for actors (just outside the M25 ring)
 export const HIGHWAY_IN = 392; // inner edge of the outer highway loop
 export const HIGHWAY_OUT = 420; // outer edge of the outer highway loop
 export const LANE = 4; // lane centre offset from road centre line
@@ -17,13 +17,15 @@ export const START_HOUR = 10.5; // bright late morning
 export const SAVE_KEY = 'gvh_save_v1';
 
 export const CAR_NAMES: Record<string, string> = {
-  sedan: 'Corvair Sedan',
+  sedan: 'Corvair Saloon',
   sports: 'Marlin GT',
-  van: 'Harbor Van',
-  taxi: 'Sunset Cab',
-  suv: 'Harbor SUV',
-  police: 'VCPD Cruiser',
+  van: 'Thames Van',
+  taxi: 'London Black Cab',
+  suv: 'Chelsea SUV',
+  police: 'Met Police Response Car',
   gt: 'Marlin GT "Neon"',
+  bus: 'Double-Decker Bus',
+  lorry: 'Box Lorry',
 };
 
 export function nodePos(i: number): number {

@@ -120,10 +120,12 @@ export interface RadioInfo {
   on: boolean;
 }
 
-export type Screen = 'title' | 'playing' | 'paused' | 'controls' | 'jobs' | 'map' | 'busted' | 'wasted';
+export type Screen = 'title' | 'intro' | 'playing' | 'paused' | 'controls' | 'jobs' | 'map' | 'busted' | 'wasted';
 
 export interface HudState {
   screen: Screen;
+  /** elapsed seconds of the opening cinematic while screen === 'intro' */
+  introT?: number;
   loading: boolean;
   loadProgress: number;
   money: number;

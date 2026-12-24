@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HALF, HIGHWAY_IN, HIGHWAY_OUT, NODES, P, nodePos } from '../game/constants';
 import type { Game } from '../game/game';
+import { DISTRICTS, LANDMARKS, LONDON_BOUND, districtAt, project, streetNameAt } from '../game/londonGeo';
+import { drawLondonBase, LONDON_EXTENT } from '../game/londonMapDraw';
 
 interface Props {
   game: Game;
@@ -26,7 +27,36 @@ interface Snap {
   wanted: number;
 }
 
-const EXTENT = HALF + 64; // world half-extent shown on the city-wide map (ring road included)
+const EXTENT = LONDON_EXTENT;
+
+/** Famous landmarks that always get a name label on the map. */
+const LABELLED = [
+  'Big Ben',
+  'Tower Bridge',
+  'Tower of London',
+  'London Eye',
+  'The Shard',
+  'The Gherkin',
+  "St Paul's Cathedral",
+  'Buckingham Palace',
+  "Trafalgar Square",
+  'Piccadilly Circus',
+  'British Museum',
+  'Battersea Power Station',
+  'Wembley Stadium',
+  'The O2',
+  'Canary Wharf',
+  'Royal Albert Hall',
+  'Tate Modern',
+  'St Pancras',
+  'HMS Belfast',
+  'Greenwich Observatory',
+  'Abbey Road',
+  'Marble Arch',
+  'Hyde Park',
+  'Regent\u2019s Park',
+  'Heathrow Airport',
+];
 
 const MARKER_COLOR: Record<string, string> = {
   yellow: '#ffcc38',
@@ -55,15 +85,16 @@ function fmtClock(h: number): string {
 }
 
 /**
- * Full-screen city map. Click anywhere to plot a road-following GPS route.
- * Same axis convention as the minimap: screen right = world -X, screen down = world +Z.
+ * Full-screen London map. Real OSM roads, the Thames, districts and landmarks inside the
+ * M25. Click anywhere to plot a road-following GPS route.
+ * Game space has +X = west, so the map mirrors X: screen right = true east, down = south.
  */
 export default function CityMap({ game }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
-  const [hover, setHover] = useState<{ x: number; z: number } | null>(null);
+  const [hover, setHover] = useState<{ x: number; z: number; where: string } | null>(null);
   const [info, setInfo] = useState<{ route: number | null; district: string; clock: string; owned: number }>({
     route: null,
     district: '',
@@ -71,6 +102,7 @@ export default function CityMap({ game }: Props) {
     owned: 0,
   });
   const snapRef = useRef<Snap | null>(null);
+  const hoverRef = useRef<{ x: number; z: number } | null>(null);
   const viewRef = useRef({ cx: 0, cz: 0, scale: 1, w: 600, h: 600 });
 
   const draw = useCallback(() => {
@@ -99,101 +131,66 @@ export default function CityMap({ game }: Props) {
     const cx = w / 2;
     const cy = h / 2;
     viewRef.current = { cx: centerX, cz: centerZ, scale, w, h };
+    // real geography: game +X is west, so screen right = -X, south (+Z) down, north (-Z) up
     const sx = (wx: number) => cx - (wx - centerX) * scale;
     const sy = (wz: number) => cy + (wz - centerZ) * scale;
-    const rectW = (minX: number, maxX: number, minZ: number, maxZ: number) => {
-      g.fillRect(sx(maxX), sy(minZ), (maxX - minX) * scale, (maxZ - minZ) * scale);
-    };
+    const cullHalf = Math.max(w, h) / 2 / scale + 30;
+    const cull = { minX: centerX - cullHalf, maxX: centerX + cullHalf, minZ: centerZ - cullHalf, maxZ: centerZ + cullHalf };
 
-    // water / far land
+    // outer countryside
     const bg = g.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0f1b33');
-    bg.addColorStop(1, '#070c18');
+    bg.addColorStop(0, '#0e1a2c');
+    bg.addColorStop(1, '#080e1a');
     g.fillStyle = bg;
     g.fillRect(0, 0, w, h);
-    // faint water wave lines
-    g.strokeStyle = 'rgba(90,160,220,0.07)';
-    g.lineWidth = 1;
-    for (let i = 0; i < 9; i++) {
-      const yy = ((i * 97 + 30) % h) + 0.5;
-      g.beginPath();
-      g.moveTo(0, yy);
-      g.bezierCurveTo(w * 0.3, yy - 8, w * 0.6, yy + 8, w, yy - 2);
-      g.stroke();
-    }
 
-    // city land
-    g.fillStyle = '#182036';
-    rectW(-(HALF + 10), HALF + 10, -(HALF + 10), HALF + 10);
+    // soft outer glow outside the M25 ring
+    g.strokeStyle = 'rgba(90,120,200,0.10)';
+    g.lineWidth = 26;
+    g.strokeRect(sx(-LONDON_BOUND - 26), sy(-LONDON_BOUND - 26), (LONDON_BOUND + 26) * 2 * scale, (LONDON_BOUND + 26) * 2 * scale);
 
-    // district tints
-    for (const d of snap.districts) {
-      g.save();
-      g.globalAlpha = 0.34;
-      g.fillStyle = d.color || '#334466';
-      rectW(d.x0, d.x1, d.z0, d.z1);
-      g.restore();
-    }
+    // London base map: land, parks, Thames, roads, district names, landmarks, station roundels
+    drawLondonBase(g, { sx, sy }, scale, {
+      labels: z > 1.05 ? 16 : 10.5,
+      boost: 1.85,
+      minPx: 1.05,
+      cull,
+      districtNames: true,
+      landmarks: true,
+      stations: true,
+      frame: false,
+    });
 
-    // park
-    g.fillStyle = '#1c4a32';
-    rectW(-HALF + 2 * P + 12, -HALF + 3 * P - 12, -HALF + 4 * P + 12, -HALF + 5 * P - 12);
-
-    // ring highway + connectors
-    g.fillStyle = '#4d567d';
-    const hi = HIGHWAY_IN;
-    const ho = HIGHWAY_OUT;
-    rectW(-ho, ho, -ho, -hi);
-    rectW(-ho, ho, hi, ho);
-    rectW(-ho, -hi, -hi, hi);
-    rectW(hi, ho, -hi, hi);
-    g.fillStyle = '#343c5e';
-    rectW(-8, 8, -(hi + 4), -HALF);
-    rectW(-8, 8, HALF, hi + 4);
-    rectW(-(hi + 4), -HALF, -8, 8);
-    rectW(HALF, hi + 4, -8, 8);
-
-    // grid streets
-    g.strokeStyle = '#3d466b';
-    g.lineWidth = Math.max(4, 17 * scale);
-    g.beginPath();
-    for (let k = 0; k < NODES; k++) {
-      const c = nodePos(k);
-      g.moveTo(sx(c), sy(-HALF - 8));
-      g.lineTo(sx(c), sy(HALF + 8));
-      g.moveTo(sx(-HALF - 8), sy(c));
-      g.lineTo(sx(HALF + 8), sy(c));
-    }
-    g.stroke();
-    // dashed centre lines
-    g.strokeStyle = 'rgba(255,205,90,0.28)';
-    g.lineWidth = 1;
-    g.setLineDash([6, 8]);
-    g.beginPath();
-    for (let k = 0; k < NODES; k++) {
-      const c = nodePos(k);
-      g.moveTo(sx(c), sy(-HALF));
-      g.lineTo(sx(c), sy(HALF));
-      g.moveTo(sx(-HALF), sy(c));
-      g.lineTo(sx(HALF), sy(c));
-    }
-    g.stroke();
-    g.setLineDash([]);
-
-    // district names
+    // M25 ring label
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    for (const d of snap.districts) {
-      const mx = (d.x0 + d.x1) / 2;
-      const mz = (d.z0 + d.z1) / 2;
-      const px = sx(mx);
-      const py = sy(mz) - 26 * Math.max(0.7, scale * 16);
-      g.font = `800 ${Math.max(9, Math.min(15, 9 + scale * 6))}px 'Segoe UI', Arial, sans-serif`;
-      g.fillStyle = 'rgba(255,255,255,0.5)';
-      g.strokeStyle = 'rgba(6,8,16,0.8)';
-      g.lineWidth = 3;
-      g.strokeText(d.name.toUpperCase(), px, py);
-      g.fillText(d.name.toUpperCase(), px, py);
+    g.font = "800 10px 'Segoe UI', Arial, sans-serif";
+    g.fillStyle = 'rgba(170,186,232,0.6)';
+    g.fillText('M25 · LONDON ORBITAL', sx(0), sy(-LONDON_BOUND + 16 > centerZ - cullHalf ? -LONDON_BOUND + 16 : -LONDON_BOUND + 16));
+    g.fillText('THAMES', sx(project(51.501, -0.118).x), sy(project(51.501, -0.118).z) + 16);
+
+    // faint district tint blobs from the snapshot (data comes from the London district list)
+    if (snap.districts && snap.districts.length && z <= 1.05) {
+      // nothing extra: the base map already shows district names; keep subtle centroids
+    }
+
+    // famous landmark labels
+    if (scale > 0.13) {
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = `700 ${z > 1.05 ? 10 : 8.5}px 'Segoe UI', Arial, sans-serif`;
+      g.lineJoin = 'round';
+      for (const lm of LANDMARKS) {
+        if (!LABELLED.includes(lm.name)) continue;
+        const c = project(lm.lat, lm.lon);
+        if (c.x < cull.minX || c.x > cull.maxX || c.z < cull.minZ || c.z > cull.maxZ || !isFinite(c.x)) continue;
+        const x = sx(c.x), y = sy(c.z) - 7;
+        g.strokeStyle = 'rgba(6,8,16,0.9)';
+        g.lineWidth = 2.5;
+        g.strokeText(lm.name, x, y);
+        g.fillStyle = 'rgba(255,224,150,0.92)';
+        g.fillText(lm.name, x, y);
+      }
     }
 
     // GPS route
@@ -204,29 +201,28 @@ export default function CityMap({ game }: Props) {
       g.strokeStyle = '#ff3d8b';
       g.shadowColor = 'rgba(255,61,139,0.85)';
       g.shadowBlur = 12;
-      g.lineWidth = Math.max(5, 7 * Math.max(0.7, scale * 14));
+      g.lineWidth = Math.max(4.5, 6 * Math.max(0.7, scale * 14));
       g.beginPath();
       g.moveTo(sx(snap.px), sy(snap.pz));
       for (let i = 0; i < snap.route.pts.length; i++) g.lineTo(sx(snap.route.pts[i].x), sy(snap.route.pts[i].z));
       g.stroke();
       g.shadowBlur = 0;
       g.strokeStyle = '#ffb3d6';
-      g.lineWidth = 2;
+      g.lineWidth = 1.8;
       g.stroke();
       g.restore();
-      // destination pin
       const tx = sx(snap.route.target.x);
       const ty = sy(snap.route.target.z);
       g.fillStyle = '#ff3d8b';
       g.strokeStyle = '#fff';
       g.lineWidth = 2.5;
       g.beginPath();
-      g.arc(tx, ty, 9, 0, Math.PI * 2);
+      g.arc(tx, ty, 8, 0, Math.PI * 2);
       g.fill();
       g.stroke();
       g.fillStyle = '#fff';
       g.beginPath();
-      g.arc(tx, ty, 3, 0, Math.PI * 2);
+      g.arc(tx, ty, 2.6, 0, Math.PI * 2);
       g.fill();
     }
 
@@ -235,6 +231,7 @@ export default function CityMap({ game }: Props) {
       if (c.isPlayer) continue;
       const x = sx(c.x);
       const y = sy(c.z);
+      if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
       if (c.role === 'police') {
         const flash = Math.floor(((snap.clock % 1) * 60 + performance.now() / 1000) * 4) % 2 === 0;
         g.fillStyle = flash ? '#ff3b4e' : '#3b7bff';
@@ -242,12 +239,12 @@ export default function CityMap({ game }: Props) {
         g.arc(x, y, 4.5, 0, Math.PI * 2);
         g.fill();
       } else {
-        g.fillStyle = c.role === 'traffic' ? '#9aa3c4' : '#6b759c';
-        g.fillRect(x - 2.5, y - 2.5, 5, 5);
+        g.fillStyle = c.role === 'traffic' ? '#e0e6ff' : '#8f9bc8';
+        g.fillRect(x - 2, y - 2, 4, 4);
       }
     }
 
-    // landmarks: map-data landmarks first, then live ones (store, job, police...) that are not duplicates
+    // live / catalogue badges
     const drawn: { x: number; y: number }[] = [];
     const badge = (wx: number, wz: number, title: string, sub: string, color: string, letter: string) => {
       const x = sx(wx);
@@ -257,19 +254,18 @@ export default function CityMap({ game }: Props) {
       g.strokeStyle = 'rgba(6,8,16,0.92)';
       g.lineWidth = 2;
       g.beginPath();
-      g.roundRect(x - 11, y - 11, 22, 22, 7);
+      g.roundRect(x - 10, y - 10, 20, 20, 6);
       g.fill();
       g.stroke();
       g.fillStyle = '#08101c';
-      g.font = "900 12px 'Segoe UI', Arial, sans-serif";
+      g.font = "900 11px 'Segoe UI', Arial, sans-serif";
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillText(letter, x, y + 0.5);
-      // label
       g.font = "700 11px 'Segoe UI', Arial, sans-serif";
       const tw = Math.max(g.measureText(title).width, sub ? g.measureText(sub).width * 0.85 : 0) + 14;
       const ly = y - 22;
-      g.fillStyle = 'rgba(8,10,20,0.82)';
+      g.fillStyle = 'rgba(8,10,20,0.84)';
       g.beginPath();
       g.roundRect(x - tw / 2, ly - 12, tw, sub ? 27 : 17, 6);
       g.fill();
@@ -282,12 +278,11 @@ export default function CityMap({ game }: Props) {
       }
     };
 
-    // districts landmarks from the map data (dealer + properties + anything else)
     const owned = new Set(snap.properties);
     for (const lm of snap.landmarks) {
       if (lm.kind === 'store') {
         const live = snap.liveLandmarks.find((l) => l.kind === 'store');
-        if (live) badge(live.x, live.z, lm.name, '', KIND_COLOR.store, '$');
+        if (live && scale > 0.12) badge(live.x, live.z, 'GUNS kiosk', 'Ammo · armour', KIND_COLOR.store, '$');
       } else if (lm.kind === 'dealer') {
         badge(lm.x, lm.z, lm.name, 'Cars for sale', KIND_COLOR.dealer, 'M');
       } else if (lm.kind === 'property') {
@@ -295,36 +290,23 @@ export default function CityMap({ game }: Props) {
         badge(lm.x, lm.z, lm.name, isOwned ? 'Owned · paying rent' : 'Property for sale', isOwned ? KIND_COLOR.propertyOwned : KIND_COLOR.property, isOwned ? '$' : 'H');
       }
     }
-    // live landmarks (job, police, docks, park, store) when far from an existing badge
     for (const l of snap.liveLandmarks) {
       const x = sx(l.x);
       const y = sy(l.z);
       if (drawn.some((d) => Math.hypot(d.x - x, d.y - y) < 18)) continue;
-      const color = KIND_COLOR[l.kind] ?? '#9aa3c4';
-      const name = l.kind === 'job' ? 'Job marker' : l.kind === 'police' ? 'Police' : l.kind === 'docks' ? 'Harbor Docks' : l.kind === 'park' ? 'Central Park' : l.kind === 'store' ? 'GUNS kiosk' : '';
-      if (l.kind === 'store') {
-        badge(l.x, l.z, 'GUNS kiosk', 'Ammo · armour', color, '$');
-      } else {
-        g.fillStyle = color;
+      if (l.kind === 'police') {
+        g.fillStyle = KIND_COLOR.police;
         g.strokeStyle = 'rgba(6,8,16,0.9)';
-        g.lineWidth = 2;
+        g.lineWidth = 1.5;
         g.beginPath();
-        g.arc(x, y, 7, 0, Math.PI * 2);
+        g.roundRect(x - 7, y - 7, 14, 14, 4);
         g.fill();
         g.stroke();
         g.fillStyle = '#08101c';
         g.font = "900 9px 'Segoe UI', Arial, sans-serif";
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(l.label, x, y + 0.5);
-        if (name && scale > 0.45) {
-          g.font = "700 10px 'Segoe UI', Arial, sans-serif";
-          g.fillStyle = 'rgba(255,255,255,0.82)';
-          g.strokeStyle = 'rgba(6,8,16,0.85)';
-          g.lineWidth = 3;
-          g.strokeText(name, x, y + 18);
-          g.fillText(name, x, y + 18);
-        }
+        g.fillText('P', x, y + 0.5);
       }
     }
 
@@ -338,7 +320,7 @@ export default function CityMap({ game }: Props) {
       g.strokeStyle = 'rgba(0,0,0,0.75)';
       g.lineWidth = 2.5;
       g.beginPath();
-      g.arc(x, y, 8 * pulse, 0, Math.PI * 2);
+      g.arc(x, y, 7.5 * pulse, 0, Math.PI * 2);
       g.fill();
       g.stroke();
     }
@@ -357,7 +339,7 @@ export default function CityMap({ game }: Props) {
       g.stroke();
     }
 
-    // player arrow
+    // player arrow: world forward = (sin yaw, cos yaw) -> screen (sin yaw, cos yaw)
     g.save();
     g.translate(sx(snap.px), sy(snap.pz));
     g.rotate(Math.PI + snap.yaw);
@@ -365,33 +347,33 @@ export default function CityMap({ game }: Props) {
     g.strokeStyle = '#ff3d8b';
     g.lineWidth = 3;
     g.beginPath();
-    g.moveTo(0, -13);
-    g.lineTo(9, 10);
-    g.lineTo(0, 5);
-    g.lineTo(-9, 10);
+    g.moveTo(0, -12);
+    g.lineTo(8.5, 9);
+    g.lineTo(0, 4.5);
+    g.lineTo(-8.5, 9);
     g.closePath();
     g.fill();
     g.stroke();
     g.restore();
 
     // compass (north is up)
-    const nx = w - 42;
-    const ny = 42;
+    const ndx = w - 42;
+    const ndy = 42;
     g.fillStyle = 'rgba(9,7,20,0.92)';
     g.strokeStyle = 'rgba(255,255,255,0.3)';
     g.lineWidth = 2;
     g.beginPath();
-    g.arc(nx, ny, 18, 0, Math.PI * 2);
+    g.arc(ndx, ndy, 18, 0, Math.PI * 2);
     g.fill();
     g.stroke();
     g.fillStyle = '#ff7ab8';
     g.font = "900 15px 'Segoe UI', Arial, sans-serif";
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('N', nx, ny + 1);
+    g.fillText('N', ndx, ndy + 1);
 
     // scale bar
-    const barM = 100;
+    const barM = 250;
     const barPx = barM * scale;
     g.strokeStyle = 'rgba(255,255,255,0.7)';
     g.lineWidth = 2;
@@ -406,10 +388,16 @@ export default function CityMap({ game }: Props) {
     g.fillStyle = 'rgba(255,255,255,0.8)';
     g.font = "700 10px 'Segoe UI', Arial, sans-serif";
     g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
     g.fillText(`${barM} m`, 24 + barPx, h - 24);
-  }, []);
 
-  const hoverRef = useRef<{ x: number; z: number } | null>(null);
+    // M25 border tick label, bottom-left corner
+    g.font = "800 9px 'Segoe UI', Arial, sans-serif";
+    g.fillStyle = 'rgba(170,186,232,0.5)';
+    g.textAlign = 'left';
+    g.fillText('LONDON INSIDE THE M25', 22, h - 40);
+    void DISTRICTS;
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -423,7 +411,7 @@ export default function CityMap({ game }: Props) {
       }
     };
     tick();
-    const id = window.setInterval(tick, 180);
+    const id = window.setInterval(tick, 200);
     const onResize = () => draw();
     window.addEventListener('resize', onResize);
     return () => {
@@ -440,24 +428,28 @@ export default function CityMap({ game }: Props) {
     const px = clientX - rect.left;
     const py = clientY - rect.top;
     const v = viewRef.current;
-    const wx = v.cx - (px - v.cx) / v.scale;
+    const wx = v.cx - (px - v.w / 2) / v.scale;
     const wz = v.cz + (py - v.h / 2) / v.scale;
     return { x: wx, z: wz };
   };
 
   const plot = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const w = toWorld(e.clientX, e.clientY);
-    if (!w) return;
-    game.plotRoute(w.x, w.z);
+    const wplot = toWorld(e.clientX, e.clientY);
+    if (!wplot) return;
+    game.plotRoute(wplot.x, wplot.z);
     const s = game.mapSnapshot ? game.mapSnapshot() : null;
     if (s) snapRef.current = s as Snap;
     draw();
   };
 
   const onMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const w = toWorld(e.clientX, e.clientY);
-    hoverRef.current = w;
-    setHover(w ? { x: Math.round(w.x), z: Math.round(w.z) } : null);
+    const wm = toWorld(e.clientX, e.clientY);
+    hoverRef.current = wm;
+    if (wm) {
+      const d = districtAt(wm.x, wm.z);
+      const st = streetNameAt(wm.x, wm.z, 55) || 'Unnamed street';
+      setHover({ x: Math.round(wm.x), z: Math.round(wm.z), where: `${d.name} · ${st}` });
+    } else setHover(null);
     draw();
   };
 
@@ -485,12 +477,12 @@ export default function CityMap({ game }: Props) {
     <div className="citymap-wrap">
       <div className="citymap-head">
         <div>
-          <div className="panel-kicker">Sunset City · {info.clock} · {info.district || 'City wide'}</div>
-          <h2 className="citymap-title">Sunset City Map</h2>
+          <div className="panel-kicker">London · {info.clock} · {info.district || 'Inside the M25'}</div>
+          <h2 className="citymap-title">London Map</h2>
         </div>
         <div className="citymap-actions">
           <button type="button" className="btn ghost sm-btn" onClick={toggleZoom}>
-            {zoom > 1.05 ? 'City view' : 'Centre on me'}
+            {zoom > 1.05 ? 'Whole of London' : 'Centre on me'}
           </button>
           <button type="button" className="btn ghost sm-btn" onClick={clear} disabled={info.route == null}>
             Clear route
@@ -512,7 +504,8 @@ export default function CityMap({ game }: Props) {
         />
         <div className="citymap-legend">
           <span><i style={{ background: '#ff3d8b' }} /> GPS route</span>
-          <span><i style={{ background: '#ff9f43' }} /> Sunset Motors</span>
+          <span><i style={{ background: '#ffd166' }} /> Landmark</span>
+          <span><i style={{ background: '#ff9f43' }} /> Westminster Motors</span>
           <span><i style={{ background: '#f4e04d' }} /> Property</span>
           <span><i style={{ background: '#2fe37a' }} /> GUNS</span>
           <span><i style={{ background: '#3b82ff' }} /> Police</span>
@@ -520,13 +513,14 @@ export default function CityMap({ game }: Props) {
         {info.route != null && <div className="citymap-route-chip">Route · {info.route} m · click the map to move it</div>}
         {hover && (
           <div className="citymap-coord">
-            X {hover.x} · Z {hover.z}
+            <strong>{hover.where}</strong>
+            <span>X {hover.x} · Z {hover.z}</span>
           </div>
         )}
       </div>
       <div className="citymap-foot">
-        Click anywhere on the map to plot a road-following GPS route. The pink line also shows on the minimap and as chevrons on the road in the world.
-        {info.owned > 0 ? ` You own ${info.owned} propert${info.owned === 1 ? 'y' : 'ies'} paying rent.` : ''}
+        Click anywhere on the map to plot a road-following GPS route over real London streets. The pink line also shows on the minimap and as chevrons on the road in the world.
+        {info.owned > 0 ? ` You own ${info.owned} propert${info.owned === 1 ? 'y' : 'ies'} paying rent.` : ''} Map data © OpenStreetMap contributors (ODbL).
       </div>
     </div>
   );

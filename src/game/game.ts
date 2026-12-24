@@ -36,12 +36,14 @@ import { DIRS, aiDriveTo, driveTraffic, placeTrafficCar, type AiContext } from '
 import { freshSave, loadSave, writeSave } from './save';
 import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type SaveData, type Screen, type Settings, type Stats, type Toast } from './types';
 import { World } from './world';
+import { nearestRoad, primeLondonMap } from './londonGeo';
 import { stepCar, resolveCarWorld, stepPhysicsCar } from './carPhysics';
 import { GameExtras, type GameExtrasShape } from './gameExtras';
 import { GameExtras2, type GameExtras2Shape } from './gameExtras2';
 import { GameExtras3, type GameExtras3Shape } from './gameExtras3';
 import { GameExtras4, type GameExtras4Shape } from './gameExtras4';
 import { GameExtras5, type GameExtras5Shape } from './gameExtras5';
+import { GameIntro } from './intro';
 import { localAssetList, preloadFiles } from './preload';
 import type { LoadInfo } from './types';
 import { GamePolice, type GamePoliceShape } from './police';
@@ -69,7 +71,7 @@ interface Prop {
   radius: number;
 }
 
-const TRAFFIC_KINDS: CarKind[] = ['sedan', 'sedan', 'sedan', 'taxi', 'van', 'sports', 'sedan', 'taxi', 'sports', 'van', 'gt', 'taxi'];
+const TRAFFIC_KINDS: CarKind[] = ['sedan', 'sedan', 'taxi', 'taxi', 'van', 'sports', 'bus', 'lorry', 'sedan', 'suv', 'taxi', 'gt', 'sedan', 'bus', 'van', 'lorry'];
 
 interface Pickup {
   kind: 'health' | 'armour' | 'ammo';
@@ -223,7 +225,8 @@ export class Game implements MissionHost {
     this.scene.activeCamera = this.camera;
     this.input = new Input(canvas);
     this.input.onEscape = () => {
-      if (this.screen === 'playing') this.cb.onPause();
+      if (this.screen === 'intro') (this as any).endIntro();
+      else if (this.screen === 'playing') this.cb.onPause();
       else if (this.screen === 'paused' || this.screen === 'jobs' || this.screen === 'controls' || this.screen === 'map') this.cb.onEscapeBack();
     };
     this.input.onLockLost = () => {
@@ -395,7 +398,9 @@ export class Game implements MissionHost {
         this.pipeline = null;
       }
     }
-    await step(0.89, 'Building Sunset City…');
+    await step(0.89, 'Mapping London inside the M25…');
+    await primeLondonMap();
+    await step(0.9, 'Building London…');
 
     this.world = new World(this.scene, quality);
     this.carFactory = new CarFactory(this.scene, this.shadowGen);
@@ -441,10 +446,10 @@ export class Game implements MissionHost {
     // traffic
     const trafficCount = quality === 'high' ? 14 : 9;
     for (let i = 0; i < trafficCount; i++) this.spawnTraffic(40, 190);
-    // ring-road traffic + parked cars on the ring shoulder
-    const ringCount = quality === 'high' ? 9 : 6;
-    for (let i = 0; i < ringCount; i++) this.spawnRingTraffic(35, 280, i < 2 ? 1 : 0.22);
-    this.spawnRingParked(quality === 'high' ? 5 : 3);
+    // extra London traffic around the player + parked cars along the kerbs
+    const extra = quality === 'high' ? 4 : 2;
+    for (let i = 0; i < extra; i++) this.spawnTraffic(50, 200);
+    this.spawnRingParked(quality === 'high' ? 8 : 5);
     await step(0.975, 'Setting the route…');
 
     const mm = document.getElementById('bsc-minimap') as HTMLCanvasElement | null;
@@ -723,15 +728,41 @@ export class Game implements MissionHost {
   private buildStore() {
     const scene = this.scene;
     // find a free spot on the sidewalk near the spawn
+    // sit the kiosk on the pavement beside the street nearest the player spawn, facing the road
     let sx = this.storePos.x;
     let sz = this.storePos.z;
-    for (let tries = 0; tries < 40; tries++) {
-      if (!this.world.blocked(sx, sz, 0.9)) break;
-      sz += 4;
+    let syaw = 0;
+    const h = nearestRoad(this.world.spawn.x, this.world.spawn.z, 4, 80) || nearestRoad(this.world.spawn.x, this.world.spawn.z, 5, 160);
+    if (h) {
+      const nx = Math.cos(h.yaw);
+      const nz = -Math.sin(h.yaw);
+      let placed = false;
+      for (const extra of [2.2, 2.6, 3.0, 3.6, 1.8]) {
+        for (const side of [-1, 1]) {
+          const off = h.w / 2 + extra;
+          const cx = h.x + nx * side * off;
+          const cz = h.z + nz * side * off;
+          if (Math.hypot(cx - this.world.spawn.x, cz - this.world.spawn.z) < 2.6) continue;
+          if (this.world.blocked(cx, cz, 1.3)) continue;
+          sx = cx;
+          sz = cz;
+          // local -Z (the sign side) must point back toward the road
+          syaw = Math.atan2(nx * side, nz * side);
+          placed = true;
+          break;
+        }
+        if (placed) break;
+      }
+    } else {
+      for (let tries = 0; tries < 40; tries++) {
+        if (!this.world.blocked(sx, sz, 0.9)) break;
+        sz += 4;
+      }
     }
     this.storePos = { x: sx, z: sz };
     const root = new TransformNode('gunStore', scene);
     root.position.set(sx, this.world.groundY(sx, sz), sz);
+    root.rotation.y = syaw;
     const body = MeshBuilder.CreateBox('storeBody', { width: 2.6, height: 2.7, depth: 1.9 }, scene);
     body.position.y = 1.35;
     body.parent = root;
@@ -793,4 +824,4 @@ export class Game implements MissionHost {
 }
 
 export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape, GamePoliceShape, GameExtras4Shape, GameExtras5Shape {}
-Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3, GamePolice, GameExtras4, GameExtras5);
+Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3, GamePolice, GameExtras4, GameExtras5, GameIntro);

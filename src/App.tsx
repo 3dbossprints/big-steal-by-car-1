@@ -8,15 +8,16 @@ import { RADIO_STATIONS } from './game/audio';
 import { PROPERTIES, RENT_INTERVAL, VEHICLE_SHOP } from './game/catalog';
 import { LoadMusic } from './game/loadingMusic';
 import CityMap from './ui/CityMap';
+import { INTRO_CARDS } from './game/intro';
 
 /** Weapon wheel layout, clockwise from the top. */
 const WHEEL: WeaponId[] = ['pistol', 'smg', 'rifle', 'fists'];
 const WHEEL_POS = ['up', 'right', 'down', 'left'];
-const TAGLINE = 'Sunset City, where every car is a loaner and every job pays cash.';
+const TAGLINE = 'Real London inside the M25. Every street is a payday — if you can drive it, lift it and outrun the Met.';
 
 const LOAD_TIPS: string[] = [
-  'Press N for the full city map, then click anywhere to plot a GPS route.',
-  'Press B to switch radio station: Neon FM, Sunset Radio or Static 98.',
+  'Press N for the full map of London inside the M25, then click anywhere to plot a GPS route.',
+  'Press B to switch radio: Neon FM, London Soul, Static 98, Bassline 104.4 or Rinse Grime 106.2.',
   'The job phone (M) also has a Garage and Property tab. Cars you own are delivered to you free.',
   'Properties pay rent every 30 seconds, even while you are busy driving around.',
   'Hold Tab to open the weapon wheel, flick toward a weapon and release to equip it.',
@@ -459,7 +460,7 @@ export default function App() {
 
   const screening = ui.screen;
   const inGame = screening !== 'title';
-  const showHud = inGame && !ui.loading;
+  const showHud = inGame && !ui.loading && screening !== 'intro';
   const stars = Array.from({ length: 5 }, (_, i) => i < ui.wanted);
   const armedGun = ui.weapons.find((w) => w.active && w.id !== 'fists');
   const isFists = ui.weapon === 'fists';
@@ -471,7 +472,7 @@ export default function App() {
     li.error
       ? 'Download problem'
       : li.stage === 'files'
-        ? 'Loading Sunset City…'
+        ? 'Loading London…'
         : li.stage === 'world'
           ? 'Building the streets…'
           : li.stage === 'voice'
@@ -557,7 +558,7 @@ export default function App() {
               <canvas id="bsc-minimap" className="minimap" />
             </div>
             <div className="minimap-meta">
-              <div className="mm-district">{ui.district || 'Sunset City'}</div>
+              <div className="mm-district">{ui.district || 'London'}</div>
               {ui.routeDist != null && <div className="mm-route">Route · {ui.routeDist} m</div>}
               <div className="mm-keys">N Map · Z Zoom</div>
             </div>
@@ -904,15 +905,17 @@ export default function App() {
               </button>
             </div>
             <div className="title-features">
-              <span>Open city district</span>
+              <span>Real London inside the M25</span>
+              <span>Big Ben, Tower Bridge, the Shard, the Eye</span>
+              <span>Black cabs, double-deckers &amp; river boats</span>
+              <span>Drive on the left · UK plates &amp; roundels</span>
               <span>Steal any car</span>
               <span>Guns, blood &amp; brawls</span>
-              <span>Police on foot &amp; in cars</span>
-              <span>6 job types</span>
-              <span>City map &amp; GPS routes</span>
+              <span>Police on foot, in cars &amp; the helicopter</span>
+              <span>6 job types &amp; story intro</span>
+              <span>London map &amp; GPS routes</span>
               <span>Cars &amp; property to buy</span>
-              <span>3 radio stations</span>
-              <span>Day / night cycle</span>
+              <span>5 radio stations</span>
               <span>Optional local AI NPC talk &amp; voice</span>
             </div>
             <div className="title-foot">
@@ -927,6 +930,20 @@ export default function App() {
         <div className="overlay dim citymap-overlay">
           <CityMap game={gameRef.current} />
         </div>
+      )}
+
+      {/* ------------------------------ Opening cinematic ------------------------------ */}
+      {screening === 'intro' && !ui.loading && (
+        <IntroOverlay
+          t={ui.introT || 0}
+          onSkip={() => {
+            const g = gameRef.current;
+            if (g) {
+              g.audio.click();
+              (g as { endIntro?: () => void }).endIntro?.();
+            }
+          }}
+        />
       )}
 
       {/* ------------------------------ Paused ------------------------------ */}
@@ -1005,7 +1022,7 @@ export default function App() {
             <div className="phone-head">
               <div>
                 <div className="panel-kicker">Job Phone · ${ui.money.toLocaleString()} in your pocket</div>
-                <h2>{phoneTab === 'jobs' ? 'Pick a job' : phoneTab === 'garage' ? 'Sunset Motors' : 'Sunset Properties'}</h2>
+                <h2>{phoneTab === 'jobs' ? 'Pick a job' : phoneTab === 'garage' ? 'Westminster Motors' : 'London Properties'}</h2>
               </div>
               <div className="phone-tabs" role="tablist" aria-label="Phone sections">
                 <button type="button" role="tab" aria-selected={phoneTab === 'jobs'} className={`phone-tab ${phoneTab === 'jobs' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('jobs'); })}>
@@ -1222,6 +1239,40 @@ export default function App() {
           <div className="down-sub">Respawning at the corner…</div>
         </div>
       )}
+    </div>
+  );
+}
+
+
+/** Opening cinematic overlay: letterbox bars, title cards and a Skip button. The card timeline
+ *  follows the game's intro clock (ui.introT) so it always matches the camera shot. */
+function IntroOverlay({ t, onSkip }: { t: number; onSkip: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') onSkip();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onSkip]);
+  const card = INTRO_CARDS.find((c) => t >= c.at && t < c.at + c.dur) || null;
+  const cardT = card ? (t - card.at) / card.dur : 0;
+  const fade = card ? Math.max(0, Math.min(1, Math.min(cardT / 0.16, (1 - cardT) / 0.2))) : 0;
+  return (
+    <div className="overlay intro-overlay">
+      <div className="intro-bar top" />
+      <div className="intro-bar bottom" />
+      <div className="intro-brand gvh-font">GVH</div>
+      <div className="intro-stamp">LONDON · INSIDE THE M25</div>
+      {card && (
+        <div className="intro-card" style={{ opacity: fade, transform: `translateY(${(1 - fade) * 16}px)` }}>
+          {card.kicker && <div className="intro-kicker">{card.kicker}</div>}
+          <div className="intro-title">{card.title}</div>
+          <div className="intro-sub">{card.sub}</div>
+        </div>
+      )}
+      <button type="button" className="intro-skip" onClick={onSkip}>
+        Skip intro · Enter
+      </button>
     </div>
   );
 }

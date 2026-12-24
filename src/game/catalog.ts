@@ -1,5 +1,5 @@
-/* Pass 6 shared catalogue: things the player can buy, and the city map data types. */
-import { HALF, P } from './constants';
+/* Shared catalogue: things the player can buy, and the city map data types (pass 7: London). */
+import { DISTRICTS, LONDON_HALF, project, routeRoads } from './londonGeo';
 
 export interface VehicleOffer {
   kind: string;
@@ -9,12 +9,12 @@ export interface VehicleOffer {
   tag: string;
 }
 
-/** Cars the player can buy at Sunset Motors (phone -> Vehicles). */
+/** Cars the player can buy on the phone (Westminster Motors). */
 export const VEHICLE_SHOP: VehicleOffer[] = [
-  { kind: 'sedan', name: 'Corvair Sedan', price: 2500, blurb: 'Steady four-door. Easy to drive, cheap to replace.', tag: 'SEDAN' },
-  { kind: 'van', name: 'Harbor Van', price: 4500, blurb: 'Heavy and tough. Slow off the line, hard to stop.', tag: 'VAN' },
-  { kind: 'taxi', name: 'Sunset Cab', price: 5000, blurb: 'Bright yellow city cab. Fits in anywhere.', tag: 'TAXI' },
-  { kind: 'suv', name: 'Harbor SUV', price: 7000, blurb: 'High seat, big body, sure grip in the wet.', tag: 'SUV' },
+  { kind: 'sedan', name: 'Corvair Saloon', price: 2500, blurb: 'Steady four-door. Easy to drive, cheap to replace.', tag: 'SALOON' },
+  { kind: 'van', name: 'Thames Van', price: 4500, blurb: 'Heavy and tough. Slow off the line, hard to stop.', tag: 'VAN' },
+  { kind: 'taxi', name: 'London Black Cab', price: 5000, blurb: 'The icon of the city. Turns on a sixpence and fits in anywhere.', tag: 'TAXI' },
+  { kind: 'suv', name: 'Chelsea SUV', price: 7000, blurb: 'High seat, big body, sure grip in the wet.', tag: 'SUV' },
   { kind: 'sports', name: 'Marlin GT', price: 9000, blurb: 'Fast coupe with sharp steering. Loves a drift.', tag: 'SPORTS' },
   { kind: 'exotic', name: 'Marlin GT "Neon"', price: 18000, blurb: 'Wide-body racer. The fastest car on the grid.', tag: 'EXOTIC' },
 ];
@@ -30,14 +30,18 @@ export interface PropertyOffer {
   z: number;
 }
 
-/** Rent-safe properties. Each pays its rent every 30 seconds of play. */
+/** Rent-safe London properties. Each pays its rent every 30 seconds of play. */
 export const PROPERTIES: PropertyOffer[] = [
-  { id: 'prop_loft', name: 'Downtown Loft', price: 12000, rent: 40, district: 'Downtown', blurb: 'Glass tower flat above the busy corner.', x: -40, z: 90 },
-  { id: 'prop_shop', name: 'High Street Shop', price: 25000, rent: 90, district: 'High Street', blurb: 'Small storefront on the busiest shopping row.', x: 180, z: -170 },
-  { id: 'prop_warehouse', name: 'Harbor Warehouse', price: 40000, rent: 150, district: 'Harbor Docks', blurb: 'Big dockside unit. Slow payback, best rent.', x: 290, z: 290 },
+  { id: 'prop_loft', name: 'Soho Loft', price: 12000, rent: 45, district: 'Soho', blurb: 'Top-floor flat above the late bars and record shops.', x: -24, z: -27 },
+  { id: 'prop_shop', name: 'Shoreditch Studio', price: 25000, rent: 95, district: 'Shoreditch', blurb: 'Brick-walled unit on the busiest creative strip in east London.', x: 34, z: -70 },
+  { id: 'prop_warehouse', name: 'Battersea Warehouse', price: 40000, rent: 160, district: 'Battersea', blurb: 'Big riverside unit by the power station. Slow payback, best rent.', x: -46, z: 122 },
 ];
 
 export const RENT_INTERVAL = 30; // seconds
+
+/** Park Lane showroom (map marker, catalogue landmark). */
+export const DEALER_POS = { x: -62, z: 2 };
+export const DEALER_NAME = 'Westminster Motors';
 
 export interface MapDistrict {
   id: string;
@@ -67,56 +71,42 @@ export interface CityMapData {
   landmarks: MapLandmarkDef[];
 }
 
+const TIER_COLOR = ['#3a4f8c', '#33455f', '#3d5247'];
+
+function londonDistricts(): MapDistrict[] {
+  return DISTRICTS.map((d) => {
+    const c = project(d.lat, d.lon);
+    const r = d.tier === 0 ? 26 : d.tier === 1 ? 36 : 46;
+    return { id: d.id, name: d.name, x0: c.x - r, x1: c.x + r, z0: c.z - r, z1: c.z + r, color: TIER_COLOR[Math.min(2, d.tier)] };
+  });
+}
+
+/** London map data for the map screen / minimap landmarks. */
 export const FALLBACK_MAP: CityMapData = {
-  version: 1,
-  city: 'Sunset City',
-  half: HALF,
-  block: P,
-  districts: [
-    { id: 'downtown', name: 'Downtown', x0: -120, z0: -120, x1: 120, z1: 120, color: '#2b3f6b' },
-    { id: 'highstreet', name: 'High Street', x0: -240, z0: -240, x1: 240, z1: -120, color: '#5a3a52' },
-    { id: 'suburbs', name: 'Palm Suburbs', x0: -360, z0: 0, x1: -120, z1: 360, color: '#3d5a3a' },
-    { id: 'docks', name: 'Harbor Docks', x0: 120, z0: 120, x1: 360, z1: 360, color: '#2c4f5c' },
-    { id: 'park', name: 'Central Park', x0: -120, z0: 120, x1: 0, z1: 240, color: '#2f6a3f' },
-  ],
+  version: 2,
+  city: 'London',
+  half: LONDON_HALF,
+  block: 0,
+  districts: londonDistricts(),
   landmarks: [
-    { id: 'guns', name: 'GUNS Kiosk', kind: 'store', x: 9.6, z: 28 },
-    { id: 'dealer', name: 'Sunset Motors', kind: 'dealer', x: 250, z: -160 },
+    { id: 'guns', name: 'GUNS Kiosk', kind: 'store', x: 12, z: 34 },
+    { id: 'dealer', name: DEALER_NAME, kind: 'dealer', x: DEALER_POS.x, z: DEALER_POS.z },
+    ...PROPERTIES.map((p) => ({ id: p.id, name: p.name, kind: 'property', x: p.x, z: p.z })),
   ],
 };
 
-/** Snap a world coordinate to the nearest grid road centre line. */
-export function snapToRoad(v: number): number {
-  return Math.max(-HALF, Math.min(HALF, Math.round((v + HALF) / P) * P - HALF));
-}
-
 /**
- * Road-following route between two points: hop onto the nearest grid road,
- * travel along the grid, then step off to the target. Returns world points.
+ * Road-following route between two points: hop onto the nearest road, travel along the
+ * real London street graph, then step off to the target. Returns world points.
  */
 export function computeRoadRoute(fx: number, fz: number, tx: number, tz: number): { x: number; z: number }[] {
-  const ax = snapToRoad(fx);
-  const az = snapToRoad(fz);
-  const bx = snapToRoad(tx);
-  const bz = snapToRoad(tz);
-  const raw: { x: number; z: number }[] = [
-    { x: fx, z: fz },
-    { x: ax, z: fz },
-    { x: ax, z: az },
-  ];
-  const dx = bx - ax;
-  const dz = bz - az;
-  if (Math.abs(dx) >= Math.abs(dz)) {
-    if (dx !== 0) raw.push({ x: bx, z: az });
-  } else if (dz !== 0) {
-    raw.push({ x: ax, z: bz });
-  }
-  raw.push({ x: bx, z: bz }, { x: bx, z: tz }, { x: tx, z: tz });
-  const pts: { x: number; z: number }[] = [];
-  for (const p of raw) {
+  const pts: { x: number; z: number }[] = [{ x: fx, z: fz }];
+  for (const p of routeRoads(fx, fz, tx, tz, 4)) {
     const last = pts[pts.length - 1];
-    if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.6) pts.push(p);
+    if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 1.2) pts.push({ x: p.x, z: p.z });
   }
+  const last = pts[pts.length - 1];
+  if (!last || Math.hypot(tx - last.x, tz - last.z) > 2.5) pts.push({ x: tx, z: tz });
   return pts;
 }
 

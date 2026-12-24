@@ -1,7 +1,8 @@
 /* Police pursuit tactics (spike strips, roadblocks, box-in / PIT ramming, foot units and helicopter).
    Mixed into the Game class in game.ts (GamePoliceShape) and driven from sim() in gameExtras2.ts. */
 import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from './needle';
-import { BOUND, NODES, P, ROAD_HALF, clamp, nodePos } from './constants';
+import { BOUND, clamp } from './constants';
+import { LONDON_BOUND, isOnRoad as ldnOnRoad, nearestRoad, type RoadHit } from './londonGeo';
 import { aiDriveTo } from './traffic';
 import type { Car, CarInput } from './car';
 
@@ -40,32 +41,9 @@ interface Heli {
   angle: number;
 }
 
-/** True when (x, z) lies on a road surface or a junction. */
+/** True when (x, z) lies on a London road surface. */
 function onRoad(x: number, z: number): boolean {
-  for (let k = 0; k < NODES; k++) {
-    const c = nodePos(k);
-    if (Math.abs(x - c) <= ROAD_HALF - 0.6 || Math.abs(z - c) <= ROAD_HALF - 0.6) return true;
-  }
-  return false;
-}
-
-/** Nearest road/grid index for a world coordinate. */
-function roadIndex(v: number): number {
-  return clamp(Math.round((v + 360) / P), 0, NODES - 1);
-}
-
-/** First junction ahead along the sign of `dir` that is between minD and maxD metres away. */
-function junctionAhead(pos: number, dir: number, minD: number, maxD: number): number {
-  let best: number | null = null;
-  let bestD = Infinity;
-  for (let k = 0; k < NODES; k++) {
-    const d = (nodePos(k) - pos) * dir;
-    if (d >= minD && d <= maxD && d < bestD) {
-      best = k;
-      bestD = d;
-    }
-  }
-  return best === null ? -1 : best;
+  return ldnOnRoad(x, z, 0.5);
 }
 
 export const GamePolice = {
@@ -264,46 +242,45 @@ export const GamePolice = {
       this.rbCd = 3;
       return;
     }
-    const alongZ = Math.abs(pc.vz) >= Math.abs(pc.vx);
-    let bx = 0;
-    let bz = 0;
-    let acrossYaw = 0; // yaw of the line of cars (perpendicular to approach)
-    if (alongZ) {
-      const i = roadIndex(pc.x);
-      const dir = pc.vz >= 0 ? 1 : -1;
-      const j = junctionAhead(pc.z, dir, 95, 170);
-      if (j < 0) {
-        this.rbCd = 1.5;
-        return;
+    // pick a spot on a London street 95-185 m ahead of the player, aligned with their heading
+    // and reachable along the same road so the block actually appears in front of them
+    const sp = Math.max(1, Math.hypot(pc.vx, pc.vz));
+    const dirX = pc.vx / sp;
+    const dirZ = pc.vz / sp;
+    let hit: RoadHit | null = null;
+    let acrossYaw = 0;
+    for (let d = 100; d <= 185 && !hit; d += 15) {
+      for (const lat of [0, 4, -4, 8, -8]) {
+        const qx = pc.x + dirX * d - dirZ * lat;
+        const qz = pc.z + dirZ * d + dirX * lat;
+        if (Math.abs(qx) > LONDON_BOUND - 30 || Math.abs(qz) > LONDON_BOUND - 30) continue;
+        const h = nearestRoad(qx, qz, 4, 12);
+        if (!h) continue;
+        const dot = Math.sin(h.yaw) * dirX + Math.cos(h.yaw) * dirZ;
+        if (Math.abs(dot) < 0.55) continue;
+        if ((h.x - pc.x) * dirX + (h.z - pc.z) * dirZ < 78) continue;
+        const mx = (h.x + pc.x) / 2;
+        const mz = (h.z + pc.z) / 2;
+        const mid = nearestRoad(mx, mz, 4, 14);
+        if (!mid || Math.hypot(mid.x - mx, mid.z - mz) > 9) continue;
+        hit = h;
+        break;
       }
-      bx = nodePos(i);
-      bz = nodePos(j) - dir * 11;
-      acrossYaw = 0;
-    } else {
-      const j = roadIndex(pc.z);
-      const dir = pc.vx >= 0 ? 1 : -1;
-      const i = junctionAhead(pc.x, dir, 95, 170);
-      if (i < 0) {
-        this.rbCd = 1.5;
-        return;
-      }
-      bz = nodePos(j);
-      bx = nodePos(i) - dir * 11;
-      acrossYaw = 1;
     }
-    if (Math.abs(bx) > BOUND - 20 || Math.abs(bz) > BOUND - 20) {
-      this.rbCd = 2;
+    if (!hit) {
+      this.rbCd = 1.5;
       return;
     }
-    const spots: [number, number, number][] = alongZ
-      ? [
-          [bx - 4.6, bz, Math.PI / 2 - 0.22],
-          [bx + 4.6, bz, -Math.PI / 2 + 0.22],
-        ]
-      : [
-          [bx, bz - 4.6, 0.22],
-          [bx, bz + 4.6, Math.PI - 0.22],
-        ];
+    const bx = hit.x;
+    const bz = hit.z;
+    acrossYaw = hit.yaw;
+    const nx = Math.cos(hit.yaw);
+    const nz = -Math.sin(hit.yaw);
+    const side = Math.max(2.2, hit.w / 2 - 1.5);
+    const spots: [number, number, number][] = [
+      [bx + nx * side, bz + nz * side, hit.yaw + Math.PI / 2 - 0.2],
+      [bx - nx * side, bz - nz * side, hit.yaw - Math.PI / 2 + 0.2],
+    ];
     for (const [sx, sz] of spots) {
       if (this.world.blocked(sx, sz, 1.3) || (this.cars as Car[]).some((c) => Math.hypot(c.x - sx, c.z - sz) < 7)) {
         this.rbCd = 1.5;
@@ -330,7 +307,7 @@ export const GamePolice = {
     const scene = this.scene;
     const conesRoot = new TransformNode('rbCones', scene);
     conesRoot.position.set(bx, 0.14, bz);
-    conesRoot.rotation.y = acrossYaw ? Math.PI / 2 : 0;
+    conesRoot.rotation.y = acrossYaw;
     const coneParts: Mesh[] = [];
     for (const ox of [-2.6, 0, 2.6]) {
       const cone = MeshBuilder.CreateCylinder('rbCone', { diameterTop: 0.05, diameterBottom: 0.36, height: 0.62, tessellation: 8 }, scene);

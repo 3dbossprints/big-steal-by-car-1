@@ -58,7 +58,7 @@ const SOUND_FILES: [string, string][] = [
 /** Local (same-origin) files needed for a session at the given quality. */
 export function localAssetList(quality: 'high' | 'low'): PreloadItem[] {
   const items: PreloadItem[] = [];
-  items.push({ url: '/assets/map/sunset-city.json', label: 'City map', kind: 'map' });
+  items.push({ url: '/assets/map/london.json', label: 'London map and roads', kind: 'map' });
   items.push({ url: '/fonts/Boldonse-Regular.woff2', label: 'Title font', kind: 'font' });
   for (const c of CAR_FILES) items.push({ url: `/assets/models/cars/${c}.glb`, label: `${c} model`, kind: 'model' });
   items.push({ url: '/assets/models/cars/Textures/colormap.png', label: 'Car colour map', kind: 'texture' });
@@ -127,6 +127,14 @@ async function fetchOne(item: PreloadItem, onBytes: (loaded: number, total: numb
       }
     } catch {
       /* Cache API may be unavailable (private mode); download still worked */
+    }
+  }
+  if (item.kind === 'map' && buf) {
+    try {
+      const texts = ((globalThis as any).__gvhText ||= {});
+      texts[item.url] = new TextDecoder().decode(buf);
+    } catch {
+      /* decode issue: the map loader falls back to fetch */
     }
   }
   return loaded;
