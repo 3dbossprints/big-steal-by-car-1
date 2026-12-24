@@ -4,6 +4,7 @@ import {
   LANDMARKS,
   LONDON_BOUND,
   PARKS,
+  coveredArea,
   project,
   roadChains,
   stationList,
@@ -30,6 +31,8 @@ export interface BaseDrawOpts {
   stations?: boolean;
   /** Draw London borough boundary band / M25 hint. */
   frame?: boolean;
+  /** Draw the boundary of the full street-network area (pass 9) with its size label. */
+  coverage?: boolean;
   /** Optional colour overrides (the dark minimap uses a dimmer palette). */
   palette?: {
     land?: string;
@@ -39,8 +42,9 @@ export interface BaseDrawOpts {
   };
 }
 
-const ROAD_COLORS = ['#9aa3d6', '#8c96cc', '#7a85bb', '#6671a6', '#555f8f', '#3d466b'];
-const ROAD_W = [15, 11, 9, 7, 5.4, 4];
+// classes: 0 motorway, 1 trunk, 2 primary, 3 secondary (B road), 4 tertiary, 5 residential, 6 service, 7 footway
+const ROAD_COLORS = ['#9aa3d6', '#8c96cc', '#7a85bb', '#6671a6', '#555f8f', '#454f79', '#323b5e', '#39415f'];
+const ROAD_W = [15, 11, 9, 7, 5.2, 3.2, 2.0, 1.2];
 
 let bbCache: { minX: number; maxX: number; minZ: number; maxZ: number }[] | null = null;
 
@@ -142,13 +146,14 @@ export function drawLondonBase(g: CanvasRenderingContext2D, tf: Transform, scale
   // roads: minor classes first, major on top
   const chains = roadChains();
   const bb = chainBounds();
-  const order = [5, 4, 3, 2, 1, 0];
+  const order = [7, 6, 5, 4, 3, 2, 1, 0];
   g.lineCap = 'round';
   g.lineJoin = 'round';
   for (const cls of order) {
     const w = ROAD_W[cls];
-    const lw = Math.max(minPx, w * scale * boost);
-    g.strokeStyle = roadColors[cls];
+    // footways and service alleys stay hairline-thin so they never read as streets
+    const lw = Math.max(minPx * (cls >= 6 ? 0.55 : 1), w * scale * boost);
+    g.strokeStyle = roadColors[cls] ?? roadColors[5];
     g.lineWidth = lw;
     g.beginPath();
     let any = false;
@@ -162,6 +167,32 @@ export function drawLondonBase(g: CanvasRenderingContext2D, tf: Transform, scale
       any = true;
     }
     if (any) g.stroke();
+  }
+
+  // pass 9: boundary of the full street-network area plus its size label
+  if (opts.coverage) {
+    const cov = coveredArea();
+    const bx0 = Math.min(sx(cov.minX), sx(cov.maxX)), bx1 = Math.max(sx(cov.minX), sx(cov.maxX));
+    const by0 = Math.min(sy(cov.minZ), sy(cov.maxZ)), by1 = Math.max(sy(cov.minZ), sy(cov.maxZ));
+    g.save();
+    g.fillStyle = 'rgba(255,196,64,0.05)';
+    g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+    g.strokeStyle = 'rgba(255,196,64,0.9)';
+    g.lineWidth = 2;
+    g.setLineDash([9, 6]);
+    g.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+    g.setLineDash([]);
+    g.fillStyle = '#ffd166';
+    g.strokeStyle = 'rgba(8,10,20,0.92)';
+    g.lineWidth = 3;
+    g.lineJoin = 'round';
+    g.textAlign = 'left';
+    g.textBaseline = 'bottom';
+    g.font = `800 ${Math.max(9, (opts.labels ?? 10) * 0.6)}px 'Segoe UI', Arial, sans-serif`;
+    const txt = `FULL STREET NETWORK · ${cov.km2} km² · ${cov.ways.toLocaleString('en-GB')} ROADS`;
+    g.strokeText(txt, bx0 + 8, by0 - 5);
+    g.fillText(txt, bx0 + 8, by0 - 5);
+    g.restore();
   }
 
   // district names

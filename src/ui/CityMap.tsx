@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
-import { DISTRICTS, LANDMARKS, LONDON_BOUND, districtAt, project, streetNameAt } from '../game/londonGeo';
+import { DISTRICTS, LANDMARKS, LONDON_BOUND, coveredArea, districtAt, project, roadWayCount, streetNameAt } from '../game/londonGeo';
 import { drawLondonBase, LONDON_EXTENT } from '../game/londonMapDraw';
 
 interface Props {
@@ -104,6 +104,9 @@ export default function CityMap({ game }: Props) {
   const snapRef = useRef<Snap | null>(null);
   const hoverRef = useRef<{ x: number; z: number } | null>(null);
   const viewRef = useRef({ cx: 0, cz: 0, scale: 1, w: 600, h: 600 });
+  // cached base map (land, Thames, 160k road chains, names, roundels): rebuilt only when the view changes.
+  // With the pass 9 street network a full base redraw is far too heavy for the 5 Hz map tick.
+  const baseRef = useRef<{ key: string; cv: HTMLCanvasElement | null }>({ key: '', cv: null });
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -137,29 +140,49 @@ export default function CityMap({ game }: Props) {
     const cullHalf = Math.max(w, h) / 2 / scale + 30;
     const cull = { minX: centerX - cullHalf, maxX: centerX + cullHalf, minZ: centerZ - cullHalf, maxZ: centerZ + cullHalf };
 
-    // outer countryside
-    const bg = g.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0e1a2c');
-    bg.addColorStop(1, '#080e1a');
-    g.fillStyle = bg;
-    g.fillRect(0, 0, w, h);
+    const baseKey = `${w}x${h}@${dpr}|${z.toFixed(3)}|${centerX.toFixed(1)}|${centerZ.toFixed(1)}`;
+    const cache = baseRef.current;
+    if (cache.key === baseKey && cache.cv) {
+      g.drawImage(cache.cv, 0, 0, w, h);
+    } else {
+      if (!cache.cv) cache.cv = document.createElement('canvas');
+      const cc = cache.cv;
+      if (cc.width !== Math.floor(w * dpr) || cc.height !== Math.floor(h * dpr)) {
+        cc.width = Math.floor(w * dpr);
+        cc.height = Math.floor(h * dpr);
+      }
+      const gb = cc.getContext('2d');
+      if (gb) {
+        gb.setTransform(dpr, 0, 0, dpr, 0, 0);
+        gb.clearRect(0, 0, w, h);
+        // outer countryside
+        const bg = gb.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#0e1a2c');
+        bg.addColorStop(1, '#080e1a');
+        gb.fillStyle = bg;
+        gb.fillRect(0, 0, w, h);
 
-    // soft outer glow outside the M25 ring
-    g.strokeStyle = 'rgba(90,120,200,0.10)';
-    g.lineWidth = 26;
-    g.strokeRect(sx(-LONDON_BOUND - 26), sy(-LONDON_BOUND - 26), (LONDON_BOUND + 26) * 2 * scale, (LONDON_BOUND + 26) * 2 * scale);
+        // soft outer glow outside the M25 ring
+        gb.strokeStyle = 'rgba(90,120,200,0.10)';
+        gb.lineWidth = 26;
+        gb.strokeRect(sx(-LONDON_BOUND - 26), sy(-LONDON_BOUND - 26), (LONDON_BOUND + 26) * 2 * scale, (LONDON_BOUND + 26) * 2 * scale);
 
-    // London base map: land, parks, Thames, roads, district names, landmarks, station roundels
-    drawLondonBase(g, { sx, sy }, scale, {
-      labels: z > 1.05 ? 16 : 10.5,
-      boost: 1.85,
-      minPx: 1.05,
-      cull,
-      districtNames: true,
-      landmarks: true,
-      stations: true,
-      frame: false,
-    });
+        // London base map: land, parks, Thames, roads, district names, landmarks, station roundels
+        drawLondonBase(gb, { sx, sy }, scale, {
+          labels: z > 1.05 ? 16 : 10.5,
+          boost: 1.85,
+          minPx: 1.05,
+          cull,
+          districtNames: true,
+          landmarks: true,
+          stations: true,
+          frame: false,
+          coverage: true,
+        });
+      }
+      cache.key = baseKey;
+      g.drawImage(cc, 0, 0, w, h);
+    }
 
     // M25 ring label
     g.textAlign = 'center';
@@ -509,6 +532,7 @@ export default function CityMap({ game }: Props) {
           <span><i style={{ background: '#f4e04d' }} /> Property</span>
           <span><i style={{ background: '#2fe37a' }} /> GUNS</span>
           <span><i style={{ background: '#3b82ff' }} /> Police</span>
+          <span><i style={{ background: 'transparent', outline: '2px dashed #ffd166', outlineOffset: -1 }} /> Full street zone</span>
         </div>
         {info.route != null && <div className="citymap-route-chip">Route · {info.route} m · click the map to move it</div>}
         {hover && (
@@ -520,7 +544,7 @@ export default function CityMap({ game }: Props) {
       </div>
       <div className="citymap-foot">
         Click anywhere on the map to plot a road-following GPS route over real London streets. The pink line also shows on the minimap and as chevrons on the road in the world.
-        {info.owned > 0 ? ` You own ${info.owned} propert${info.owned === 1 ? 'y' : 'ies'} paying rent.` : ''} Map data © OpenStreetMap contributors (ODbL).
+        {info.owned > 0 ? ` You own ${info.owned} propert${info.owned === 1 ? 'y' : 'ies'} paying rent.` : ''} Full street network: {coveredArea().km2} km² of inner London with {roadWayCount().toLocaleString('en-GB')} OSM road ways; A roads, motorways and the M25 run out to the ring. Map data © OpenStreetMap contributors (ODbL).
       </div>
     </div>
   );

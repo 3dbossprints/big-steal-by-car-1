@@ -56,7 +56,7 @@ function laneOffset(c: { w: number }): number {
 }
 
 /** Put a traffic car on a road near (px, pz), on the left-hand lane, and give it a route. */
-export function placeTrafficCar(car: Car, rng: { next: () => number; range: (a: number, b: number) => number; chance: (p: number) => boolean }, px: number, pz: number, minD: number, maxD: number, maxCls = 4): boolean {
+export function placeTrafficCar(car: Car, rng: { next: () => number; range: (a: number, b: number) => number; chance: (p: number) => boolean }, px: number, pz: number, minD: number, maxD: number, maxCls = 5): boolean {
   const chains = roadChains();
   if (!chains.length) return false;
   const r = () => rng.next();

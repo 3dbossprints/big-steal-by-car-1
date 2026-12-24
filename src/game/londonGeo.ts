@@ -24,6 +24,10 @@ export interface LondonMapData {
   lat0: number;
   lon0: number;
   k: number;
+  ways?: number;
+  /** bbox of the full street network in file space [minX, minZ, maxX, maxZ] */
+  cover?: [number, number, number, number];
+  coverKm2?: number;
   node: number[];
   road: { p: number[]; w: number; c: number; n: number }[];
   names: string[];
@@ -301,6 +305,12 @@ function buildGraph(d: LondonMapData) {
   for (const w of d.thames) for (let i = 0; i < w.length; i += 2) w[i] = -w[i];
   for (const st of d.stations) st[0] = -st[0];
   for (const b of d.bld) for (let i = 0; i < b.p.length; i += 2) b.p[i] = -b.p[i];
+  // cover box is stored raw [minX, minZ, maxX, maxZ]; mirror X and keep min/max ordered
+  let coverGame: [number, number, number, number] | null = null;
+  if (d.cover) {
+    const [x0, z0, x1, z1] = d.cover;
+    coverGame = [-x1, z0, -x0, z1];
+  }
   const N = d.node.length / 2;
   chains = [];
   segHash = new Map();
@@ -346,6 +356,8 @@ function buildGraph(d: LondonMapData) {
     return g;
   };
   for (const c of chains) {
+    // footways and paths (cls 7) are drawn but are not part of the driving graph
+    if (c.cls >= 7) { c.a = -1; c.b = -1; continue; }
     c.a = epIdx(c.a);
     c.b = epIdx(c.b);
   }
@@ -353,7 +365,7 @@ function buildGraph(d: LondonMapData) {
   const incident = new Array<number>(graphNodes.length).fill(0);
   for (let ci = 0; ci < chains.length; ci++) {
     const c = chains[ci];
-    if (c.a === c.b) continue;
+    if (c.cls >= 7 || c.a === c.b) continue;
     graphAdj[c.a].push({ to: c.b, ci, dir: 1, len: c.len });
     graphAdj[c.b].push({ to: c.a, ci, dir: -1, len: c.len });
     incident[c.a]++;
@@ -377,8 +389,25 @@ function buildGraph(d: LondonMapData) {
     if (big >= 2) cand.push({ gi, d: Math.hypot(n.x, n.z) });
   }
   cand.sort((a, b) => a.d - b.d);
-  signalList = cand.slice(0, 18).map((c) => c.gi);
+  signalList = cand.slice(0, 36).map((c) => c.gi);
   signalSet = new Set(signalList);
+  coverBox = coverGame;
+}
+
+let coverBox: [number, number, number, number] | null = null;
+
+/** Bounding box of the full street-network area in game space, plus its real size in km2. */
+export function coveredArea(): { minX: number; minZ: number; maxX: number; maxZ: number; km2: number; ways: number } {
+  if (coverBox) {
+    const [minX, minZ, maxX, maxZ] = coverBox;
+    return { minX, minZ, maxX, maxZ, km2: data?.coverKm2 ?? 0, ways: data?.ways ?? 0 };
+  }
+  return { minX: -400, minZ: -260, maxX: 400, maxZ: 260, km2: 0, ways: data?.ways ?? 0 };
+}
+
+/** Real OSM road way count in the loaded map (all classes). */
+export function roadWayCount(): number {
+  return data?.ways ?? chains.length;
 }
 
 export function mapData(): LondonMapData | null {
@@ -449,7 +478,7 @@ function scanCells(x: number, z: number, radius: number, fn: (ci: number) => voi
 }
 
 /** Closest point on any road to (x, z). Optionally restrict by max class (0 motorway .. 5 residential). */
-export function nearestRoad(x: number, z: number, maxCls = 5, maxRadius = 60, minCls = 0): RoadHit | null {
+export function nearestRoad(x: number, z: number, maxCls = 6, maxRadius = 60, minCls = 0): RoadHit | null {
   let best: RoadHit | null = null;
   let bestD = maxRadius;
   scanCells(x, z, Math.min(maxRadius, 70), (ci) => {
@@ -491,13 +520,13 @@ export function nearestRoad(x: number, z: number, maxCls = 5, maxRadius = 60, mi
 
 /** True when the point is on a carriageway (with optional margin). */
 export function isOnRoad(x: number, z: number, margin = 0): boolean {
-  const h = nearestRoad(x, z, 5, 26);
+  const h = nearestRoad(x, z, 6, 26);
   return !!h && h.dist <= h.chain.w / 2 + 3 + margin;
 }
 
-/** Nearest road point that is on a real street (cls 0..4 for traffic, all for peds). */
-export function nearestStreet(x: number, z: number, maxCls = 4): RoadHit | null {
-  return nearestRoad(x, z, maxCls, 90) || nearestRoad(x, z, 5, 120);
+/** Nearest road point that is on a real street (cls 0..5 for traffic, all drivable for peds). */
+export function nearestStreet(x: number, z: number, maxCls = 5): RoadHit | null {
+  return nearestRoad(x, z, maxCls, 90) || nearestRoad(x, z, 6, 120);
 }
 
 /** A drivable spot near (px, pz): centre of a road with its heading. */
@@ -507,7 +536,7 @@ export function randomRoadSpot(
   pz: number,
   minD: number,
   maxD: number,
-  maxCls = 4,
+  maxCls = 5,
 ): { x: number; z: number; yaw: number; ci: number; si: number; t: number; w: number; cls: number } | null {
   for (let tries = 0; tries < 26; tries++) {
     const a = rng.next() * Math.PI * 2;
@@ -598,11 +627,11 @@ function partial(c: RoadChain, s0: number, s1: number, out: { x: number; z: numb
 }
 
 /** A* road route (world points) between two world positions, snapped to the nearest street. */
-export function routeRoads(fx: number, fz: number, tx: number, tz: number, maxCls = 5): { x: number; z: number }[] {
+export function routeRoads(fx: number, fz: number, tx: number, tz: number, maxCls = 6): { x: number; z: number }[] {
   const simple = [{ x: fx, z: fz }, { x: tx, z: tz }];
   if (!chains.length) return simple;
-  const hs = nearestRoad(fx, fz, maxCls, 140) || nearestRoad(fx, fz, 5, 320);
-  const ht = nearestRoad(tx, tz, maxCls, 140) || nearestRoad(tx, tz, 5, 320);
+  const hs = nearestRoad(fx, fz, maxCls, 140) || nearestRoad(fx, fz, 6, 320);
+  const ht = nearestRoad(tx, tz, maxCls, 140) || nearestRoad(tx, tz, 6, 320);
   if (!hs || !ht) return simple;
   const cs = hs.chain;
   const ct = ht.chain;
@@ -674,7 +703,7 @@ export function routeRoads(fx: number, fz: number, tx: number, tz: number, maxCl
   let found = -1;
   let foundCost = Infinity;
   let guard = 0;
-  while (hN.length && guard++ < 400000) {
+  while (hN.length && guard++ < 900000) {
     const gi = pop();
     if (closed[gi]) continue;
     closed[gi] = 1;
@@ -736,6 +765,6 @@ function dedupe(pts: { x: number; z: number }[]): { x: number; z: number }[] {
 
 /** Nearest named street to a point (for location banners and signposts). */
 export function streetNameAt(x: number, z: number, maxDist = 45): string {
-  const h = nearestRoad(x, z, 4, maxDist);
+  const h = nearestRoad(x, z, 5, maxDist);
   return h && h.chain.name ? h.chain.name : '';
 }

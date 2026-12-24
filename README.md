@@ -21,8 +21,8 @@ Click **Play** to start a new game: a short London opening cinematic plays (skip
 
 ## Quality options
 
-- `http://localhost:3000/?quality=low` — lighter mode: 0.85 render scale, lighter bloom, 1024 shadow map, fewer pedestrians/cars, 31 preload files (about 16 MB transferred, measured).
-- `http://localhost:3000/?quality=high` — **8 GB RAM machine target**: 4096 shadow map, pixel ratio up to 2.0 (super-sampled), double-resolution facade and shopfront textures, up to 64 pedestrians, 32 traffic vehicles, 30 parked + 16 kerb cars, 300 street trees, all building detail (86 preload requests, about 45 MB transferred, measured in pass 7).
+- `http://localhost:3000/?quality=low` — lighter mode: 0.85 render scale, lighter bloom, 1024 shadow map, fewer pedestrians/cars, 31 preload files (about 24 MB transferred, measured in pass 9).
+- `http://localhost:3000/?quality=high` — **8 GB RAM machine target**: 4096 shadow map, pixel ratio up to 2.0 (super-sampled), double-resolution facade and shopfront textures, up to 64 pedestrians, 32 traffic vehicles, 30 parked + 16 kerb cars, 300 street trees, all building detail, 35 preload files (about 51 MB transferred, measured in pass 9).
 - You can also switch graphics between **Low** and **High** in **Esc → Controls & Options**. The choice is saved with your settings.
 - Quality scales automatically if the frame rate drops, so low-end laptops stay playable. "8 GB" is the machine target for high; the game grows with it and does not reserve or allocate 8 GB up front.
 
@@ -62,6 +62,37 @@ The GUNS kiosk is beside the spawn point. Walk up to it and press `E` to refill 
 - **Gameplay:** jobs via the phone, weapon wheel and four weapons, pickups, cash, minimap with zoom and landmarks, save/load, pause and controls menu.
 - **Effects:** muzzle flashes, tracers, shell casings, sparks, blood/debris decals, skid marks, light grey tyre smoke during drifts, grey damage smoke and flames on hurt/wrecked cars, explosions.
 - **Pass 6 additions:** full preload loading screen, full city map with click-to-plot GPS (pink line on the map and minimap, chevrons on the road), Sunset Motors car shop (6 cars to own and call out), 3 rent properties ($12k–$40k, rent every 30 s), 3-station radio with synth music and station idents, settings for mouse sensitivity / frame cap (30/60/120/Off) / radio / local AI voice, and a local neural voice for AI NPC replies and barks.
+
+## Pass 9 — full inner London street network, real widths, big playable area
+
+Owner feedback after pass 8: "the area in the game is very small, it isn't nearly accurate enough, the roads are way bigger and there are way more roads". Pass 9 rebuilds the map data and how the city streams.
+
+- **Bigger drivable area:** the full residential, service and alley network now covers inner London from 51.41 N to 51.59 N and 0.30 W to 0.12 E (game x −648..452, z −347..409): **582 km²** of real London, taking in Westminster, the City, Camden, Islington, Hackney, Tower Hamlets, the Isle of Dogs, Greenwich, Lewisham, Lambeth, Brixton, Clapham, Battersea, Wandsworth, Fulham, Hammersmith, Kensington, Paddington and Stratford. Outside that zone the M25, trunk roads, A-roads and their junctions still run out to the edge of the map, so you can drive to the M25 ring in any direction (hard map bound: 1125 game units from the centre).
+- **Chunked streaming:** minor roads (tertiary, residential, service, pedestrian streets/paths) are no longer one mesh. They are indexed in 90-unit chunks and streamed around the camera: low keeps 5×5 chunks of tarmac and 3×3 chunks with pavements, paths and terraced houses; high keeps 7×7 and 5×5. Chunks two steps behind are disposed. A far jump (respawn, teleport) fills the new area in one call (0.8 s for the full 33-chunk fill in the test run). The major roads (M25, trunk, A, B) stay as four static merged meshes. Streamed terraced houses and lanes have no physics colliders; traffic, police and the GPS router use the real road nodes only (`class <= 6`).
+- **More accurate OSM geometry, many more ways:** `.tools/fetch-streets.mjs` fetched 41 more Overpass tiles (35 street tiles, 6 path tiles). `public/assets/map/london.json` now holds **150,358 OSM ways** — 148,428 drivable: 762 motorway, 12,188 trunk, 28,210 primary, 4,612 secondary, 7,421 tertiary, 53,844 residential/unclassified/living street, 41,391 service — plus 1,930 pedestrian streets and paths, 191,373 nodes, 25,686 street names, 175 Thames ways, 190 stations and 4,200 building footprints: **10.0 MB** (pass 8: 21,513 ways, 1.79 MB). Short ways, stubs, mews and dead-end alleys are back: only ways under 0.08 units are dropped as noise, and private driveways / car-park aisles are skipped. Ways are chained only while class and width agree and simplified at 0.18 units (about 5 m of real geography).
+- **Road widths by type and lanes:** `widthFor` in `scripts/build-london.mjs` sets every width from the OSM highway type and `lanes` / `oneway` tags. Major roads keep real carriageway widths: motorway 12.5 (10–20), trunk 9.4 (8–15), primary A road 9.0 (7–12.5), B road 7.4 (6–10). The map is condensed (1 game unit ≈ 26 m of real geography, while cars and people stay at real metre size), so the minor streets are scaled to that grid to stay separate streets instead of one tarmac field: tertiary 5.2 (4.2–6.8), residential 3.5 (3.0–4.6), living street 2.9, service alleys 2.2 (1.8–3.0), pedestrian streets 2.0, paths 1.2. Minor streets use plain road meshes with thin UK markings; service alleys use a plain dark tarmac without markings.
+- **Map screen (N) and minimap:** the full map draws all eight road classes (service and paths as hairlines), and shows the street-network zone as a dashed amber box with a light fill and the label `FULL STREET NETWORK · 582 km² · 150,358 ROADS` (plus a "Full street zone" legend entry). The legend and footer state the km² and the OSM way count. The base map is cached in an offscreen canvas and redrawn only when the view changes, so the 5 Hz map tick stays fast with 161k chains; the minimap shows the denser network too.
+- **Also fixed:** shopfront fascia signs read the right way round from the street on every facade (they were mirrored on facades that ran the other way round); streamed pavements (0.8 m strips along primary, secondary, tertiary and residential streets) are trimmed where a side street joins a major road, so no pale strip crosses a junction mouth; the Palace of Westminster plaque sits on the south wing facing the river; the Thames through Westminster stays open water (embankment roads are clipped out of the river ribbon). Traffic also spawns on minor streets (12 + 5 traffic vehicles low, 32 + 16 high; 34 active cars low measured, up from 29).
+
+### Measured checks (pass 9, headless Chromium, software rendering)
+
+| Check | Low | High |
+| --- | --- | --- |
+| Console errors, boot to play | 0 (1 engine warning: "Camera fit size is zero mn") | 0 (same 1 engine warning) |
+| Preload files | 31 / 31 | 35 / 35 |
+| Transfer | 24.2 MB | 51.4 MB |
+| Time to ready | 38 s | 49 s |
+| Draw calls / triangles (final camera, 1280×720) | 535 / 639,820 | 837 / 1,103,554 |
+| Engine FPS (SwiftShader, not a GPU number) | 37 | 46 |
+| JS heap | 347 MB | 497 MB |
+| Active cars / pedestrians / boats | 34 / 24 / 5 | 94 / 64 / 5 |
+| Render pixel ratio at the final view (adaptive) | 0.72 | 1.0 (starts at 1.25+, scaler stepped down in software rendering) |
+| Chunk fill after a far teleport (33 chunks) | 0.8 s (probe run) | same code path |
+
+- Screenshots checked (1280×720, low, in `.tools/shots-pass9/`): minor side street (Fawnbrake Avenue, Herne Hill: 3.5 m carriageway, terraced stucco houses with sash windows, tiled gables and chimneys at the kerb), main road (Wellesley Road, Croydon: 7.4 m B road with lane lines, double yellow kerb lines and wide pavements), junction (aerial view of a residential junction in Herne Hill with pavements and a red bus), Thames from the south bank and from Westminster Bridge, the HUD spawn at Westminster, and the full map screen with the amber street-zone boundary (`p9low-map.jpg`, `p9low-map-zoom.jpg`).
+- Verified from the shots: the four-way boundary box, its label `FULL STREET NETWORK · 582 km² · 150,358 ROADS`, the legend entry, the footer text with the ODbL credit; terraced houses now line the outer residential streets; minor streets read as narrow side streets; service alleys no longer paint yellow lines across the road; the River Thames is open water at Westminster.
+- Not verified here: real-GPU frame rate and memory, audio and voice, driving on every one of the 150k ways, and high-quality runs on a real graphics card. The JS heap grew from 159 MB (low, pass 8) to 347 MB (low, pass 9) because the full street graph (191k nodes, 162k road chains) stays in memory; the map JSON is 10.0 MB (first-load transfer 24.2 MB low, up from 15.9 MB).
+- Known limits: streamed terraced houses have no physics colliders (they stand off the carriageway; you cannot walk into them); terraces interpenetrate in places when seen from above because the map is condensed (1 unit ≈ 26 m); at the full-map overview the dense inner street network reads as one textured mass (press Centre on me to see individual streets); station, district and landmark labels overlap at the 2.2× zoom of the map screen (existing behaviour); the JS heap is about 190 MB higher than pass 8.
 
 ## Pass 8 — realism, detail and the 8 GB high-quality target
 

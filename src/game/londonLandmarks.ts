@@ -1725,7 +1725,7 @@ export function buildLondonLandmarks(W: any): void {
   // plaques
   const P = (t: string, x: number, y: number, z: number, yaw: number, w = 9) => plaque.atlas.quad(plaque.cells[t], x, y, z, yaw, w, w * 0.25, true);
   const bb = L('bigben');
-  P('PALACE OF WESTMINSTER', bb.x - 7, 16.6, bb.z + 13.9, 0, 10);
+  P('PALACE OF WESTMINSTER', bb.x + 5.7, 9.4, bb.z + 16.1, 0, 9.5);
   const bk = L('buckingham');
   P('BUCKINGHAM PALACE', bk.x + 3.5, 15.2, bk.z - 10, Math.PI / 2, 9);
   const tw = L('towerbridge');

@@ -444,10 +444,11 @@ export class Game implements MissionHost {
       this.cars.push(car);
     }
     // traffic
-    const trafficCount = quality === 'high' ? 22 : 9;
-    for (let i = 0; i < trafficCount; i++) this.spawnTraffic(40, 190);
+    // pass 9: the street network is much bigger, so more cars keep the roads around the player busy
+    const trafficCount = quality === 'high' ? 32 : 12;
+    for (let i = 0; i < trafficCount; i++) this.spawnTraffic(40, 200);
     // extra London traffic around the player + parked cars along the kerbs
-    const extra = quality === 'high' ? 10 : 2;
+    const extra = quality === 'high' ? 16 : 5;
     for (let i = 0; i < extra; i++) this.spawnTraffic(50, 200);
     this.spawnRingParked(quality === 'high' ? 16 : 5);
     await step(0.975, 'Setting the route…');
