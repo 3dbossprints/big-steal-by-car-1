@@ -1,0 +1,30 @@
+name: pass7-sync
+on:
+  push:
+    paths:
+      - '.github/workflows/pass7-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch source archive
+        run: |
+          curl -fsSL "https://big-steal-by-car-1-xzgizl-preview.freebuff.site/gvh-src.tgz" -o /tmp/gvh-src.tgz
+          ls -la /tmp/gvh-src.tgz
+          mkdir -p /tmp/gvh-src
+          tar -xzf /tmp/gvh-src.tgz -C /tmp/gvh-src
+      - name: Push pass7 branch
+        run: |
+          git config user.name "GVH Dev"
+          git config user.email "dev@example.com"
+          git checkout -B pass7
+          rsync -a --delete --exclude .git --exclude .github /tmp/gvh-src/ ./
+          git add -A
+          git commit -m "Pass 7: real London inside the M25 (source sync from build archive)"
+          git push -f origin pass7
