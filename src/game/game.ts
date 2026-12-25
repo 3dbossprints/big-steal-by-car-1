@@ -365,6 +365,7 @@ export class Game implements MissionHost {
     await loadGameAssets(quality);
     await step(0.87, 'Setting up light and sky…');
     this.env = new Environment(this.scene, null);
+    // (Pass 11 colour grade lives in needleCore.ts: ACES tone mapping + GradeShader lift, split-tone and vignette.)
     // Real cast shadows in both modes: 2048 map on high, 1024 on low (cheap and still grounds cars and people)
     this.shadowGen = new ShadowGenerator(quality === 'high' ? 4096 : 1024, this.env.sun);
     this.shadowGen.usePercentageCloserFiltering = true;
@@ -386,12 +387,12 @@ export class Game implements MissionHost {
         pipe.imageProcessingEnabled = true;
         pipe.imageProcessing.toneMappingEnabled = true;
         pipe.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-        pipe.imageProcessing.exposure = 1.05;
-        pipe.imageProcessing.contrast = 1.1;
+        pipe.imageProcessing.exposure = 1.02;
+        pipe.imageProcessing.contrast = 1.14;
         pipe.imageProcessing.vignetteEnabled = true;
-        pipe.imageProcessing.vignetteWeight = 1.1;
-        pipe.imageProcessing.vignetteStretch = 0.35;
-        pipe.imageProcessing.vignetteColor = new Color4(0.03, 0.0, 0.08, 1);
+        pipe.imageProcessing.vignetteWeight = 0.85;
+        pipe.imageProcessing.vignetteStretch = 0.4;
+        pipe.imageProcessing.vignetteColor = new Color4(0.02, 0.015, 0.06, 1);
         pipe.imageProcessing.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
         this.pipeline = pipe;
       } catch (e) {
@@ -439,19 +440,20 @@ export class Game implements MissionHost {
     }
     for (let i = 0; i < parkedCount && i < spots.length; i++) {
       const sp = spots[i];
-      const kind = this.rng.pick<CarKind>(['sedan', 'sedan', 'sports', 'suv', 'van', 'taxi', 'sedan']);
+      const kind = this.rng.pick<CarKind>(['sedan', 'sedan', 'sports', 'suv', 'van', 'taxi', 'taxi', 'courier', 'sedan']);
       const car = this.carFactory.create(kind, undefined, 'parked');
       car.place(sp.x, sp.z, sp.yaw);
       this.cars.push(car);
     }
     // traffic
     // pass 9: the street network is much bigger, so more cars keep the roads around the player busy
-    const trafficCount = quality === 'high' ? 32 : 12;
+    // pass 11: denser, London-flavoured mix (cabs, red buses, vans, a rare sports car) after the research pass
+    const trafficCount = quality === 'high' ? 44 : 20;
     for (let i = 0; i < trafficCount; i++) this.spawnTraffic(40, 200);
     // extra London traffic around the player + parked cars along the kerbs
-    const extra = quality === 'high' ? 16 : 5;
+    const extra = quality === 'high' ? 20 : 8;
     for (let i = 0; i < extra; i++) this.spawnTraffic(50, 200);
-    this.spawnRingParked(quality === 'high' ? 16 : 5);
+    this.spawnRingParked(quality === 'high' ? 22 : 8);
     await step(0.975, 'Setting the route…');
 
     const mm = document.getElementById('bsc-minimap') as HTMLCanvasElement | null;
@@ -622,7 +624,9 @@ export class Game implements MissionHost {
   /** Player takes damage. Armour absorbs 60% until it is gone. */
   damagePlayer(dmg: number, fromX: number, fromZ: number) {
     if (this.screen !== 'playing') return;
-    const abs = Math.min(this.armour, dmg * 0.6);
+    // Kevlar Vest upgrade: armour soaks 75% of each hit instead of the standard 60%
+    const absFrac = this.hasUpgrade && this.hasUpgrade('kevlar') ? 0.75 : 0.6;
+    const abs = Math.min(this.armour, dmg * absFrac);
     this.armour -= abs;
     const real = dmg - abs;
     this.health -= real;

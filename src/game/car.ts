@@ -15,7 +15,7 @@ import { CAR_NAMES, clamp } from './constants';
 import { createCarDetailTexture } from './skins';
 import { buildModelCarVisual, type ModelWheel } from './carModels';
 
-export type CarKind = 'sedan' | 'sports' | 'suv' | 'van' | 'taxi' | 'police' | 'gt' | 'bus' | 'lorry';
+export type CarKind = 'sedan' | 'sports' | 'suv' | 'van' | 'courier' | 'taxi' | 'police' | 'gt' | 'exotic' | 'bus' | 'lorry';
 
 export interface CarSpec {
   kind: CarKind;
@@ -43,16 +43,20 @@ export interface CarSpec {
   mass: number;
 }
 
+/** Pass 11: handling retuned by class toward the benchmark feel - heavier cars brake and turn more
+ * slowly and lean more, light cars answer quicker. Values are metres, m/s, m/s^2 and radians. */
 export const CAR_SPECS: Record<CarKind, CarSpec> = {
-  sedan: { kind: 'sedan', name: CAR_NAMES.sedan, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 36, accel: 10, brake: 30, grip: 8.6, steerMax: 0.62, steerFalloff: 0.044, steerRate: 4.8, handbrakeGrip: 1.05, driftYaw: 1.5, rollGain: 0.0052, health: 100, mass: 1.2 },
-  sports: { kind: 'sports', name: CAR_NAMES.sports, length: 4.5, width: 2.0, wheelBase: 2.7, wheelRadius: 0.37, maxSpeed: 47, accel: 15, brake: 34, grip: 9.4, steerMax: 0.6, steerFalloff: 0.036, steerRate: 6.0, handbrakeGrip: 0.9, driftYaw: 1.75, rollGain: 0.0044, health: 95, mass: 1.1 },
-  suv: { kind: 'suv', name: CAR_NAMES.suv, length: 4.85, width: 1.98, wheelBase: 2.9, wheelRadius: 0.39, maxSpeed: 40, accel: 12, brake: 30, grip: 8.8, steerMax: 0.6, steerFalloff: 0.052, steerRate: 4.2, handbrakeGrip: 1.15, driftYaw: 1.35, rollGain: 0.0066, health: 130, mass: 1.5 },
-  van: { kind: 'van', name: CAR_NAMES.van, length: 5.3, width: 2.15, wheelBase: 3.3, wheelRadius: 0.42, maxSpeed: 29, accel: 7.5, brake: 24, grip: 7.4, steerMax: 0.58, steerFalloff: 0.062, steerRate: 3.6, handbrakeGrip: 1.3, driftYaw: 1.25, rollGain: 0.0082, health: 150, mass: 1.9 },
-  taxi: { kind: 'taxi', name: CAR_NAMES.taxi, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 35, accel: 9.5, brake: 30, grip: 8.4, steerMax: 0.62, steerFalloff: 0.044, steerRate: 4.8, handbrakeGrip: 1.05, driftYaw: 1.5, rollGain: 0.0054, health: 100, mass: 1.2 },
-  police: { kind: 'police', name: CAR_NAMES.police, length: 4.85, width: 1.98, wheelBase: 2.95, wheelRadius: 0.39, maxSpeed: 43, accel: 14, brake: 34, grip: 9.2, steerMax: 0.62, steerFalloff: 0.04, steerRate: 5.4, handbrakeGrip: 1.0, driftYaw: 1.6, rollGain: 0.0052, health: 140, mass: 1.5 },
-  gt: { kind: 'gt', name: CAR_NAMES.gt, length: 4.6, width: 2.08, wheelBase: 2.75, wheelRadius: 0.38, maxSpeed: 50, accel: 17, brake: 36, grip: 9.8, steerMax: 0.58, steerFalloff: 0.034, steerRate: 6.2, handbrakeGrip: 0.85, driftYaw: 1.85, rollGain: 0.0042, health: 100, mass: 1.1 },
-  bus: { kind: 'bus', name: CAR_NAMES.bus, length: 10.2, width: 2.55, wheelBase: 5.6, wheelRadius: 0.5, maxSpeed: 22, accel: 5.2, brake: 18, grip: 7.2, steerMax: 0.5, steerFalloff: 0.09, steerRate: 2.6, handbrakeGrip: 1.3, driftYaw: 1.0, rollGain: 0.0095, health: 260, mass: 4.5 },
-  lorry: { kind: 'lorry', name: CAR_NAMES.lorry, length: 8.6, width: 2.45, wheelBase: 4.8, wheelRadius: 0.48, maxSpeed: 24, accel: 6.0, brake: 20, grip: 7.0, steerMax: 0.52, steerFalloff: 0.085, steerRate: 2.8, handbrakeGrip: 1.3, driftYaw: 1.0, rollGain: 0.009, health: 240, mass: 4.0 },
+  sedan: { kind: 'sedan', name: CAR_NAMES.sedan, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 36, accel: 9.2, brake: 28, grip: 8.6, steerMax: 0.6, steerFalloff: 0.048, steerRate: 4.4, handbrakeGrip: 1.05, driftYaw: 1.5, rollGain: 0.0058, health: 100, mass: 1.25 },
+  sports: { kind: 'sports', name: CAR_NAMES.sports, length: 4.5, width: 2.0, wheelBase: 2.7, wheelRadius: 0.37, maxSpeed: 47, accel: 13.6, brake: 33, grip: 9.5, steerMax: 0.58, steerFalloff: 0.038, steerRate: 5.6, handbrakeGrip: 0.9, driftYaw: 1.8, rollGain: 0.0042, health: 95, mass: 1.12 },
+  suv: { kind: 'suv', name: CAR_NAMES.suv, length: 4.85, width: 1.98, wheelBase: 2.9, wheelRadius: 0.39, maxSpeed: 39, accel: 10.6, brake: 27, grip: 8.5, steerMax: 0.58, steerFalloff: 0.058, steerRate: 3.9, handbrakeGrip: 1.18, driftYaw: 1.3, rollGain: 0.0078, health: 135, mass: 1.62 },
+  van: { kind: 'van', name: CAR_NAMES.van, length: 5.3, width: 2.15, wheelBase: 3.3, wheelRadius: 0.42, maxSpeed: 28.5, accel: 6.8, brake: 23, grip: 7.3, steerMax: 0.56, steerFalloff: 0.068, steerRate: 3.3, handbrakeGrip: 1.3, driftYaw: 1.2, rollGain: 0.0092, health: 155, mass: 1.95 },
+  courier: { kind: 'courier', name: CAR_NAMES.courier, length: 4.95, width: 2.05, wheelBase: 3.05, wheelRadius: 0.4, maxSpeed: 37, accel: 11.2, brake: 29, grip: 8.7, steerMax: 0.6, steerFalloff: 0.045, steerRate: 4.9, handbrakeGrip: 1.1, driftYaw: 1.45, rollGain: 0.0068, health: 125, mass: 1.55 },
+  taxi: { kind: 'taxi', name: CAR_NAMES.taxi, length: 4.6, width: 1.9, wheelBase: 2.8, wheelRadius: 0.36, maxSpeed: 35, accel: 8.8, brake: 30, grip: 8.6, steerMax: 0.66, steerFalloff: 0.046, steerRate: 5.2, handbrakeGrip: 1.05, driftYaw: 1.55, rollGain: 0.0056, health: 105, mass: 1.28 },
+  police: { kind: 'police', name: CAR_NAMES.police, length: 4.85, width: 1.98, wheelBase: 2.95, wheelRadius: 0.39, maxSpeed: 43.5, accel: 13.4, brake: 34, grip: 9.3, steerMax: 0.62, steerFalloff: 0.041, steerRate: 5.4, handbrakeGrip: 1.0, driftYaw: 1.6, rollGain: 0.005, health: 145, mass: 1.55 },
+  gt: { kind: 'gt', name: CAR_NAMES.gt, length: 4.6, width: 2.08, wheelBase: 2.75, wheelRadius: 0.38, maxSpeed: 50, accel: 15.6, brake: 36, grip: 9.9, steerMax: 0.58, steerFalloff: 0.036, steerRate: 6.2, handbrakeGrip: 0.86, driftYaw: 1.85, rollGain: 0.0038, health: 100, mass: 1.15 },
+  exotic: { kind: 'exotic', name: CAR_NAMES.exotic, length: 4.7, width: 2.12, wheelBase: 2.78, wheelRadius: 0.38, maxSpeed: 54, accel: 17.2, brake: 38, grip: 10.2, steerMax: 0.56, steerFalloff: 0.032, steerRate: 6.6, handbrakeGrip: 0.82, driftYaw: 1.95, rollGain: 0.0034, health: 95, mass: 1.18 },
+  bus: { kind: 'bus', name: CAR_NAMES.bus, length: 10.2, width: 2.55, wheelBase: 5.6, wheelRadius: 0.5, maxSpeed: 21, accel: 4.6, brake: 17, grip: 7.0, steerMax: 0.48, steerFalloff: 0.095, steerRate: 2.4, handbrakeGrip: 1.3, driftYaw: 1.0, rollGain: 0.0105, health: 270, mass: 4.6 },
+  lorry: { kind: 'lorry', name: CAR_NAMES.lorry, length: 8.6, width: 2.45, wheelBase: 4.8, wheelRadius: 0.48, maxSpeed: 23, accel: 5.4, brake: 19, grip: 6.9, steerMax: 0.5, steerFalloff: 0.09, steerRate: 2.6, handbrakeGrip: 1.3, driftYaw: 1.0, rollGain: 0.0098, health: 250, mass: 4.2 },
 };
 
 /** Mostly real-world paint tones with a few bright show colours. */
@@ -131,6 +135,8 @@ export class Car {
   nextJ = 0;
   aiTarget: { x: number; z: number } | null = null;
   aiSpeed = 12;
+  /** Pass 11: traffic driver personality - target speed multiplier (steady 1.0, brisk 1.12, slow 0.86). */
+  aiPace = 1;
   aiStuck = 0;
   aiReversed = 0;
   aiHorn = 0;
@@ -581,6 +587,7 @@ export class CarFactory {
   private plate: StandardMaterial;
   private white: StandardMaterial;
   private signMat: StandardMaterial;
+  private livery: StandardMaterial;
   private busDest!: StandardMaterial;
   private busDestRear!: StandardMaterial;
   private busAdA!: StandardMaterial;
@@ -660,6 +667,13 @@ export class CarFactory {
     this.white.diffuseColor = new Color3(0.8, 0.82, 0.86);
     this.white.specularColor = new Color3(0.6, 0.6, 0.65);
     this.white.specularPower = 140;
+
+    // pass 11: parcel-van livery paint (warm delivery orange)
+    this.livery = new StandardMaterial('carLivery', scene);
+    this.livery.diffuseColor = new Color3(0.93, 0.4, 0.05);
+    this.livery.emissiveColor = new Color3(0.05, 0.02, 0.004);
+    this.livery.specularColor = new Color3(0.55, 0.55, 0.55);
+    this.livery.specularPower = 90;
 
     this.signMat = new StandardMaterial('carSign', scene);
     this.signMat.disableLighting = true;
@@ -1011,10 +1025,11 @@ export class CarFactory {
       const bigColor = colorHex ?? (kind === 'bus' ? '#d31f2b' : PAINT_COLORS[this.nextId % PAINT_COLORS.length]);
       return this.createBigVehicle(kind, bigColor, role);
     }
-    const color = colorHex ?? (kind === 'police' ? '#141a2e' : kind === 'taxi' ? '#141418' : kind === 'gt' ? '#ff4fa3' : PAINT_COLORS[this.nextId % PAINT_COLORS.length]);
+    const color = colorHex ?? (kind === 'police' ? '#141a2e' : kind === 'taxi' ? '#141418' : kind === 'gt' ? '#ff4fa3' : kind === 'exotic' ? '#16c9bd' : kind === 'courier' ? '#ece6d8' : PAINT_COLORS[this.nextId % PAINT_COLORS.length]);
     const mvVariant = this.nextId % 7;
-    // taxis use the procedural black-cab body: the sourced GLB is a yellow toy-style car
-    const mv = kind === 'taxi' ? null : buildModelCarVisual(s, kind, spec, kind === 'police' ? '#ffffff' : color, mvVariant);
+    // taxis use the procedural black-cab body: the sourced GLB is a yellow toy-style car.
+    // Couriers use the procedural van body (with livery) because there is no parcel-van model.
+    const mv = kind === 'taxi' || kind === 'courier' ? null : buildModelCarVisual(s, kind, spec, kind === 'police' ? '#ffffff' : color, mvVariant);
     if (mv) {
       const tailMat = new StandardMaterial(`tail${this.nextId}`, s);
       tailMat.disableLighting = true;
@@ -1095,8 +1110,8 @@ export class CarFactory {
       return part(name, quadGeometry([a, b, c, d], hint), mat);
     };
 
-    const isVan = kind === 'van';
-    const isCoupe = kind === 'sports' || kind === 'gt';
+    const isVan = kind === 'van' || kind === 'courier';
+    const isCoupe = kind === 'sports' || kind === 'gt' || kind === 'exotic';
     const shape = isVan ? VAN_SHAPE : isCoupe ? COUPE_SHAPE : SALOON_SHAPE;
     const kz = L / shape.L;
     const kx = W / shape.W;
@@ -1209,59 +1224,72 @@ export class CarFactory {
       box('step', W * 0.68, 0.045, 0.16, 0, 0.375, -L / 2 + 0.03, this.plastic);
       rbox('grille', W * 0.46, 0.2, 0.06, 0.03, 0, 0.66, L / 2 + 0.02, this.plastic);
       box('grilleBar', W * 0.48, 0.03, 0.035, 0, 0.775, L / 2 + 0.04, this.chrome);
+      // pass 11: every van-trim coordinate scales with kx / kz so the smaller courier van keeps
+      // its glass, seams, mirrors and roof rack flush with the body.
+      const rackY = 2.21 + dy * 0.6;
       for (const side of [-1, 1]) {
         rbox('headL', 0.4, 0.17, 0.14, 0.035, side * W * 0.31, 0.76, L / 2 - 0.06, this.headlight);
         rbox('indicator', 0.12, 0.07, 0.12, 0.02, side * W * 0.44, 0.73, L / 2 - 0.12, this.amber);
         // tall vertical tail lights
         rbox('tail', 0.17, 0.44, 0.09, 0.03, side * W * 0.335, 1.08, -L / 2 + 0.015, tailMat);
         // big van mirrors
-        rbox('mirror', 0.2, 0.15, 0.14, 0.04, side * (W / 2 + 0.1), 1.3, 1.98, this.plastic);
-        beam('mirrorStalk', side * (W / 2 - 0.02), 1.25, 2.02, side * (W / 2 + 0.05), 1.3, 1.98, 0.045, 0.06, this.plastic);
+        rbox('mirror', 0.2, 0.15, 0.14, 0.04, side * (W / 2 + 0.1), 1.3, 1.98 * kz, this.plastic);
+        beam('mirrorStalk', side * (W / 2 - 0.02), 1.25, 2.02 * kz, side * (W / 2 + 0.05), 1.3, 1.98 * kz, 0.045, 0.06, this.plastic);
         // slab side panels / sliding door seams (leaning with the side of the van)
-        beam('doorSeam', side * 1.058, 0.36, 0.5, side * 1.03, 2.0, 0.5, 0.02, 0.05, this.plastic);
-        beam('doorSeam2', side * 1.058, 0.36, -0.85, side * 1.03, 2.02, -0.85, 0.02, 0.05, this.plastic);
-        box('handleF', 0.024, 0.045, 0.18, side * 1.058, 1.05, 1.1, this.plastic);
+        beam('doorSeam', side * 1.058 * kx, 0.36, 0.5 * kz, side * 1.03 * kx, 2.0, 0.5 * kz, 0.02, 0.05, this.plastic);
+        beam('doorSeam2', side * 1.058 * kx, 0.36, -0.85 * kz, side * 1.03 * kx, 2.02, -0.85 * kz, 0.02, 0.05, this.plastic);
+        box('handleF', 0.024, 0.045, 0.18, side * 1.058 * kx, 1.05, 1.1 * kz, this.plastic);
         rbox('skirt', 0.08, 0.15, L * 0.55, 0.025, side * (W / 2 - 0.015), 0.25, 0, this.plastic);
         // cab side window (sits just proud of the painted side)
         quad(
           'cabWindow',
-          [side * 1.062, 1.22, 1.8],
-          [side * 1.062, 1.22, 0.5],
-          [side * 1.032, 1.86, 0.5],
-          [side * 1.032, 1.86, 1.47],
+          [side * 1.062 * kx, 1.22, 1.8 * kz],
+          [side * 1.062 * kx, 1.22, 0.5 * kz],
+          [side * 1.032 * kx, 1.86, 0.5 * kz],
+          [side * 1.032 * kx, 1.86, 1.47 * kz],
           this.glass,
           [side, 0, 0]
         );
-        beam('cabFrameF', side * 1.068, 1.2, 1.82, side * 1.036, 1.88, 1.47, 0.05, 0.055, this.plastic);
-        beam('cabFrameR', side * 1.068, 1.2, 0.49, side * 1.036, 1.88, 0.49, 0.05, 0.055, this.plastic);
-        beam('cabFrameB', side * 1.068, 1.2, 0.5, side * 1.068, 1.2, 1.82, 0.05, 0.055, this.plastic);
-        beam('cabFrameT', side * 1.036, 1.88, 0.49, side * 1.036, 1.88, 1.48, 0.05, 0.055, this.plastic);
+        beam('cabFrameF', side * 1.068 * kx, 1.2, 1.82 * kz, side * 1.036 * kx, 1.88, 1.47 * kz, 0.05, 0.055, this.plastic);
+        beam('cabFrameR', side * 1.068 * kx, 1.2, 0.49 * kz, side * 1.036 * kx, 1.88, 0.49 * kz, 0.05, 0.055, this.plastic);
+        beam('cabFrameB', side * 1.068 * kx, 1.2, 0.5 * kz, side * 1.068 * kx, 1.2, 1.82 * kz, 0.05, 0.055, this.plastic);
+        beam('cabFrameT', side * 1.036 * kx, 1.88, 0.49 * kz, side * 1.036 * kx, 1.88, 1.48 * kz, 0.05, 0.055, this.plastic);
         // rear door window
         quad(
           'rearWindow',
-          [side * 0.1, 1.36, -L / 2 - 0.025],
-          [side * 0.62, 1.36, -L / 2 - 0.025],
-          [side * 0.62, 1.92, -L / 2 - 0.025],
-          [side * 0.1, 1.92, -L / 2 - 0.025],
+          [side * 0.1 * kx, 1.36, -L / 2 - 0.025],
+          [side * 0.62 * kx, 1.36, -L / 2 - 0.025],
+          [side * 0.62 * kx, 1.92, -L / 2 - 0.025],
+          [side * 0.1 * kx, 1.92, -L / 2 - 0.025],
           this.glass,
           [0, 0, -1]
         );
       }
       // windscreen
-      quad('windscreen', [-0.86, 1.2, 2.075], [0.86, 1.2, 2.075], [0.78, 2.05, 1.625], [-0.78, 2.05, 1.625], this.glass, [0, 0.3, 1]);
+      quad('windscreen', [-0.86 * kx, 1.2, 2.075 * kz], [0.86 * kx, 1.2, 2.075 * kz], [0.78 * kx, 2.05, 1.625 * kz], [-0.78 * kx, 2.05, 1.625 * kz], this.glass, [0, 0.3, 1]);
       for (const side of [-1, 1]) {
-        beam('wScreenPillar', side * 0.87, 1.19, 2.085, side * 0.79, 2.06, 1.62, 0.06, 0.06, this.plastic);
+        beam('wScreenPillar', side * 0.87 * kx, 1.19, 2.085 * kz, side * 0.79 * kx, 2.06, 1.62 * kz, 0.06, 0.06, this.plastic);
       }
-      beam('wScreenTop', -0.79, 2.06, 1.605, 0.79, 2.06, 1.605, 0.05, 0.06, this.plastic);
-      beam('wScreenBase', -0.87, 1.19, 2.09, 0.87, 1.19, 2.09, 0.05, 0.06, this.plastic);
+      beam('wScreenTop', -0.79 * kx, 2.06, 1.605 * kz, 0.79 * kx, 2.06, 1.605 * kz, 0.05, 0.06, this.plastic);
+      beam('wScreenBase', -0.87 * kx, 1.19, 2.09 * kz, 0.87 * kx, 1.19, 2.09 * kz, 0.05, 0.06, this.plastic);
       // rear door centre seam
       beam('rearSeam', 0, 0.42, -L / 2 - 0.005, 0, 1.98, -L / 2 - 0.005, 0.03, 0.03, this.plastic);
       // roof rack
       for (const side of [-1, 1]) {
-        beam('rackRail', side * 0.7, 2.21, 1.25, side * 0.7, 2.21, -2.25, 0.04, 0.04, this.chrome);
+        beam('rackRail', side * 0.7 * kx, rackY, 1.25 * kz, side * 0.7 * kx, rackY, -2.25 * kz, 0.04, 0.04, this.chrome);
       }
       for (const z of [0.9, -0.5, -1.9]) {
-        beam('rackBar', -0.7, 2.218, z, 0.7, 2.218, z, 0.035, 0.04, this.chrome);
+        beam('rackBar', -0.7 * kx, rackY + 0.008, z * kz, 0.7 * kx, rackY + 0.008, z * kz, 0.035, 0.04, this.chrome);
+      }
+      if (kind === 'courier') {
+        // pass 11 courier livery: warm orange side band, a tailgate panel and a front bumper flash
+        for (const side of [-1, 1]) {
+          box('livery', 0.034, 0.44, L * 0.44, side * (1.035 * kx + 0.006), 1.08, -0.55 * kz, this.livery);
+          box('liveryPin', 0.036, 0.05, L * 0.44, side * (1.035 * kx + 0.007), 1.36, -0.55 * kz, this.plastic);
+        }
+        box('liveryRear', W * 0.64, 0.5, 0.03, 0, 1.42, -L / 2 - 0.022, this.livery);
+        box('liveryRearBar', W * 0.64, 0.05, 0.032, 0, 1.72, -L / 2 - 0.023, this.plastic);
+        box('liveryNose', W * 0.78, 0.11, 0.03, 0, 0.47, L / 2 + 0.03, this.livery);
       }
       // plates
       box('plateF', 0.44, 0.11, 0.02, 0, 0.42, L / 2 + 0.028, this.plate);
@@ -1434,7 +1462,7 @@ export class CarFactory {
       [-halfTrack, zRear],
       [halfTrack, zRear],
     ];
-    const wheelProto = this.makeWheel(wr, kind === 'van' || kind === 'police' ? this.rimDark : isCoupe ? (variant === 1 ? this.rimDark : this.rim) : variant === 2 ? this.rimWhite : this.rim);
+    const wheelProto = this.makeWheel(wr, kind === 'van' || kind === 'courier' || kind === 'police' ? this.rimDark : isCoupe ? (variant === 1 || kind === 'exotic' ? this.rimDark : this.rim) : variant === 2 ? this.rimWhite : this.rim);
     for (let i = 0; i < positions.length; i++) {
       const [wx, wz] = positions[i];
       const pivot = new TransformNode(`wheelPivot${i}`, s);

@@ -166,6 +166,15 @@ Pass 5 adds no new third-party models, textures, fonts, audio files or runtime l
 - **Kenney taxi model** (`models/cars/taxi.glb`) is no longer drawn: the in-game black cab uses the procedural body. The file stays in the repository under its CC0 licence for provenance only.
 - **High quality** draws the facade and shopfront canvases at double resolution (512 px and 1024×256) and keeps larger GPU budgets; no assets are downloaded for it.
 
+## Pass 11 — research-led look, feel and systems pass (no new third-party assets)
+
+- **No new third-party models, textures, fonts, audio files, libraries, paid services or keys were added.** All pass 11 work is original code in this repository, and every new visual is drawn procedurally on a canvas at runtime: the tiled sett/paving ground texture, facade night-lit window masks, eight original shop fascia textures with invented names, the bus-stop / A-board / planter / union-flag prop swatches (`src/game/londonTextures.ts`, `src/game/londonCity.ts`, `src/game/cityAssembly.ts`).
+- **Vehicles:** the Rush Courier Van is a procedural body in `src/game/car.ts` (same origin as the procedural black cab and bus); the wide-body exotic car reuses the existing CC0 Kenney `models/cars/exotic.glb` (`race-future.glb`) already listed at the top of this file, with procedural paint and a wider rear wing.
+- **Audio:** all weapon reports, engine tones, the hit tick, kill confirm and ducking are synthesised at runtime with WebAudio in `src/game/audio.ts`; no samples were added.
+- **Research notes:** `docs/RESEARCH.md` cites public pages, guides, screenshots, reviews and technical analyses about other open-world games as references only. No assets, audio, code, logos or names from those games are shipped, and no such name appears in the game or the site. The research notes file is not part of the game build.
+- **Map data unchanged in origin:** `public/assets/map/london.json` is the pass 9 OpenStreetMap-derived file, (c) OpenStreetMap contributors, ODbL 1.0; see the pass 9 section above.
+- **Local AI text:** the optional AI wording list in `src/game/aiNpc.ts` is unchanged (it already lists the London traffic kinds); no new model is downloaded for pass 11.
+
 ## Pass 10 — Unity-style agent layer, crowd LOD, street furniture and style lock (no new third-party assets)
 
 - **No new third-party models, textures, fonts, audio files or libraries were added.** All pass 10 work is original code in this repository: the data-oriented agent layer (`src/game/ecs.ts`), the navigation grid and A* (`src/game/nav.ts`), instanced billboard LOD (`src/game/agentLod.ts`), the three named leads and their lines (`src/game/leads.ts`), street-furniture assembly rules and the prop atlas (`src/game/cityAssembly.ts`, canvas-generated in `src/game/londonCity.ts`), the style-lock palette and roughness table (`src/game/styleLock.ts`), the ECS wiring (`src/game/gameExtras6.ts`) and the automated test loop (`scripts/autotest.mjs`).

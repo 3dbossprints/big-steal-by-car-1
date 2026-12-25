@@ -58,8 +58,8 @@ export function roadTexture(scene: any, kind: 'street' | 'aroad' | 'motorway'): 
       }
       g.stroke();
     }
-    const yellow = 'rgba(214,176,54,0.86)';
-    const white = 'rgba(238,238,232,0.9)';
+    const yellow = 'rgba(206,170,62,0.68)';
+    const white = 'rgba(236,236,230,0.84)';
     if (kind === 'motorway') {
       g.fillStyle = yellow;
       for (const x of [0.03, 1 - 0.03]) g.fillRect(x * w - 2, 0, 4, h);
@@ -70,17 +70,18 @@ export function roadTexture(scene: any, kind: 'street' | 'aroad' | 'motorway'): 
     } else if (kind === 'aroad') {
       // single yellow line at each kerb, white edge lines, dashed white centre line
       g.fillStyle = yellow;
-      for (const x of [0.028, 1 - 0.028]) g.fillRect(x * w - 1.8, 0, 3.6, h);
+      for (const x of [0.03, 1 - 0.03]) g.fillRect(x * w - 1.8, 0, 3.6, h);
       g.fillStyle = white;
       g.fillRect(0.14 * w - 1.8, 0, 3.6, h);
       g.fillRect(0.86 * w - 1.8, 0, 3.6, h);
       for (let y = 0; y < h; y += 170) g.fillRect(w / 2 - 2.8, y, 5.6, 82);
     } else {
-      // residential street: thin double yellow lines at the kerb, worn centre dashes
-      g.fillStyle = yellow;
-      for (const x of [0.03, 0.058, 1 - 0.058, 1 - 0.03]) g.fillRect(x * w - 1.5, 0, 3, h);
-      g.fillStyle = 'rgba(238,238,232,0.34)';
-      for (let y = 0; y < h; y += 256) g.fillRect(w / 2 - 1.8, y + 70, 3.6, 46);
+      // residential street: ONE thin yellow line at each kerb (pass 11: calm markings, no junction
+      // yellow-line thicket), a faint centre dash, and gutter shading at both kerbs
+      g.fillStyle = 'rgba(196,162,60,0.62)';
+      for (const x of [0.042, 1 - 0.042]) g.fillRect(x * w - 1.3, 0, 2.6, h);
+      g.fillStyle = 'rgba(236,236,230,0.26)';
+      for (let y = 0; y < h; y += 256) g.fillRect(w / 2 - 1.6, y + 84, 3.2, 40);
       // gutter shading at both kerbs
       const gut = g.createLinearGradient(0, 0, 14, 0);
       gut.addColorStop(0, 'rgba(12,14,16,0.4)');
@@ -92,6 +93,46 @@ export function roadTexture(scene: any, kind: 'street' | 'aroad' | 'motorway'): 
       g.scale(-1, 1);
       g.fillRect(0, 0, 14, h);
       g.restore();
+    }
+  });
+}
+
+/** Pass 11: tiling urban ground (warm London paving / setts with joints and grit). 256 px tile. */
+export function groundTexture(scene: any): Texture {
+  return canvasTex(scene, 256, 256, (g, w, h) => {
+    // seamless 32 px setts: tone is picked per tile from a seeded table
+    const r = makeRng(4041);
+    g.fillStyle = '#8a8172';
+    g.fillRect(0, 0, w, h);
+    const T = 32;
+    for (let ty = 0; ty < h / T; ty++) {
+      for (let tx = 0; tx < w / T; tx++) {
+        const t = r.next();
+        g.fillStyle = t < 0.5 ? `rgba(255,246,226,${0.03 + t * 0.07})` : `rgba(30,26,20,${0.04 + (t - 0.5) * 0.1})`;
+        g.fillRect(tx * T + 1, ty * T + 1, T - 2, T - 2);
+        // every few setts a warmer / cooler stone
+        if (r.chance(0.18)) {
+          g.fillStyle = r.chance(0.5) ? 'rgba(150,124,96,0.16)' : 'rgba(96,104,114,0.14)';
+          g.fillRect(tx * T + 1, ty * T + 1, T - 2, T - 2);
+        }
+      }
+    }
+    // joints on the 32 px grid (tile is 256 px, so the pattern wraps seamlessly)
+    g.fillStyle = 'rgba(34,30,25,0.30)';
+    for (let y = 0; y < h; y += T) g.fillRect(0, y, w, 1.4);
+    for (let x = 0; x < w; x += T) g.fillRect(x, 0, 1.3, h);
+    // fine grain + a few darker worn patches
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = r.chance(0.5) ? 'rgba(255,248,232,0.06)' : 'rgba(22,20,16,0.08)';
+      g.fillRect(r.next() * w, r.next() * h, 1 + r.next() * 2, 1 + r.next() * 2);
+    }
+    for (let i = 0; i < 8; i++) {
+      const px = r.next() * w, py = r.next() * h, rad = 14 + r.next() * 26;
+      const pg = g.createRadialGradient(px, py, 0, px, py, rad);
+      pg.addColorStop(0, 'rgba(30,26,20,0.12)');
+      pg.addColorStop(1, 'rgba(30,26,20,0)');
+      g.fillStyle = pg;
+      g.fillRect(px - rad, py - rad, rad * 2, rad * 2);
     }
   });
 }
@@ -409,117 +450,432 @@ function drawFacade(g: CanvasRenderingContext2D, w: number, h: number, kind: Fac
   }
 }
 
-/** Ground-floor shopfront band (8 m x 3.4 m): coloured fascia with a sign, display window with
- *  lit interior, door with glass panel and step. Three variants for street variety. */
+/** Pass 11: emissive night mask for a facade: black canvas with only the lit windows drawn warm.
+ *  Uses the same window grid as drawFacade so the glow lands exactly inside each opening. */
+export function facadeLitTexture(scene: any, kind: FacadeStyle, hi = false): Texture {
+  const k = hi ? 2 : 1;
+  return canvasTex(scene, 256 * k, 256 * k, (g) => {
+    g.scale(k, k);
+    drawFacadeLit(g, 256, 256, kind);
+  });
+}
+
+function drawFacadeLit(g: CanvasRenderingContext2D, w: number, h: number, kind: FacadeStyle): void {
+  g.fillStyle = '#000000';
+  g.fillRect(0, 0, w, h);
+  let seed = (Math.abs(kind.split('').reduce((a, c) => a * 37 + c.charCodeAt(0), 11)) % 9973) + 17;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const WARM = ['255,218,148', '255,203,120', '255,230,180', '246,190,108', '255,212,138'];
+  const COOL = ['226,236,255', '255,240,210', '208,224,255', '244,247,255', '235,226,255'];
+  /** One glowing pane (or nothing: a dark window adds no light). */
+  const pane = (x: number, y: number, ww: number, hh: number, chance: number, pal: string[], blind: boolean) => {
+    const roll = rnd();
+    if (roll > chance) return;
+    const col = pal[Math.floor(rnd() * pal.length)];
+    const bright = 0.78 + rnd() * 0.22;
+    const gr = g.createLinearGradient(0, y, 0, y + hh);
+    gr.addColorStop(0, `rgba(${col},${bright})`);
+    gr.addColorStop(0.55, `rgba(${col},${(bright * 0.8).toFixed(2)})`);
+    gr.addColorStop(1, `rgba(${col},${(bright * 0.6).toFixed(2)})`);
+    g.fillStyle = gr;
+    g.fillRect(x, y, ww, hh);
+    if (blind && rnd() < 0.4) {
+      // half-drawn blind darkens the top of the window
+      const drop = hh * (0.2 + rnd() * 0.35);
+      g.fillStyle = 'rgba(0,0,0,0.42)';
+      g.fillRect(x, y, ww, drop);
+    } else if (blind && rnd() < 0.35) {
+      // curtains at the sides
+      g.fillStyle = 'rgba(0,0,0,0.4)';
+      const cw = ww * (0.14 + rnd() * 0.1);
+      g.fillRect(x, y, cw, hh);
+      g.fillRect(x + ww - cw, y, cw, hh);
+    }
+    // dark sill / furniture silhouette at the bottom
+    if (blind && rnd() < 0.4) {
+      g.fillStyle = 'rgba(0,0,0,0.4)';
+      g.fillRect(x, y + hh * 0.74, ww, hh * 0.26);
+    }
+  };
+  const bars = (x: number, y: number, ww: number, hh: number, cross: boolean) => {
+    g.fillStyle = 'rgba(4,4,4,0.92)';
+    g.fillRect(x, y, 3, hh);
+    g.fillRect(x + ww - 3, y, 3, hh);
+    g.fillRect(x, y + hh * 0.5 - 2, ww, 4);
+    if (cross) g.fillRect(x + ww / 2 - 1.5, y, 3, hh);
+  };
+  if (kind === 'brick' || kind === 'stock') {
+    for (const sy of [18, 146]) for (const bx of [18, 146]) { pane(bx, sy, 64, 86, 0.42, WARM, true); bars(bx, sy, 64, 86, true); }
+  } else if (kind === 'stucco') {
+    for (const sy of [14, 142]) for (const bx of [20, 148]) { pane(bx, sy, 60, 88, 0.46, WARM, true); bars(bx, sy, 60, 88, true); }
+  } else if (kind === 'stone') {
+    for (const sy of [16, 144]) for (const bx of [22, 150]) { pane(bx, sy, 54, 82, 0.4, WARM, false); bars(bx, sy, 54, 82, true); }
+  } else if (kind === 'glass') {
+    const cw = w / 4, ch = h / 4;
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) {
+        const x = i * cw + 3, y = j * ch + 3, pw = cw - 6, ph = ch - 14;
+        pane(x, y, pw, ph, 0.3, rnd() < 0.7 ? COOL : WARM, false);
+        // floor slab and mullion read as dark bars between the lit panes
+        g.fillStyle = 'rgba(0,0,0,0.95)';
+        g.fillRect(x - 3, y + ph, pw + 6, 14);
+        g.fillRect(i * cw - 1, 0, 2, h);
+      }
+    }
+  } else {
+    for (const sy of [14, 142]) {
+      for (let i = 0; i < 4; i++) {
+        const x = 11 + i * 60, pw = 56, ph = 78;
+        pane(x, sy + 3, pw, ph, 0.36, rnd() < 0.55 ? COOL : WARM, false);
+        g.fillStyle = 'rgba(0,0,0,0.9)';
+        g.fillRect(8 + i * 60, sy - 3, 3, 86);
+      }
+      g.fillRect(0, sy - 4, w, 4);
+      g.fillRect(0, sy + 84, w, 4);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Pass 11 shopfront parades: eight original London-style fascias     */
+/* ------------------------------------------------------------------ */
+
+export const SHOP_COUNT = 8;
+
+interface ShopDef {
+  name: string;
+  fascia: string;
+  trim: string;
+  wall: string;
+  awning: string;
+  inner: [string, string];
+  kind: 'cafe' | 'pub' | 'chippy' | 'offy' | 'barber' | 'greens' | 'books' | 'tea';
+}
+
+/** Invented / generic shop names and colours. No real brands, no copied art. */
+const SHOPS: ShopDef[] = [
+  { name: 'CORNER CAFE', fascia: '#7c1d24', trim: '#e7c66a', wall: '#3a2c26', awning: '#a3302f', inner: ['#e7b571', '#8a5326'], kind: 'cafe' },
+  { name: 'THE RED LION', fascia: '#15342a', trim: '#e2c370', wall: '#2b211c', awning: '#1b3d2e', inner: ['#b07a3c', '#4a2e14'], kind: 'pub' },
+  { name: 'CHIPPY', fascia: '#14406b', trim: '#f1e9d6', wall: '#27303a', awning: '#1e5c8f', inner: ['#f0ead8', '#a3906a'], kind: 'chippy' },
+  { name: 'OFF LICENCE', fascia: '#8a1f22', trim: '#f5e6b8', wall: '#332a24', awning: '#b02c2c', inner: ['#d9c592', '#7a6136'], kind: 'offy' },
+  { name: 'BARBER', fascia: '#1c1c1f', trim: '#f2f2ee', wall: '#2a2a2e', awning: '#b3222b', inner: ['#e6e9ee', '#8f99a6'], kind: 'barber' },
+  { name: 'GREENGROCER', fascia: '#1e5a32', trim: '#f4e3a1', wall: '#28332a', awning: '#2a7a44', inner: ['#dfe6c4', '#6f8a4a'], kind: 'greens' },
+  { name: 'BOOKS & PRINTS', fascia: '#1d2a4a', trim: '#e4cf96', wall: '#262b38', awning: '#2a3d6b', inner: ['#caa56b', '#5c3d1c'], kind: 'books' },
+  { name: 'TEA ROOM', fascia: '#5a2e4d', trim: '#f0dcc0', wall: '#33292e', awning: '#7a4268', inner: ['#eccb9f', '#8f6238'], kind: 'tea' },
+];
+
+/** Ground-floor shopfront band (8 m x 3.55 m): coloured fascia with a readable name, lit display
+ *  windows, a door and variant-specific goods. One shop per variant; eight variants in all. */
 export function shopTexture(scene: any, variant: number, hi = false): Texture {
   const k = hi ? 2 : 1;
   return canvasTex(scene, 512 * k, 128 * k, (g) => {
     g.scale(k, k);
-    drawShop(g, 512, 128, variant);
+    drawShop(g, 512, 128, ((variant % SHOP_COUNT) + SHOP_COUNT) % SHOP_COUNT);
   });
 }
 
 function drawShop(g: CanvasRenderingContext2D, w: number, h: number, variant: number): void {
-  {
-    const names = [['CAFE', 'BAKERY', 'BOOKS', 'CHIPPY'], ['TEA ROOM', 'FLORIST', 'NEWS', 'BARBER'], ['RECORDS', 'PHARMACY', 'TAILOR', 'PUB']];
-    const fasciaCol = ['#7c1d24', '#1d3b31', '#1b2a4a'][variant];
-    const fasciaTrim = ['#e7c66a', '#d9c79a', '#d6c27c'][variant];
-    const wall = ['#3a2c26', '#2a2a2c', '#23262b'][variant];
-    g.fillStyle = wall;
-    g.fillRect(0, 0, w, h);
-    // fascia
-    const gr = g.createLinearGradient(0, 0, 0, 36);
-    gr.addColorStop(0, fasciaCol);
-    gr.addColorStop(1, '#12100f');
-    g.fillStyle = gr;
-    g.fillRect(0, 0, w, 36);
-    g.fillStyle = fasciaTrim;
-    g.fillRect(0, 33, w, 2.5);
-    g.fillRect(0, 1.5, w, 2);
-    // sign text (two bays)
-    g.font = 'bold 21px Georgia, "Times New Roman", serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    const seed = variant * 7 + 3;
-    for (let i = 0; i < 2; i++) {
-      const idx = (seed + i * 5) % names[variant].length;
-      const bx = 128 + i * 256;
-      g.fillStyle = 'rgba(0,0,0,0.4)';
-      g.fillText(names[variant][idx], bx + 1.5, 20.5);
-      g.fillStyle = fasciaTrim;
-      g.fillText(names[variant][idx], bx, 19);
-    }
-    // bays: display window, door, display window, door
-    const bay = (x0: number, isDoor: boolean, k: number) => {
-      const bw = 118;
-      g.fillStyle = '#17181b';
-      g.fillRect(x0 - 7, 36, 12, 92);
-      g.fillStyle = 'rgba(210,200,180,0.22)';
-      g.fillRect(x0 - 7, 36, 2, 92);
-      if (!isDoor) {
-        g.fillStyle = '#14161a';
-        g.fillRect(x0, 42, bw, 74);
-        const gw = bw - 8, gh = 66;
-        const wg = g.createLinearGradient(x0 + 4, 46, x0 + 4 + gw, 46 + gh);
-        wg.addColorStop(0, '#3c566c');
-        wg.addColorStop(0.5, '#253847');
-        wg.addColorStop(1, '#17242e');
-        g.fillStyle = wg;
-        g.fillRect(x0 + 4, 46, gw, gh);
-        // warm shop interior glow + displayed goods
-        g.fillStyle = `rgba(255,205,130,${0.2 + (k % 3) * 0.06})`;
-        g.fillRect(x0 + 10, 52, gw - 12, gh - 12);
-        for (let s2 = 0; s2 < 5; s2++) {
-          g.fillStyle = ['#f2e9d6', '#d9b26a', '#b9492f', '#79a6c4', '#e6d48a'][(s2 + k) % 5];
-          const sx = x0 + 14 + ((s2 * 29 + k * 11) % (gw - 28));
-          const sy = 82 + (s2 % 3) * 9;
-          g.fillRect(sx, sy, 12 + (s2 % 3) * 4, 14);
-        }
-        // reflection sweep on glass
-        g.fillStyle = 'rgba(205,230,250,0.22)';
-        g.beginPath();
-        g.moveTo(x0 + 8, 100);
-        g.lineTo(x0 + 52, 48);
-        g.lineTo(x0 + 70, 48);
-        g.lineTo(x0 + 8, 110);
-        g.closePath();
-        g.fill();
-        // mullion
-        g.fillStyle = '#14161a';
-        g.fillRect(x0 + bw / 2 - 2, 46, 4, gh);
-      } else {
-        // recessed doorway
-        g.fillStyle = '#0e1013';
-        g.fillRect(x0 + 8, 40, bw - 16, 88);
-        g.fillStyle = fasciaCol;
-        g.fillRect(x0 + 13, 45, bw - 26, 78);
-        // door glass
-        g.fillStyle = '#2a3d4e';
-        g.fillRect(x0 + 21, 51, bw - 42, 46);
-        g.fillStyle = 'rgba(220,238,250,0.2)';
-        g.beginPath();
-        g.moveTo(x0 + 23, 92);
-        g.lineTo(x0 + 56, 53);
-        g.lineTo(x0 + 68, 53);
-        g.lineTo(x0 + 23, 97);
-        g.closePath();
-        g.fill();
-        // door panels + handle
-        g.fillStyle = 'rgba(0,0,0,0.3)';
-        g.fillRect(x0 + 21, 102, bw - 42, 16);
-        g.fillStyle = '#d8c07a';
-        g.fillRect(x0 + bw - 34, 72, 3, 16);
-        // step
-        g.fillStyle = '#8b877e';
-        g.fillRect(x0 + 6, 120, bw - 12, 8);
-      }
-    };
-    bay(18, false, 0);
-    bay(148, true, 1);
-    bay(278, false, 2);
-    bay(408, true, 3);
-    // fascia corner blocks
-    g.fillStyle = fasciaTrim;
-    for (const x of [0, w - 8]) g.fillRect(x, 0, 8, 36);
+  const shop = SHOPS[variant];
+  const r = makeRng(variant * 131 + 17);
+  g.fillStyle = shop.wall;
+  g.fillRect(0, 0, w, h);
+  // wall stone band under the fascia
+  g.fillStyle = 'rgba(255,255,255,0.05)';
+  g.fillRect(0, 36, w, 2);
+  // fascia
+  const gr = g.createLinearGradient(0, 0, 0, 36);
+  gr.addColorStop(0, shop.fascia);
+  gr.addColorStop(1, '#0f0d0c');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, w, 36);
+  g.fillStyle = shop.trim;
+  g.fillRect(0, 33, w, 2.5);
+  g.fillRect(0, 1.5, w, 2);
+  // corner pilasters
+  g.fillStyle = 'rgba(0,0,0,0.28)';
+  g.fillRect(0, 0, 10, 36);
+  g.fillRect(w - 10, 0, 10, 36);
+  g.fillStyle = shop.trim;
+  g.fillRect(10, 3, 2, 30);
+  g.fillRect(w - 12, 3, 2, 30);
+  // name: one centred sign, auto-fitted so it stays readable on every fascia
+  let fs = 24;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  do {
+    g.font = `bold ${fs}px Georgia, "Times New Roman", serif`;
+    if (g.measureText(shop.name).width <= 420) break;
+    fs -= 1;
+  } while (fs > 12);
+  g.fillStyle = 'rgba(0,0,0,0.5)';
+  g.fillText(shop.name, 257, 19.5);
+  g.fillStyle = shop.trim;
+  g.fillText(shop.name, 256, 18);
+  // small diamond ornaments either side of the name
+  const tw = g.measureText(shop.name).width;
+  g.fillStyle = shop.trim;
+  for (const sx of [256 - tw / 2 - 18, 256 + tw / 2 + 18]) {
+    g.beginPath();
+    g.moveTo(sx, 12);
+    g.lineTo(sx + 5, 18);
+    g.lineTo(sx, 24);
+    g.lineTo(sx - 5, 18);
+    g.closePath();
+    g.fill();
   }
+
+  const glass = (x0: number, ww: number, k: number) => {
+    // outer frame + glass pane
+    g.fillStyle = '#14161a';
+    g.fillRect(x0 - 5, 40, ww + 10, 84);
+    g.fillStyle = 'rgba(210,200,180,0.2)';
+    g.fillRect(x0 - 5, 40, 2, 84);
+    const gx = x0 + 3, gy = 45, gw = ww - 6, gh = 70;
+    const ig = g.createLinearGradient(0, gy, 0, gy + gh);
+    ig.addColorStop(0, shop.inner[0]);
+    ig.addColorStop(1, shop.inner[1]);
+    g.fillStyle = ig;
+    g.fillRect(gx, gy, gw, gh);
+    g.save();
+    g.beginPath();
+    g.rect(gx, gy, gw, gh);
+    g.clip();
+    const cx = gx + gw / 2, base = gy + gh;
+    if (shop.kind === 'cafe') {
+      // pendant lamps, counter and cake stand
+      for (let i = 0; i < 4; i++) {
+        const lx = gx + 14 + i * (gw - 28) / 3;
+        g.fillStyle = 'rgba(40,26,14,0.8)';
+        g.fillRect(lx - 0.7, gy, 1.4, 9);
+        g.fillStyle = '#fff2c9';
+        g.beginPath();
+        g.arc(lx, gy + 13, 4.6, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = 'rgba(64,34,16,0.82)';
+      g.fillRect(gx, base - 18, gw, 18);
+      g.fillStyle = 'rgba(255,236,200,0.5)';
+      g.fillRect(gx, base - 18, gw, 2);
+      for (let i = 0; i < 3; i++) {
+        g.fillStyle = ['#f7e7c6', '#d98e5a', '#f2c66d'][i];
+        g.fillRect(gx + 12 + i * 24, base - 29, 12, 11);
+      }
+    } else if (shop.kind === 'pub') {
+      // bottle shelves, frosted lower panes, warm lamps
+      for (let row = 0; row < 2; row++) {
+        const sy = gy + 12 + row * 20;
+        g.fillStyle = 'rgba(30,16,8,0.75)';
+        g.fillRect(gx + 6, sy + 12, gw - 12, 2.5);
+        for (let bx = gx + 10; bx < gx + gw - 12; bx += 9) {
+          g.fillStyle = ['#3f2a12', '#5a3a16', '#2a3a1c', '#6b1f1c'][Math.floor(r.next() * 4)];
+          g.fillRect(bx, sy, 4.5, 12 + r.next() * 3);
+        }
+      }
+      g.fillStyle = 'rgba(214,196,160,0.34)';
+      g.fillRect(gx, base - 22, gw, 22);
+      g.fillStyle = 'rgba(30,18,8,0.6)';
+      for (let bx = gx + 8; bx < gx + gw; bx += 26) g.fillRect(bx, gy, 3, gh);
+    } else if (shop.kind === 'chippy') {
+      // white tile band, menu board, warm fryer counter
+      g.fillStyle = 'rgba(250,247,238,0.85)';
+      g.fillRect(gx, gy, gw, 12);
+      g.fillStyle = 'rgba(30,50,80,0.7)';
+      for (let bx = gx + 4; bx < gx + gw; bx += 14) g.fillRect(bx, gy + 2, 9, 2.2), g.fillRect(bx, gy + 6, 9, 2.2);
+      g.fillStyle = 'rgba(40,30,20,0.8)';
+      g.fillRect(gx, base - 20, gw, 20);
+      g.fillStyle = 'rgba(255,236,200,0.55)';
+      g.fillRect(gx, base - 20, gw, 2);
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle = '#e8b45a';
+        g.fillRect(gx + 10 + i * 16, base - 32, 10, 12);
+      }
+    } else if (shop.kind === 'offy') {
+      // shelves of colourful cans and bottles + promo poster
+      for (let row = 0; row < 3; row++) {
+        const sy = gy + 6 + row * 20;
+        g.fillStyle = 'rgba(30,20,12,0.75)';
+        g.fillRect(gx + 4, sy + 15, gw - 8, 2.2);
+        for (let bx = gx + 8; bx < gx + gw - 12; bx += 7) {
+          g.fillStyle = ['#c9312c', '#2a6db0', '#e2b33c', '#3d8a4a', '#d8d4c8', '#7a3f9c'][Math.floor(r.next() * 6)];
+          g.fillRect(bx, sy + 3, 4.6, 12);
+        }
+      }
+      g.fillStyle = 'rgba(245,230,184,0.9)';
+      g.fillRect(gx + gw - 34, gy + 5, 24, 28);
+      g.fillStyle = '#b3222b';
+      g.fillRect(gx + gw - 31, gy + 9, 18, 5);
+      g.fillStyle = 'rgba(40,30,20,0.7)';
+      g.fillRect(gx + gw - 31, gy + 17, 18, 2);
+      g.fillRect(gx + gw - 31, gy + 22, 14, 2);
+    } else if (shop.kind === 'barber') {
+      // mirror with bulbs, chair silhouette, striped pole
+      g.fillStyle = '#cfd8e2';
+      g.fillRect(gx + 12, gy + 8, gw * 0.42, 44);
+      g.strokeStyle = '#3a3f46';
+      g.lineWidth = 2;
+      g.strokeRect(gx + 12, gy + 8, gw * 0.42, 44);
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = '#fff6d2';
+        g.beginPath();
+        g.arc(gx + 16 + i * (gw * 0.42 - 8) / 3, gy + 5, 2.2, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = 'rgba(26,28,32,0.88)';
+      g.fillRect(gx + gw * 0.62, base - 34, gw * 0.24, 12);
+      g.fillRect(gx + gw * 0.7, base - 22, gw * 0.08, 16);
+      g.fillRect(gx + gw * 0.64, base - 8, gw * 0.2, 5);
+    } else if (shop.kind === 'greens') {
+      // awning edge + crates of produce
+      for (let i = 0; i < 10; i++) {
+        g.fillStyle = i % 2 ? '#f4efe2' : shop.awning;
+        g.fillRect(gx + (i * gw) / 10, gy, gw / 10 + 1, 13);
+      }
+      g.fillStyle = 'rgba(30,22,12,0.35)';
+      g.fillRect(gx, gy + 13, gw, 3);
+      for (let c = 0; c < 3; c++) {
+        const cx0 = gx + 8 + c * (gw - 16) / 3;
+        const cw = (gw - 16) / 3 - 6;
+        g.fillStyle = '#6e4c26';
+        g.fillRect(cx0, base - 20, cw, 20);
+        for (let i = 0; i < 10; i++) {
+          g.fillStyle = ['#4f8a2e', '#c9312c', '#e8a12c', '#6aa63c', '#d9532a'][(c * 2 + Math.floor(r.next() * 3)) % 5];
+          g.beginPath();
+          g.arc(cx0 + 4 + r.next() * (cw - 8), base - 22 - r.next() * 7, 3.4, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    } else if (shop.kind === 'books') {
+      // shelves of book spines + a table stack
+      for (let row = 0; row < 3; row++) {
+        const sy = gy + 4 + row * 21;
+        g.fillStyle = 'rgba(40,24,10,0.75)';
+        g.fillRect(gx + 4, sy + 16, gw - 8, 2.4);
+        let bx = gx + 7;
+        while (bx < gx + gw - 10) {
+          const bw = 3 + r.next() * 4;
+          const bh = 11 + r.next() * 4;
+          g.fillStyle = ['#b33a2c', '#2a5a8a', '#d8b24a', '#3f7a4a', '#7a3f6a', '#e0d6bc', '#22303f'][Math.floor(r.next() * 7)];
+          g.fillRect(bx, sy + 16 - bh, bw, bh);
+          bx += bw + 0.8;
+        }
+      }
+    } else {
+      // tea room: bunting, cake stands, small round tables
+      for (let i = 0; i < 9; i++) {
+        const bx = gx + 8 + i * (gw - 16) / 8;
+        g.fillStyle = ['#c9536a', '#f0dcc0', '#6b8fb3'][i % 3];
+        g.beginPath();
+        g.moveTo(bx - 5, gy);
+        g.lineTo(bx + 5, gy);
+        g.lineTo(bx, gy + 9);
+        g.closePath();
+        g.fill();
+      }
+      for (let t = 0; t < 2; t++) {
+        const tx = gx + gw * (0.3 + t * 0.4), ty = base - 30;
+        g.fillStyle = 'rgba(60,36,18,0.82)';
+        g.fillRect(tx - 1.2, ty, 2.4, 22);
+        g.fillRect(tx - 9, ty + 22, 18, 2.4);
+        g.beginPath();
+        g.ellipse(tx, ty, 11, 3.4, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = ['#fff4e0', '#e9a0a8', '#f3d27a'][t];
+        g.beginPath();
+        g.arc(tx, ty - 5, 5, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    // glass reflection sweep
+    g.fillStyle = 'rgba(205,230,250,0.2)';
+    g.beginPath();
+    g.moveTo(gx + 6, gy + gh * 0.82);
+    g.lineTo(gx + gw * 0.42, gy + 2);
+    g.lineTo(gx + gw * 0.58, gy + 2);
+    g.lineTo(gx + 6, gy + gh * 0.94);
+    g.closePath();
+    g.fill();
+    g.restore();
+    // frame, centre mullion, stall riser
+    g.fillStyle = '#14161a';
+    g.fillRect(gx, gy, gw, 3);
+    g.fillRect(gx + gw / 2 - 2.2, gy, 4.4, gh);
+    g.fillRect(x0 - 5, 45, 3, 70);
+    g.fillRect(x0 + ww + 2, 45, 3, 70);
+    g.fillStyle = '#1b1d21';
+    g.fillRect(x0, 116, ww, 8);
+    g.fillStyle = 'rgba(255,255,255,0.06)';
+    g.fillRect(x0, 116, ww, 1.6);
+    void k;
+  };
+
+  const door = (x0: number) => {
+    const dw = 78;
+    g.fillStyle = '#0e1013';
+    g.fillRect(x0, 39, dw, 88);
+    g.fillStyle = shop.fascia;
+    g.fillRect(x0 + 5, 44, dw - 10, 80);
+    // glazed upper door panel with warm interior glow
+    g.fillStyle = shop.inner[0];
+    g.fillRect(x0 + 13, 50, dw - 26, 42);
+    g.fillStyle = 'rgba(30,22,14,0.4)';
+    g.fillRect(x0 + 13, 50, dw - 26, 10);
+    g.fillStyle = 'rgba(215,235,250,0.18)';
+    g.beginPath();
+    g.moveTo(x0 + 15, 90);
+    g.lineTo(x0 + 42, 52);
+    g.lineTo(x0 + 54, 52);
+    g.lineTo(x0 + 15, 95);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#14161a';
+    g.fillRect(x0 + dw / 2 - 1.5, 50, 3, 42);
+    // lower panel + kick plate
+    g.fillStyle = 'rgba(0,0,0,0.34)';
+    g.fillRect(x0 + 13, 98, dw - 26, 20);
+    g.fillStyle = '#c9b273';
+    g.fillRect(x0 + dw - 20, 74, 3.2, 15);
+    // step
+    g.fillStyle = '#8b877e';
+    g.fillRect(x0 + 2, 120, dw - 4, 8);
+    g.fillStyle = 'rgba(255,255,255,0.12)';
+    g.fillRect(x0 + 2, 120, dw - 4, 1.4);
+  };
+
+  // layout: display window, door, display window
+  glass(14, 166, 0);
+  door(194);
+  glass(294, 204, 1);
+
+  // barber pole beside the door
+  if (shop.kind === 'barber') {
+    g.fillStyle = '#f2f2ee';
+    g.fillRect(186, 52, 8, 46);
+    g.save();
+    g.beginPath();
+    g.rect(186, 52, 8, 46);
+    g.clip();
+    g.fillStyle = '#c22a2f';
+    for (let y = 46; y < 104; y += 12) {
+      g.beginPath();
+      g.moveTo(186, y);
+      g.lineTo(194, y + 6);
+      g.lineTo(194, y + 11);
+      g.lineTo(186, y + 5);
+      g.closePath();
+      g.fill();
+    }
+    g.fillStyle = '#22509c';
+    for (let y = 52; y < 104; y += 12) {
+      g.beginPath();
+      g.moveTo(186, y);
+      g.lineTo(194, y + 6);
+      g.lineTo(194, y + 8);
+      g.lineTo(186, y + 2);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+  }
+  void h;
+  void w;
 }

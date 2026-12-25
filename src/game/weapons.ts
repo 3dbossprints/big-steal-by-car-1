@@ -29,8 +29,12 @@ export interface WeaponSpec {
   ammoPrice: number;
   /** Damage to vehicles per bullet. */
   carDamage: number;
+  /** Bullets per trigger pull (shotgun pellets). Default 1. */
+  pellets?: number;
   /** Melee reach (fists only). */
   meleeRange?: number;
+  /** Sound / visual weight: 0 pistol, 1 smg, 2 rifle, 3 punch, 4 shotgun. */
+  sound: number;
 }
 
 export const WEAPONS: Record<WeaponId, WeaponSpec> = {
@@ -53,6 +57,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     ammoPrice: 0,
     carDamage: 0,
     meleeRange: 2.3,
+    sound: 3,
   },
   pistol: {
     id: 'pistol',
@@ -72,6 +77,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     pickup: 24,
     ammoPrice: 60,
     carDamage: 6,
+    sound: 0,
   },
   smg: {
     id: 'smg',
@@ -91,6 +97,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     pickup: 60,
     ammoPrice: 110,
     carDamage: 4,
+    sound: 1,
   },
   rifle: {
     id: 'rifle',
@@ -110,10 +117,32 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     pickup: 36,
     ammoPrice: 150,
     carDamage: 10,
+    sound: 2,
+  },
+  shotgun: {
+    id: 'shotgun',
+    name: 'Sawn-off Shotgun',
+    slot: 5,
+    clipSize: 2,
+    reserveMax: 24,
+    damage: 12,
+    fireRate: 1.3,
+    auto: false,
+    spread: 0.085,
+    aimSpread: 0.065,
+    recoil: 0.085,
+    range: 17,
+    driveBy: false,
+    reloadTime: 2.1,
+    pickup: 8,
+    ammoPrice: 140,
+    carDamage: 6,
+    pellets: 8,
+    sound: 4,
   },
 };
 
-export const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'rifle'];
+export const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'rifle', 'shotgun'];
 
 export interface WeaponState {
   owned: boolean;
@@ -129,5 +158,6 @@ export function freshArsenal(): Arsenal {
     pistol: { owned: true, clip: 12, reserve: 48 },
     smg: { owned: false, clip: 0, reserve: 0 },
     rifle: { owned: false, clip: 0, reserve: 0 },
+    shotgun: { owned: false, clip: 0, reserve: 0 },
   };
 }

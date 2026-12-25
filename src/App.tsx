@@ -5,21 +5,21 @@ import { loadSave } from './game/save';
 import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type Screen, type WeaponId } from './game/types';
 import { AI_SIZE_ASK } from './game/aiNpc';
 import { RADIO_STATIONS } from './game/audio';
-import { PROPERTIES, RENT_INTERVAL, VEHICLE_SHOP } from './game/catalog';
+import { PROPERTIES, RENT_INTERVAL, TRAVEL_HUBS, UPGRADES, VEHICLE_SHOP, travelFee } from './game/catalog';
 import { LoadMusic } from './game/loadingMusic';
 import CityMap from './ui/CityMap';
 import { INTRO_CARDS } from './game/intro';
 
-/** Weapon wheel layout, clockwise from the top. */
-const WHEEL: WeaponId[] = ['pistol', 'smg', 'rifle', 'fists'];
-const WHEEL_POS = ['up', 'right', 'down', 'left'];
+/** Weapon wheel layout, clockwise from the top (5 slots, 72 degrees apart; index = slot number - 1). */
+const WHEEL: WeaponId[] = ['pistol', 'smg', 'rifle', 'shotgun', 'fists'];
+const WHEEL_POS = ['up', 'right', 'rd', 'ld', 'left'];
 const TAGLINE = 'Real London inside the M25. Every street is a payday — if you can drive it, lift it and outrun the Met.';
 
 const LOAD_TIPS: string[] = [
   'Press N for the full map of London inside the M25, then click anywhere to plot a GPS route.',
   'Press B to switch radio: Neon FM, London Soul, Static 98.1, Bassline 104.4, Rinse Grime 106.2, Camden Rock 98.6 or Thames Jazz 91.2.',
-  'The job phone (M) also has a Garage and Property tab. Cars you own are delivered to you free.',
-  'Properties pay rent every 30 seconds, even while you are busy driving around.',
+  'The job phone (M) sells cars, upgrades and property, and books a cab to any hub in London.',
+  'Properties pay rent every 30 seconds, even while you are busy driving around. Set one as home to respawn there.',
   'Hold Tab to open the weapon wheel, flick toward a weapon and release to equip it.',
   'Crouch with C behind a car to make yourself a smaller target for the police.',
   'Break line of sight and the heat bar fills until your wanted stars cool off.',
@@ -72,6 +72,12 @@ const INITIAL: HudState = {
   radio: { name: 'Neon FM 103.9', station: 1, on: true },
   ownedVehicles: [],
   ownedProperties: [],
+  wantedLabel: '',
+  districtBlurb: '',
+  banner: null,
+  travelFx: 0,
+  ownedUpgrades: [],
+  home: null,
 };
 
 function fmtTime(s: number): string {
@@ -91,7 +97,7 @@ const CONTROLS: [string, string][] = [
   ['Mouse', 'Look around (click to play to capture the mouse)'],
   ['Left click', 'Shoot · drive-by from a car · punch with fists'],
   ['Right click (hold)', 'Aim: tighter spread, zoomed view'],
-  ['1 2 3 4 / Q / Wheel', 'Fists · Pistol · SMG · Rifle / quick-select'],
+  ['1 2 3 4 5 / Q / Wheel', 'Fists · Pistol · SMG · Rifle · Shotgun / quick-select'],
   ['Tab (hold)', 'Weapon wheel: flick the mouse toward a weapon, release Tab to equip'],
   ['R', 'Reload'],
   ['C (hold)', 'Crouch behind cover'],
@@ -100,7 +106,7 @@ const CONTROLS: [string, string][] = [
   ['F', 'Enter or steal the nearest car'],
   ['E', 'Get out of the car · Buy ammo or armour at the GUNS store'],
   ['H', 'Horn'],
-  ['M', 'Open the job phone (jobs · garage · property)'],
+  ['M', 'Open the job phone (jobs · garage · upgrades · travel · property)'],
   ['N', 'City map: click to plot a GPS route'],
   ['B', 'Next radio station'],
   ['Z', 'Minimap zoom: near / far / street'],
@@ -109,7 +115,16 @@ const CONTROLS: [string, string][] = [
   ['Esc / P', 'Pause'],
 ];
 
-type PhoneTab = 'jobs' | 'garage' | 'property';
+type PhoneTab = 'jobs' | 'garage' | 'upgrades' | 'travel' | 'property';
+
+/** Methods added by the pass 11 game mixin (typed loosely so the UI never blocks game work). */
+interface Pass11Game {
+  px?: () => number;
+  pz?: () => number;
+  buyUpgrade?: (id: string) => void;
+  fastTravel?: (hubId: string) => void;
+  claimHome?: (propertyId: string) => void;
+}
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -218,11 +233,9 @@ export default function App() {
   useEffect(() => {
     const idFromAngle = (dx: number, dy: number, prev: number): number => {
       if (Math.hypot(dx, dy) < 16) return prev;
-      const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
-      if (ang >= -135 && ang < -45) return 0; // up: pistol
-      if (ang >= -45 && ang < 45) return 1; // right: SMG
-      if (ang >= 45 && ang < 135) return 2; // down: rifle
-      return 3; // left: fists
+      // Five slots, clockwise from the top (72 degrees apart): index = floor((angle from up + half a sector) / sector).
+      const fromTop = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+      return Math.floor((fromTop + 36) / 72) % WHEEL.length;
     };
     const close = () => {
       if (!wheelRef.current.open) return;
@@ -465,6 +478,28 @@ export default function App() {
   const armedGun = ui.weapons.find((w) => w.active && w.id !== 'fists');
   const isFists = ui.weapon === 'fists';
 
+  // ---------------- Pass 11: phone tabs (upgrades, cab travel, home) ----------------
+  const p11 = gameRef.current as unknown as Pass11Game | null;
+  const hudPos = ui as HudState & { px?: number; pz?: number };
+  const myX = p11?.px ? p11.px() : (hudPos.px ?? 0);
+  const myZ = p11?.pz ? p11.pz() : (hudPos.pz ?? 0);
+  const ownedUpgrades = ui.ownedUpgrades ?? [];
+  const homeId = ui.home ?? null;
+  const phoneTitle =
+    phoneTab === 'jobs'
+      ? 'Pick a job'
+      : phoneTab === 'garage'
+        ? 'Westminster Motors'
+        : phoneTab === 'upgrades'
+          ? 'Garage Upgrades'
+          : phoneTab === 'travel'
+            ? 'London Cab Rank'
+            : 'London Properties';
+  const callGame = (fn: (g: Pass11Game) => void) =>
+    pauseAction((g) => {
+      fn(g as unknown as Pass11Game);
+    });
+
   // ---------------- Pass 6: loading screen values ----------------
   const li = ui.loadInfo;
   const loadPct = Math.max(0, Math.min(100, Math.round((li.stage === 'done' ? 1 : li.percent) * 100)));
@@ -529,16 +564,22 @@ export default function App() {
           <div className="hud-tl-row">
             <div className="money">${ui.money.toLocaleString()}</div>
             <div className="tl-side">
-              <div className={`stars ${ui.wanted > 0 ? 'hot' : ''}`}>
-                {stars.map((on, i) => (
-                  <span key={i} className={`star ${on ? 'on' : ''}`}>
-                    ★
-                  </span>
-                ))}
+              <div className={`hud-wanted ${ui.wanted > 0 ? 'hot' : ''}`}>
+                <div className={`stars ${ui.wanted > 0 ? 'hot' : ''}`} aria-label={`Wanted level ${ui.wanted} of 5`}>
+                  {stars.map((on, i) => (
+                    <span key={i} className={`star ${on ? 'on' : ''}`}>
+                      ★
+                    </span>
+                  ))}
+                </div>
+                {ui.wanted > 0 && ui.wantedLabel && <span className="wanted-label">{ui.wantedLabel}</span>}
               </div>
               {ui.wanted > 0 && (
-                <div className="heat" title="Stay out of sight to cool the heat">
-                  <div className="heat-fill" style={{ width: `${Math.round(ui.heat * 100)}%` }} />
+                <div className="heat-wrap" title="Break line of sight and stay hidden to cool the heat">
+                  <div className="heat">
+                    <div className="heat-fill" style={{ width: `${Math.round(Math.min(1, Math.max(0, ui.heat)) * 100)}%` }} />
+                  </div>
+                  <span className="heat-tag">COOL {Math.round(Math.min(1, Math.max(0, ui.heat)) * 100)}%</span>
                 </div>
               )}
               <div className="worldline">
@@ -601,7 +642,7 @@ export default function App() {
               <span className={`radio-dot ${ui.radio.on ? 'on' : ''}`} />
               <span className="radio-name">{ui.radio.on ? ui.radio.name : 'Radio off'}</span>
             </div>
-            <div className={`weapon-panel ${isFists ? 'unarmed' : ''} ${ui.reloading ? 'reloading' : ''}`}>
+            <div className={`weapon-panel wid-${ui.weapon} ${isFists ? 'unarmed' : ''} ${ui.reloading ? 'reloading' : ''}`}>
               <div className="weapon-main">
                 <div className="weapon-name">{ui.weaponName}</div>
                 {!isFists ? (
@@ -660,6 +701,18 @@ export default function App() {
           ))}
         </div>
 
+        {showHud && screening === 'playing' && ui.banner && ui.banner.n > 0 && (
+          <div
+            key={ui.banner.name}
+            className="district-banner"
+            style={{ opacity: Math.min(1, Math.max(0, ui.banner.n / 0.9)) }}
+          >
+            <div className="district-banner-kicker">NOW ENTERING</div>
+            <div className="district-banner-name">{ui.banner.name}</div>
+            {ui.banner.blurb && <div className="district-banner-blurb">{ui.banner.blurb}</div>}
+          </div>
+        )}
+
         {ui.result && screening === 'playing' && (
           <div className={`result ${ui.result.ok ? 'ok' : 'fail'}`}>
             <div className="result-title">{ui.result.title}</div>
@@ -669,6 +722,11 @@ export default function App() {
 
         {screening === 'playing' && !ui.prompt && <div className="hint">Esc pause · N map · M jobs · B radio · T talk · Tab wheel</div>}
       </div>
+
+      {/* Pass 11: black fade during a cab fast-travel hop (1 falling to 0). */}
+      {showHud && ui.travelFx > 0.001 && (
+        <div className="travel-fade" style={{ opacity: Math.min(1, Math.max(0, ui.travelFx)) }} aria-hidden="true" />
+      )}
 
       {/* ------------------------------ Click to play ------------------------------ */}
       {showHud && screening === 'playing' && lockPill && !ui.dialogue?.open && !wheel.open && (
@@ -914,7 +972,8 @@ export default function App() {
               <span>Police on foot, in cars &amp; the helicopter</span>
               <span>6 job types &amp; story intro</span>
               <span>London map &amp; GPS routes</span>
-              <span>Cars &amp; property to buy</span>
+              <span>Cars, upgrades &amp; property to buy</span>
+              <span>12 cab ranks · set a home · shotgun</span>
               <span>7 radio stations</span>
               <span>Optional local AI NPC talk &amp; voice</span>
             </div>
@@ -1022,7 +1081,7 @@ export default function App() {
             <div className="phone-head">
               <div>
                 <div className="panel-kicker">Job Phone · ${ui.money.toLocaleString()} in your pocket</div>
-                <h2>{phoneTab === 'jobs' ? 'Pick a job' : phoneTab === 'garage' ? 'Westminster Motors' : 'London Properties'}</h2>
+                <h2>{phoneTitle}</h2>
               </div>
               <div className="phone-tabs" role="tablist" aria-label="Phone sections">
                 <button type="button" role="tab" aria-selected={phoneTab === 'jobs'} className={`phone-tab ${phoneTab === 'jobs' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('jobs'); })}>
@@ -1030,6 +1089,12 @@ export default function App() {
                 </button>
                 <button type="button" role="tab" aria-selected={phoneTab === 'garage'} className={`phone-tab ${phoneTab === 'garage' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('garage'); })}>
                   Garage <small>{ui.ownedVehicles.length}</small>
+                </button>
+                <button type="button" role="tab" aria-selected={phoneTab === 'upgrades'} className={`phone-tab ${phoneTab === 'upgrades' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('upgrades'); })}>
+                  Upgrades <small>{ownedUpgrades.length}</small>
+                </button>
+                <button type="button" role="tab" aria-selected={phoneTab === 'travel'} className={`phone-tab ${phoneTab === 'travel' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('travel'); })}>
+                  Travel
                 </button>
                 <button type="button" role="tab" aria-selected={phoneTab === 'property'} className={`phone-tab ${phoneTab === 'property' ? 'on' : ''}`} onClick={() => pauseAction((g) => { g.audio.click(); setPhoneTab('property'); })}>
                   Property <small>{ui.ownedProperties.length}</small>
@@ -1085,28 +1150,106 @@ export default function App() {
               </>
             )}
 
+            {phoneTab === 'upgrades' && (
+              <>
+                <div className="shop-grid upgrades-grid">
+                  {UPGRADES.map((u) => {
+                    const owned = ownedUpgrades.includes(u.id);
+                    const afford = ui.money >= u.price;
+                    return (
+                      <div key={u.id} className={`shop-card upgrade ${owned ? 'owned' : ''}`}>
+                        <div className="shop-tag">{u.tag}</div>
+                        <div className="shop-name">{u.name}</div>
+                        <p className="shop-blurb">{u.blurb}</p>
+                        <div className="shop-foot">
+                          <span className="shop-price">{owned ? 'Fitted' : `$${u.price.toLocaleString()}`}</span>
+                          <button
+                            type="button"
+                            className={`btn ${owned ? 'ghost' : 'primary'} shop-buy ${!owned && !afford ? 'cant-afford' : ''}`}
+                            disabled={owned}
+                            onClick={() => callGame((g) => g.buyUpgrade?.(u.id))}
+                          >
+                            {owned ? 'Owned' : afford ? 'Buy upgrade' : 'Buy (need more cash)'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="panel-note">
+                  Upgrades are fitted once and work in every car you drive and on foot. They are saved with your game.{' '}
+                  {ownedUpgrades.length > 0 ? `${ownedUpgrades.length} of ${UPGRADES.length} upgrades fitted.` : 'None fitted yet.'}
+                </div>
+              </>
+            )}
+
+            {phoneTab === 'travel' && (
+              <>
+                <div className="shop-grid travel-grid">
+                  {TRAVEL_HUBS.map((h) => {
+                    const fee = travelFee(myX, myZ, h.x, h.z);
+                    const afford = ui.money >= fee;
+                    return (
+                      <div key={h.id} className="shop-card travel">
+                        <div className="shop-tag">CAB RANK</div>
+                        <div className="shop-name">{h.name}</div>
+                        <p className="shop-blurb">{h.blurb}</p>
+                        <div className="shop-foot">
+                          <span className="shop-price">${fee.toLocaleString()}</span>
+                          <button
+                            type="button"
+                            className={`btn primary shop-buy ${!afford ? 'cant-afford' : ''}`}
+                            disabled={!afford}
+                            onClick={() => callGame((g) => g.fastTravel?.(h.id))}
+                          >
+                            {afford ? 'Take a cab' : 'Need more cash'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="panel-note">A black cab drops you at the kerb of any hub in London. The fare rises with distance from where you stand now. Any car you leave behind stays where it is.</div>
+              </>
+            )}
+
             {phoneTab === 'property' && (
               <>
                 <div className="shop-grid shop-grid-3">
                   {PROPERTIES.map((p) => {
                     const owned = ui.ownedProperties.includes(p.id);
+                    const isHome = owned && homeId === p.id;
                     const afford = ui.money >= p.price;
                     return (
-                      <div key={p.id} className={`shop-card prop ${owned ? 'owned' : ''}`}>
-                        <div className="shop-tag">{p.district}</div>
+                      <div key={p.id} className={`shop-card prop ${owned ? 'owned' : ''} ${isHome ? 'home' : ''}`}>
+                        <div className="shop-tag-row">
+                          <div className="shop-tag">{p.district}</div>
+                          {isHome && <span className="home-chip">Home</span>}
+                        </div>
                         <div className="shop-name">{p.name}</div>
                         <p className="shop-blurb">{p.blurb}</p>
                         <div className="shop-rent">+${p.rent} rent every {RENT_INTERVAL}s</div>
                         <div className="shop-foot">
-                          <span className="shop-price">{owned ? 'Owned · paying rent' : `$${p.price.toLocaleString()}`}</span>
-                          <button
-                            type="button"
-                            className={`btn ${owned ? 'ghost' : 'primary'} shop-buy ${!owned && !afford ? 'cant-afford' : ''}`}
-                            disabled={owned}
-                            onClick={() => pauseAction((g) => g.buyProperty(p.id))}
-                          >
-                            {owned ? 'Yours' : afford ? 'Buy property' : 'Buy (need more cash)'}
-                          </button>
+                          <span className="shop-price">{owned ? (isHome ? 'Owned · your home' : 'Owned · paying rent') : `$${p.price.toLocaleString()}`}</span>
+                          {owned ? (
+                            <button
+                              type="button"
+                              className="btn ghost shop-buy"
+                              disabled={isHome}
+                              onClick={() => callGame((g) => g.claimHome?.(p.id))}
+                            >
+                              {isHome ? 'Your home' : 'Set as home'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className={`btn primary shop-buy ${!afford ? 'cant-afford' : ''}`}
+                              disabled={false}
+                              onClick={() => pauseAction((g) => g.buyProperty(p.id))}
+                            >
+                              {afford ? 'Buy property' : 'Buy (need more cash)'}
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1116,7 +1259,8 @@ export default function App() {
                   Properties pay rent automatically every {RENT_INTERVAL} seconds while you play.{' '}
                   {ui.ownedProperties.length > 0
                     ? `You own ${ui.ownedProperties.length} propert${ui.ownedProperties.length === 1 ? 'y' : 'ies'} — about $${(ui.ownedProperties.reduce((sum, id) => sum + (PROPERTIES.find((p) => p.id === id)?.rent ?? 0), 0) * (60 / RENT_INTERVAL)).toLocaleString()} per minute.`
-                    : 'Buy one to start earning passive income.'}
+                    : 'Buy one to start earning passive income.'}{' '}
+                  Set one of your properties as home and you respawn there after a wasted or busted screen.
                 </div>
               </>
             )}
@@ -1217,7 +1361,7 @@ export default function App() {
               </div>
             </div>
             <div className="tips">
-              <b>Tips:</b> steal a car with <em>F</em> and press <em>M</em> for a job. Click to shoot. Hold right click to aim, <em>R</em> to reload and <em>C</em> to crouch behind cover. Shoot or run over pedestrians and the wanted stars go up. Shoot cops or fire a gun in public and witnesses call it in. At 2 stars police come on foot; at 3 stars they open fire. Break line of sight and the heat bar fills until the stars cool off. Buy ammo and armour at the cyan <em>GUNS</em> kiosk near your spawn, or grab pickups on the street. Press <em>N</em> for the city map and click to plot a GPS route. The job phone also sells cars and properties.
+              <b>Tips:</b> steal a car with <em>F</em> and press <em>M</em> for a job. Click to shoot. Hold right click to aim, <em>R</em> to reload and <em>C</em> to crouch behind cover. Shoot or run over pedestrians and the wanted stars go up. Shoot cops or fire a gun in public and witnesses call it in. At 2 stars police come on foot; at 3 stars they open fire. Break line of sight and the heat bar fills until the stars cool off. Buy ammo and armour at the cyan <em>GUNS</em> kiosk near your spawn, or grab pickups on the street. Press <em>N</em> for the city map and click to plot a GPS route. The job phone sells cars, upgrades and properties, and books a cab across London. Keys <em>1</em>–<em>5</em> pick fists, pistol, SMG, rifle or shotgun.
             </div>
             <div className="panel-note ai-option-note">
               AI mode loads a small local model (about 300-400 MB, once) for free-form NPC talk and reactions. Off by default. With it off, NPCs use short scripted lines. Voice input uses the browser Web Speech API when available; typing always works.
@@ -1236,7 +1380,7 @@ export default function App() {
         <div className="overlay down">
           <div className={`down-title ${screening}`}>{screening === 'busted' ? 'BUSTED' : 'WASTED'}</div>
           <div className="down-detail">{ui.result?.detail}</div>
-          <div className="down-sub">Respawning at the corner…</div>
+          <div className="down-sub">Respawning…</div>
         </div>
       )}
     </div>

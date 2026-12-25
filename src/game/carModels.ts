@@ -117,8 +117,16 @@ function addDetails(group: THREE.Group, kind: string, spec: CarSpec, H: number, 
     addBox(group, 0.7, 0.035, 0.3, 0, H + 0.015, 0.05, wing, 'taxiSignBase');
     n += 2;
   }
-  // rear spoilers on sports / gt
-  if ((kind === 'sports' || kind === 'gt') && variant % 2 === 0) {
+  // rear spoilers on sports / gt; the exotic always gets a wider, taller wing with end plates
+  if (kind === 'exotic') {
+    addBox(group, W * 0.86, 0.05, 0.28, 0, H - 0.1, -L * 0.43, wing, 'bigWing');
+    for (const sx of [-1, 1]) {
+      addBox(group, 0.05, 0.18, 0.12, sx * W * 0.3, H - 0.16, -L * 0.43, wing, 'bigWingLeg');
+      addBox(group, 0.035, 0.12, 0.32, sx * W * 0.43, H - 0.1, -L * 0.43, wing, 'wingPlate');
+      n += 2;
+    }
+    n++;
+  } else if ((kind === 'sports' || kind === 'gt') && variant % 2 === 0) {
     addBox(group, W * 0.78, 0.045, 0.24, 0, H - 0.1, -L * 0.43, wing, 'spoiler');
     for (const sx of [-1, 1]) {
       addBox(group, 0.045, 0.14, 0.12, sx * W * 0.28, H - 0.17, -L * 0.43, wing, 'spoilerLeg');

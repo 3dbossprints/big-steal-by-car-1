@@ -410,6 +410,82 @@ export function roadWayCount(): number {
   return data?.ways ?? chains.length;
 }
 
+export interface DrivableCoverage {
+  /** Drivable road length inside the playable M25 box, in km. */
+  roadKm: number;
+  /** Named streets on the loaded London map. */
+  streets: number;
+  /** Grid cell size in metres. */
+  cell: number;
+  cellsTotal: number;
+  cellsRoad: number;
+  cellsNear: number;
+  /** Share (0..1) of the playable box that has a road in the cell. */
+  pctRoad: number;
+  /** Share (0..1) of the playable box that is within about 60 m of a drivable road. */
+  pctNear: number;
+}
+
+let driveCover: DrivableCoverage | null = null;
+let driveCells: { cell: number; n: number; bound: number; mark: Uint8Array; near: Uint8Array } | null = null;
+
+/** Grid of 40 m cells that hold (mark) or touch (near) a drivable road, for the map overlay. */
+export function drivableCells(): { cell: number; n: number; bound: number; mark: Uint8Array; near: Uint8Array } | null {
+  if (!driveCells) drivableCoverage();
+  return driveCells;
+}
+
+/** How much of inner London the loaded street network lets you drive. Cached after the first call. */
+export function drivableCoverage(): DrivableCoverage {
+  if (driveCover) return driveCover;
+  const B = LONDON_BOUND;
+  const cell = 40;
+  const n = Math.ceil((2 * B) / cell);
+  const mark = new Uint8Array(n * n);
+  let len = 0;
+  const names = new Set<string>();
+  for (const c of chains) {
+    if (c.cls > 6) continue; // footways are not drivable
+    len += c.len;
+    if (c.name) names.add(c.name);
+    for (const p of c.pts) {
+      const ix = Math.floor((p.x + B) / cell);
+      const iz = Math.floor((p.z + B) / cell);
+      if (ix < 0 || iz < 0 || ix >= n || iz >= n) continue;
+      mark[iz * n + ix] = 1;
+    }
+  }
+  // dilate once: a cell counts as served when it holds a road or touches one (about 60 m reach)
+  const near = new Uint8Array(n * n);
+  for (let z = 0; z < n; z++) {
+    for (let x = 0; x < n; x++) {
+      if (!mark[z * n + x]) continue;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, zz = z + dz;
+        if (xx < 0 || zz < 0 || xx >= n || zz >= n) continue;
+        near[zz * n + xx] = 1;
+      }
+    }
+  }
+  let cellsRoad = 0, cellsNear = 0;
+  for (let i = 0; i < n * n; i++) {
+    if (mark[i]) cellsRoad++;
+    if (near[i]) cellsNear++;
+  }
+  driveCells = { cell, n, bound: B, mark, near };
+  driveCover = {
+    roadKm: Math.round(len / 100) / 10,
+    streets: names.size,
+    cell,
+    cellsTotal: n * n,
+    cellsRoad,
+    cellsNear,
+    pctRoad: cellsRoad / (n * n),
+    pctNear: cellsNear / (n * n),
+  };
+  return driveCover;
+}
+
 export function mapData(): LondonMapData | null {
   return data;
 }

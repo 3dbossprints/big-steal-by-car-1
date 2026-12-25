@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
-import { DISTRICTS, LANDMARKS, LONDON_BOUND, coveredArea, districtAt, project, roadWayCount, streetNameAt } from '../game/londonGeo';
+import { DISTRICTS, LANDMARKS, LONDON_BOUND, coveredArea, districtAt, drivableCells, drivableCoverage, project, roadWayCount, streetNameAt } from '../game/londonGeo';
 import { drawLondonBase, LONDON_EXTENT } from '../game/londonMapDraw';
 
 interface Props {
@@ -94,6 +94,10 @@ export default function CityMap({ game }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
+  // Pass 11: subtle drivable road-cell overlay (40 m cells, drawn under the roads).
+  const [showRoads, setShowRoads] = useState(true);
+  const showRoadsRef = useRef(true);
+  const cov = drivableCoverage();
   const [hover, setHover] = useState<{ x: number; z: number; where: string } | null>(null);
   const [info, setInfo] = useState<{ route: number | null; district: string; clock: string; owned: number }>({
     route: null,
@@ -140,7 +144,7 @@ export default function CityMap({ game }: Props) {
     const cullHalf = Math.max(w, h) / 2 / scale + 30;
     const cull = { minX: centerX - cullHalf, maxX: centerX + cullHalf, minZ: centerZ - cullHalf, maxZ: centerZ + cullHalf };
 
-    const baseKey = `${w}x${h}@${dpr}|${z.toFixed(3)}|${centerX.toFixed(1)}|${centerZ.toFixed(1)}`;
+    const baseKey = `${w}x${h}@${dpr}|${z.toFixed(3)}|${centerX.toFixed(1)}|${centerZ.toFixed(1)}|r${showRoadsRef.current ? 1 : 0}`;
     const cache = baseRef.current;
     if (cache.key === baseKey && cache.cv) {
       g.drawImage(cache.cv, 0, 0, w, h);
@@ -161,6 +165,36 @@ export default function CityMap({ game }: Props) {
         bg.addColorStop(1, '#080e1a');
         gb.fillStyle = bg;
         gb.fillRect(0, 0, w, h);
+
+        // Driveable-London cells: faint blue where a road is within about 60 m, warm amber on road cells.
+        if (showRoadsRef.current) {
+          const dc = drivableCells();
+          if (dc) {
+            const cs = dc.cell;
+            const B = dc.bound;
+            const ix0 = Math.max(0, Math.floor((cull.minX + B) / cs));
+            const ix1 = Math.min(dc.n - 1, Math.floor((cull.maxX + B) / cs));
+            const iz0 = Math.max(0, Math.floor((cull.minZ + B) / cs));
+            const iz1 = Math.min(dc.n - 1, Math.floor((cull.maxZ + B) / cs));
+            for (let pass = 0; pass < 2; pass++) {
+              gb.fillStyle = pass === 0 ? 'rgba(96, 170, 255, 0.075)' : 'rgba(255, 190, 70, 0.15)';
+              for (let iz = iz0; iz <= iz1; iz++) {
+                for (let ix = ix0; ix <= ix1; ix++) {
+                  const i = iz * dc.n + ix;
+                  const has = dc.mark[i] === 1;
+                  if (pass === 0 ? !dc.near[i] || has : !has) continue;
+                  const wx0 = ix * cs - B;
+                  const wx1 = wx0 + cs;
+                  const wz0 = iz * cs - B;
+                  const wz1 = wz0 + cs;
+                  const xa = Math.min(sx(wx0), sx(wx1));
+                  const ya = Math.min(sy(wz0), sy(wz1));
+                  gb.fillRect(xa, ya, Math.abs(sx(wx1) - sx(wx0)) + 0.5, Math.abs(sy(wz1) - sy(wz0)) + 0.5);
+                }
+              }
+            }
+          }
+        }
 
         // soft outer glow outside the M25 ring
         gb.strokeStyle = 'rgba(90,120,200,0.10)';
@@ -489,6 +523,13 @@ export default function CityMap({ game }: Props) {
     draw();
   };
 
+  const toggleRoads = () => {
+    const next = !showRoads;
+    showRoadsRef.current = next;
+    setShowRoads(next);
+    draw();
+  };
+
   const clear = () => {
     game.clearRoute();
     const s = game.mapSnapshot ? game.mapSnapshot() : null;
@@ -532,7 +573,34 @@ export default function CityMap({ game }: Props) {
           <span><i style={{ background: '#f4e04d' }} /> Property</span>
           <span><i style={{ background: '#2fe37a' }} /> GUNS</span>
           <span><i style={{ background: '#3b82ff' }} /> Police</span>
+          <span><i style={{ background: 'rgba(255,190,70,0.55)' }} /> Drivable cells</span>
           <span><i style={{ background: 'transparent', outline: '2px dashed #ffd166', outlineOffset: -1 }} /> Full street zone</span>
+        </div>
+        <div className="citymap-coverage">
+          <div className="cov-head">
+            <span className="cov-title">Driveable London</span>
+            <button type="button" className={`cov-toggle ${showRoads ? 'on' : ''}`} onClick={toggleRoads} aria-pressed={showRoads}>
+              {showRoads ? 'Road cells on' : 'Road cells off'}
+            </button>
+          </div>
+          <div className="cov-grid">
+            <div>
+              <b>{cov.roadKm.toLocaleString('en-GB')} km</b>
+              <span>Roads you can drive</span>
+            </div>
+            <div>
+              <b>{cov.streets.toLocaleString('en-GB')}</b>
+              <span>Named streets</span>
+            </div>
+            <div>
+              <b>{Math.round(cov.pctNear * 100)}%</b>
+              <span>Inner London within 60 m of a road</span>
+            </div>
+            <div>
+              <b>{Math.round(cov.pctRoad * 100)}%</b>
+              <span>Cells with a road in them</span>
+            </div>
+          </div>
         </div>
         {info.route != null && <div className="citymap-route-chip">Route · {info.route} m · click the map to move it</div>}
         {hover && (
@@ -543,7 +611,7 @@ export default function CityMap({ game }: Props) {
         )}
       </div>
       <div className="citymap-foot">
-        Click anywhere on the map to plot a road-following GPS route over real London streets. The pink line also shows on the minimap and as chevrons on the road in the world.
+        Click anywhere on the map to plot a road-following GPS route over real London streets. The pink line also shows on the minimap and as chevrons on the road in the world. The amber and blue blocks show the driveable street grid: {cov.roadKm.toLocaleString('en-GB')} km of road across {cov.streets.toLocaleString('en-GB')} named streets, with {Math.round(cov.pctNear * 100)}% of inner London within 60 m of a road.
         {info.owned > 0 ? ` You own ${info.owned} propert${info.owned === 1 ? 'y' : 'ies'} paying rent.` : ''} Full street network: {coveredArea().km2} km² of inner London with {roadWayCount().toLocaleString('en-GB')} OSM road ways; A roads, motorways and the M25 run out to the ring. Map data © OpenStreetMap contributors (ODbL).
       </div>
     </div>

@@ -22,7 +22,8 @@ export const PALETTE = {
   pavement: '#d9d5cb',
   embankment: '#a49f94',
   path: '#c9bfae',
-  land: '#73806c',
+  // pass 11: urban land reads as warm London paving / roof-scape, not a pale field. Greens live in park/grass keys.
+  land: '#8a8172',
   country: '#4f7643',
   grass: '#6f9a55',
   brick: '#8a4a36',
@@ -126,6 +127,11 @@ export function applyStyleLock(L: Record<string, any>): void {
   lock(L.shopA, 'paint');
   lock(L.shopB, 'paint');
   lock(L.shopC, 'paint');
+  lock(L.shopD, 'paint');
+  lock(L.shopE, 'paint');
+  lock(L.shopF, 'paint');
+  lock(L.shopG, 'paint');
+  lock(L.shopH, 'paint');
   lock(L.white, 'paint');
   lock(L.propAtlas, 'paint');
 }

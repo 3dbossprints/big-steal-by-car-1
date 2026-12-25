@@ -3,7 +3,7 @@ import type { VoiceStatus } from './voice';
 
 export type MissionKind = 'delivery' | 'theft' | 'race' | 'getaway' | 'robbery' | 'hit';
 
-export type WeaponId = 'fists' | 'pistol' | 'smg' | 'rifle';
+export type WeaponId = 'fists' | 'pistol' | 'smg' | 'rifle' | 'shotgun';
 
 export interface WeaponSlotView {
   id: WeaponId;
@@ -97,6 +97,9 @@ export interface SaveData {
   ammo?: Partial<Record<WeaponId, { clip: number; reserve: number; owned?: boolean }>>;
   ownedVehicles?: string[];
   properties?: string[];
+  /** Pass 11: performance upgrades bought at the garage, and the home property id. */
+  upgrades?: string[];
+  home?: string | null;
   route?: { x: number; z: number } | null;
 }
 
@@ -170,6 +173,13 @@ export interface HudState {
   radio: RadioInfo;
   ownedVehicles: string[];
   ownedProperties: string[];
+  /** Pass 11: wanted ladder step name, district banner, upgrades, home, travel fade, boat mode and max health. */
+  wantedLabel: string;
+  districtBlurb: string;
+  banner: { name: string; blurb: string; n: number } | null;
+  travelFx: number;
+  ownedUpgrades: string[];
+  home: string | null;
 }
 
 export const DEFAULT_STATS: Stats = { missions: 0, stolen: 0, distance: 0, bestWanted: 0, races: 0, busted: 0, kills: 0 };
