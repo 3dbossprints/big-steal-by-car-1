@@ -43,6 +43,7 @@ import { GameExtras2, type GameExtras2Shape } from './gameExtras2';
 import { GameExtras3, type GameExtras3Shape } from './gameExtras3';
 import { GameExtras4, type GameExtras4Shape } from './gameExtras4';
 import { GameExtras5, type GameExtras5Shape } from './gameExtras5';
+import { GameExtras6, type GameExtras6Shape } from './gameExtras6';
 import { GameIntro } from './intro';
 import { localAssetList, preloadFiles } from './preload';
 import type { LoadInfo } from './types';
@@ -482,6 +483,7 @@ export class Game implements MissionHost {
     this.loadInfo.label = 'Ready';
     this.lastT = performance.now();
     this.initAiNpc();
+    this.initPass10();
     this.autoAssign();
     this.pushHud(true);
   }
@@ -824,5 +826,5 @@ export class Game implements MissionHost {
   private ambientAcc = 0;
 }
 
-export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape, GamePoliceShape, GameExtras4Shape, GameExtras5Shape {}
-Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3, GamePolice, GameExtras4, GameExtras5, GameIntro);
+export interface Game extends GameExtrasShape, GameExtras2Shape, GameExtras3Shape, GamePoliceShape, GameExtras4Shape, GameExtras5Shape, GameExtras6Shape {}
+Object.assign(Game.prototype, GameExtras, GameExtras2, GameExtras3, GamePolice, GameExtras4, GameExtras5, GameExtras6, GameIntro);

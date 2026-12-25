@@ -29,6 +29,8 @@ import { setEnvRain } from './env';
 import { buildLondonLandmarks, buildLondonStreetKit } from './londonLandmarks';
 import { roadTexture, facadeTexture, shopTexture } from './londonTextures';
 import type { FacadeStyle } from './londonTextures';
+import { applyStyleLock, PALETTE, stylePalette, STYLE_LOCK } from './styleLock';
+import { assembleChunkProps, PROP_SWATCHES, ATLAS_COLS, ATLAS_ROWS, type PropPlacement } from './cityAssembly';
 
 const WALL_TEX_W = 11; // world units covered by one facade texture repeat
 const WALL_TEX_H = 12;
@@ -412,8 +414,8 @@ export const LondonCity = {
     L.pavement = std('ldPavement', this.roadTex.sidewalk, [0.88, 0.86, 0.82], 0.2, 44, true);
     L.embank = std('ldEmbank', this.roadTex.sidewalk, [0.62, 0.6, 0.56], 0.22, 40, true);
     L.grass = std('ldGrass', grassTexture(s), [0.86, 0.95, 0.82], 0.04, 12, true);
-    L.land = std('ldLand', null, [0.36, 0.4, 0.34], 0.02, 10, false);
-    L.country = std('ldCountry', null, [0.25, 0.37, 0.21], 0.02, 10, false);
+    L.land = std('ldLand', null, stylePalette('land', 'ground'), 0.02, 10, false);
+    L.country = std('ldCountry', null, stylePalette('country', 'ground'), 0.02, 10, false);
     // high quality: facade and shopfront canvases are drawn at double resolution (4x the pixels)
     const hq = quality === 'high';
     L.brick = std('ldBrick', facadeTexture(s, 'brick', hq), [1, 1, 1], 0.16, 24, false);
@@ -425,15 +427,38 @@ export const LondonCity = {
     L.shopA = std('ldShopA', shopTexture(s, 0, hq), [1, 1, 1], 0.3, 50, false);
     L.shopB = std('ldShopB', shopTexture(s, 1, hq), [1, 1, 1], 0.3, 50, false);
     L.shopC = std('ldShopC', shopTexture(s, 2, hq), [1, 1, 1], 0.3, 50, false);
-    // pass 9: service alleys (dark tarmac, no markings) and central footways / paths (pale paving)
-    L.roadService = std('ldRoadService', null, [0.2, 0.205, 0.225], 0.24, 44, true);
-    L.path = std('ldPath', null, [0.62, 0.6, 0.56], 0.1, 20, true);
-    L.roofDetail = std('ldRoofDetail', null, [0.5, 0.5, 0.52], 0.24, 36, false);
-    L.roofFlat = std('ldRoofFlat', null, [0.24, 0.25, 0.27], 0.26, 40, false);
-    L.roofSlate = std('ldRoofSlate', null, [0.22, 0.25, 0.31], 0.3, 50, false);
-    L.roofTile = std('ldRoofTile', null, [0.52, 0.27, 0.19], 0.14, 24, false);
-    L.chimney = std('ldChimney', null, [0.42, 0.25, 0.19], 0.1, 16, false);
+    // pass 9: service alleys (dark tarmac, no markings) and central footways / paths (pale paving).
+    // pass 10: plain-colour London surfaces take their colour + roughness from the style lock.
+    L.roadService = std('ldRoadService', null, stylePalette('tarmacService', 'tarmac'), STYLE_LOCK.tarmac.spec, STYLE_LOCK.tarmac.pow, true);
+    L.path = std('ldPath', null, stylePalette('path', 'paving'), 0.1, 20, true);
+    L.roofDetail = std('ldRoofDetail', null, stylePalette('roofDetail', 'roof'), STYLE_LOCK.roof.spec, STYLE_LOCK.roof.pow, false);
+    L.roofFlat = std('ldRoofFlat', null, stylePalette('roofFlat', 'roof'), STYLE_LOCK.roof.spec, STYLE_LOCK.roof.pow, false);
+    L.roofSlate = std('ldRoofSlate', null, stylePalette('roofSlate', 'roof'), STYLE_LOCK.roof.spec, STYLE_LOCK.roof.pow, false);
+    L.roofTile = std('ldRoofTile', null, stylePalette('roofTile', 'roof'), 0.14, 24, false);
+    L.chimney = std('ldChimney', null, stylePalette('chimney', 'masonry'), 0.1, 16, false);
     L.white = std('ldMarkWhite', null, [0.92, 0.92, 0.88], 0.12, 30, true);
+    // pass 10: one palette atlas for streamed street furniture (lamp, bin, bench, post box, phone box, bollard)
+    L.propAtlas = std(
+      'ldPropAtlas',
+      canvasTex(s, 64 * ATLAS_COLS, 64 * ATLAS_ROWS, (g, w, h) => {
+        const cw = w / ATLAS_COLS, ch = h / ATLAS_ROWS;
+        PROP_SWATCHES.forEach((key, i) => {
+          const cx = i % ATLAS_COLS, cy = Math.floor(i / ATLAS_COLS);
+          g.fillStyle = PALETTE[key];
+          g.fillRect(cx * cw, cy * ch, cw, ch);
+          const gr = g.createLinearGradient(0, cy * ch, 0, (cy + 1) * ch);
+          gr.addColorStop(0, 'rgba(255,255,255,0.12)');
+          gr.addColorStop(1, 'rgba(0,0,0,0.22)');
+          g.fillStyle = gr;
+          g.fillRect(cx * cw, cy * ch, cw, ch);
+        });
+      }),
+      [1, 1, 1],
+      0.3,
+      60,
+      false,
+    );
+    applyStyleLock(L);
     L.puddleMat = null;
     L.roadMats = [L.roadStreet, L.roadA, L.roadMotorway];
     // keep the base World materials looking right where legacy code touches them
@@ -743,6 +768,8 @@ export const LondonCity = {
         if (Math.floor(mid.x / CS) === ix && Math.floor(mid.z / CS) === iz) own.push(c);
       }
       if (own.length) this.buildChunkHouses(k, own, meshes);
+      // pass 10: procedural street furniture around this chunk, placed by the assembly rules
+      this.buildChunkProps(k, ix, iz, byCls, majorPav, meshes);
     }
     this._chunkMeshes.set(k, { level, meshes });
   },
@@ -829,9 +856,24 @@ export const LondonCity = {
           const bx = f1x + nx * d / 2, bz = f1z + nz * d / 2;
           if (blockedAt(bx, bz)) continue;
           const f2x = f1x + nx * d, f2z = f1z + nz * d;
+          // pass 10 assembly rule: a house may never stand on another street's carriageway. If any of its
+          // four footprint corners falls inside another road's width, the house is dropped so drivable lanes
+          // and junction mouths stay clear (the kerb strip and the junction sightline itself are kept by
+          // the pavement build and by the street-furniture rules).
+          const cx0 = f1x - ax * w / 2, cz0 = f1z - az * w / 2;
+          const cx1 = f1x + ax * w / 2, cz1 = f1z + az * w / 2;
+          let onLane = false;
+          for (const [qx, qz] of [[cx0, cz0], [cx1, cz1], [f2x + ax * w / 2, f2z + az * w / 2], [f2x - ax * w / 2, f2z - az * w / 2], [bx, bz]]) {
+            const hit = nearestRoad(qx, qz, 6, 8);
+            if (hit && hit.chain !== c && hit.dist < hit.chain.w / 2 - 0.15) {
+              onLane = true;
+              break;
+            }
+          }
+          if (onLane) continue;
           // corners: front-left, front-right, back-right, back-left (looking from the street)
-          const c0x = f1x - ax * w / 2, c0z = f1z - az * w / 2;
-          const c1x = f1x + ax * w / 2, c1z = f1z + az * w / 2;
+          const c0x = cx0, c0z = cz0;
+          const c1x = cx1, c1z = cz1;
           const c2x = f2x + ax * w / 2, c2z = f2z + az * w / 2;
           const c3x = f2x - ax * w / 2, c3z = f2z - az * w / 2;
           wallQuad(gW, c0x, c0z, c1x, c1z, h, -nx, -nz, 0);
@@ -861,9 +903,113 @@ export const LondonCity = {
       if (mw) meshes.push(mw);
     }
     if (gR.idx.length) {
-      const mr = gR.mesh(`ldChunkRoofs_${k}`, s, (styleSeed & 1) === 1 ? L.roofSlate : L.roofTile, false);
+      // style lock: the roof material follows the wall material (brick -> slate, stucco/stock -> clay tile)
+      const wallMat = walls[Math.abs(styleSeed) % walls.length];
+      const mr = gR.mesh(`ldChunkRoofs_${k}`, s, wallMat === L.brick ? L.roofSlate : L.roofTile, false);
       if (mr) meshes.push(mr);
     }
+  },
+
+  /* ---------- pass 10: procedural street furniture in streamed chunks ---------- */
+
+  /** UV rectangle of one solid swatch in the prop atlas. */
+  _propUv(this: any, sw: number): [number, number, number, number] {
+    const col = sw % ATLAS_COLS;
+    const row = Math.floor(sw / ATLAS_COLS) % ATLAS_ROWS;
+    const padU = 0.006, padV = 0.012;
+    const u0 = col / ATLAS_COLS + padU, u1 = (col + 1) / ATLAS_COLS - padU;
+    const v1 = 1 - row / ATLAS_ROWS - padV, v0 = 1 - (row + 1) / ATLAS_ROWS + padV;
+    return [u0, v0, u1, v1];
+  },
+
+  /** Add one rotated box (5 faces, all mapped to one atlas swatch) to a Geo. */
+  _propBox(g: Geo, cx: number, cz: number, y0: number, w: number, h: number, d: number, yaw: number, sw: number, ox = 0, oz = 0) {
+    const sn = Math.sin(yaw), cs = Math.cos(yaw);
+    const px = cx + cs * ox + sn * oz;
+    const pz = cz - sn * ox + cs * oz;
+    const axx = sn, axz = cs; // local +Z
+    const bxx = cs, bxz = -sn; // local +X
+    const hw = w / 2, hd = d / 2, y1 = y0 + h;
+    const P = (lx: number, lz: number, y: number): V3 => [px + bxx * lx + axx * lz, y, pz + bxz * lx + axz * lz];
+    const [u0, v0, u1, v1] = this._propUv(sw);
+    const uv: [number, number, number, number, number, number, number, number] = [u0, v0, u1, v0, u1, v1, u0, v1];
+    g.addQuad(P(-hw, hd, y0), P(hw, hd, y0), P(hw, hd, y1), P(-hw, hd, y1), uv, [axx, 0, axz]);
+    g.addQuad(P(hw, -hd, y0), P(-hw, -hd, y0), P(-hw, -hd, y1), P(hw, -hd, y1), uv, [-axx, 0, -axz]);
+    g.addQuad(P(hw, hd, y0), P(hw, -hd, y0), P(hw, -hd, y1), P(hw, hd, y1), uv, [bxx, 0, bxz]);
+    g.addQuad(P(-hw, -hd, y0), P(-hw, hd, y0), P(-hw, hd, y1), P(-hw, -hd, y1), uv, [-bxx, 0, -bxz]);
+    g.addQuad(P(-hw, hd, y1), P(hw, hd, y1), P(hw, -hd, y1), P(-hw, -hd, y1), [u0, v0, u1, v0, u1, v1, u0, v1], [0, 1, 0]);
+  },
+
+  /** 0 cast iron, 1 cream paint, 2 green paint, 3 red paint, 4 wood, 5 yellow, 6 blue, 7 dark glass */
+  _addPropGeo(this: any, g: Geo, p: PropPlacement) {
+    const yaw = p.yaw;
+    const B = (y0: number, w: number, h: number, d: number, sw: number, ox = 0, oz = 0) => this._propBox(g, p.x, p.z, y0, w, h, d, yaw, sw, ox, oz);
+    switch (p.kind) {
+      case 'lamp':
+        B(0, 0.36, 0.5, 0.36, 0); // base
+        B(0.5, 0.15, 4.9, 0.15, 0); // pole
+        B(5.3, 0.12, 0.12, 1.4, 0, 0, 0.65); // arm over the carriageway
+        B(5.16, 0.38, 0.16, 0.3, 1, 0, 1.28); // lamp head
+        break;
+      case 'bin':
+        B(0, 0.56, 0.9, 0.56, 2);
+        B(0.86, 0.62, 0.08, 0.62, 0);
+        break;
+      case 'bench':
+        B(0.44, 1.8, 0.08, 0.44, 4);
+        B(0.52, 1.8, 0.42, 0.07, 4, 0, -0.2);
+        B(0, 0.08, 0.44, 0.4, 0, -0.78, 0);
+        B(0, 0.08, 0.44, 0.4, 0, 0.78, 0);
+        break;
+      case 'postbox':
+        B(0, 0.52, 1.22, 0.52, 3);
+        B(1.2, 0.6, 0.12, 0.6, 0);
+        break;
+      case 'phonebox':
+        B(0, 1.04, 0.94, 1.04, 3);
+        B(0.94, 0.94, 1.02, 0.94, 7);
+        B(1.96, 1.14, 0.2, 1.14, 3);
+        B(2.16, 0.66, 0.12, 0.12, 1, 0, 0.5);
+        break;
+      case 'bollard':
+      default:
+        B(0, 0.15, 0.9, 0.15, 0);
+        B(0.66, 0.17, 0.1, 0.17, 1);
+        break;
+    }
+  },
+
+  buildChunkProps(this: any, k: string, ix: number, iz: number, byCls: RoadChain[][], majorPav: RoadChain[], meshes: any[]) {
+    const s = this.scene;
+    const L = this.lon;
+    if (!L.propAtlas) return;
+    const chains = byCls[4].concat(byCls[5], majorPav);
+    if (!chains.length) return;
+    const th = this._thames;
+    const placements = assembleChunkProps({
+      chains,
+      nearRoad: (x, z) => {
+        const h = nearestRoad(x, z, 5, 9);
+        return h ? { dist: h.dist, w: h.chain.w, cls: h.cls, ci: h.ci, chain: h.chain } : null;
+      },
+      blocked: (x, z, r) => this.blocked(x, z, r) || th.near(x, z, 14) < 10,
+      riverNear: (x, z, r) => th.near(x, z, r),
+      ix,
+      iz,
+      cs: this._chunkCS || 90,
+      quality: this._roadQ === 'high' ? 'high' : 'low',
+    });
+    if (!placements.length) return;
+    const g = new Geo();
+    for (const p of placements) this._addPropGeo(g, p);
+    const m = g.mesh(`ldChunkProps_${k}`, s, L.propAtlas, false);
+    if (m) meshes.push(m);
+    // remember totals and a few placements for the debug / test view
+    this._propTotal = (this._propTotal || 0) + placements.length;
+    const byKind: Record<string, number> = this._propByKind || (this._propByKind = {});
+    for (const p of placements) byKind[p.kind] = (byKind[p.kind] || 0) + 1;
+    if (!this._propSample) this._propSample = [];
+    for (const p of placements) if (this._propSample.length < 12) this._propSample.push({ ...p });
   },
 
   /* ---------- buildings ---------- */

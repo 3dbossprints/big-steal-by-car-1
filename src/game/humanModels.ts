@@ -321,7 +321,7 @@ function flinchOverlay(h: any, k: number): void {
 }
 
 export function poseModelHuman(h: any, phase: number, amount: number, run = false): void {
-  if (!h.mixer) return;
+  if (!h.mixer || h._animSkip) return;
   if (h.aiming) {
     h.mixer.update(1 / 60);
     h.model?.updateMatrixWorld(true);
@@ -339,7 +339,7 @@ export function poseModelHuman(h: any, phase: number, amount: number, run = fals
 }
 
 export function poseAimModelHuman(h: any, aim: boolean, armed = true): void {
-  if (!h.mixer) return;
+  if (!h.mixer || h._animSkip) return;
   if (aim && armed) {
     h.aiming = true;
     if (h.cur !== 'idle' && h.cur !== 'walk' && h.cur !== 'run') play(h, 'idle');
@@ -354,13 +354,13 @@ export function poseAimModelHuman(h: any, aim: boolean, armed = true): void {
 }
 
 export function posePunchModelHuman(h: any, t: number): void {
-  if (!h.mixer) return;
+  if (!h.mixer || h._animSkip) return;
   if (t <= 0.02 || h.cur !== 'punch') play(h, 'punch', true);
   h.mixer.update(1 / 60);
 }
 
 export function poseFightModelHuman(h: any): void {
-  if (!h.mixer) return;
+  if (!h.mixer || h._animSkip) return;
   h.aiming = true;
   if (h.cur !== 'idle' && h.cur !== 'walk' && h.cur !== 'run') play(h, 'idle');
   h.mixer.update(1 / 60);
@@ -370,7 +370,7 @@ export function poseFightModelHuman(h: any): void {
 
 /** Overlay a hit flinch on top of the current clip. k = 1 at impact, fading to 0. */
 export function applyFlinchModelHuman(h: any, k: number): void {
-  if (!h.mixer) return;
+  if (!h.mixer || h._animSkip) return;
   h.mixer.update(1 / 60);
   if (k > 0.05) {
     h.model?.updateMatrixWorld(true);

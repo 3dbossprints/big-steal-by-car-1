@@ -2,7 +2,8 @@
  * turn at junctions, stop at red lights and behind other cars, and are recycled near the player. */
 import { clamp, wrapAngle } from './constants';
 import type { Car, CarInput } from './car';
-import { chainPointAt, graphNeighbours, randomRoadSpot, roadChains, signalNode } from './londonGeo';
+import { chainPointAt, graphNeighbours, nearestRoad, posOnChain, randomRoadSpot, roadChains, signalNode } from './londonGeo';
+import type { NavGrid } from './nav';
 
 export const DIRS: [number, number][] = [
   [0, 1],
@@ -19,6 +20,8 @@ export interface AiContext {
   pz: number;
   dt: number;
   time: number;
+  /** Pass 10: navigation grid used to detour around wrecks and roadblocks. */
+  nav?: NavGrid | null;
 }
 
 /** Pure-pursuit steering toward a point with a target speed. */
@@ -79,6 +82,11 @@ export function placeTrafficCar(car: Car, rng: { next: () => number; range: (a: 
     car.ring = false;
     car.rampSide = -1;
     car.ai = 'traffic';
+    car.aiDetour = null;
+    car.aiDetourI = 0;
+    car.aiDetourT = 0;
+    car.aiBlockedT = 0;
+    car.aiDetourFor = null;
     car.place(p.x + lx * lane, p.z + lz * lane, yaw);
     return true;
   }
@@ -139,6 +147,31 @@ export function driveTraffic(car: Car, ctx: AiContext): CarInput {
   }
   let st = car._lon as LonCar;
   let c = chains[st.ci];
+  // pass 10: drive a nav-grid detour around a wreck, roadblock or stopped car, then rejoin the lane graph
+  if (car.aiDetour && car.aiDetour.length) {
+    let wp = car.aiDetour[car.aiDetourI] ?? null;
+    while (wp && Math.hypot(wp.x - car.x, wp.z - car.z) < 4.2) {
+      car.aiDetourI++;
+      wp = car.aiDetour[car.aiDetourI] ?? null;
+    }
+    if (wp) {
+      const inp = aiDriveTo(car, wp.x, wp.z, 8.8, false, 2.2);
+      car.aiStuck = Math.max(0, car.aiStuck - dt * 2);
+      return { throttle: Math.max(-0.6, inp.throttle), steer: inp.steer, handbrake: false };
+    }
+    car.aiDetour = null;
+    car.aiDetourFor = null;
+    const back = nearestRoad(car.x, car.z, 5, 48);
+    if (back && chains[back.ci]) {
+      const arcBack = posOnChain(back.chain, back.si, back.t);
+      const dir: 1 | -1 = arcBack <= back.chain.len / 2 ? 1 : -1;
+      car._lon = { ci: back.ci, dir, s: dir === 1 ? arcBack : back.chain.len - arcBack, lane: laneOffset(back.chain), slow: 0.4 } as LonCar;
+      car.ai = 'traffic';
+    } else {
+      placeTrafficCar(car, ctx.rng as any, ctx.px, ctx.pz, 45, 150);
+    }
+    return { throttle: 0.25, steer: 0, handbrake: false };
+  }
   const prevVf = car.vf;
   st.s += prevVf * dt;
 
@@ -209,9 +242,10 @@ export function driveTraffic(car: Car, ctx: AiContext): CarInput {
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
   const rgx = Math.cos(car.yaw), rgz = -Math.sin(car.yaw);
   let obs = 99;
+  let obsBlocking: 'wreck' | 'roadblock' | 'car' | null = null;
   for (let i = 0; i < ctx.cars.length; i++) {
     const o = ctx.cars[i];
-    if (o === car || o.wrecked) continue;
+    if (o === car) continue;
     const ox = o.x - car.x;
     const oz = o.z - car.z;
     if (Math.abs(ox) > 17 || Math.abs(oz) > 17) continue;
@@ -219,9 +253,46 @@ export function driveTraffic(car: Car, ctx: AiContext): CarInput {
     if (fwd < 0.5 || fwd > 16) continue;
     const lat = Math.abs(ox * rgx + oz * rgz);
     if (lat > 2.9) continue;
-    if (fwd < obs) obs = fwd;
+    if (fwd < obs) {
+      obs = fwd;
+      if (o.wrecked) obsBlocking = 'wreck';
+      else if (o.isPlayer || o.role === 'police' || o.role === 'mission' || o.role === 'rival' || (o.ai !== 'traffic' && Math.abs(o.vf) < 1.5)) obsBlocking = 'roadblock';
+      else if (o.ai === 'traffic' && Math.abs(o.vf) < 0.6) obsBlocking = 'car';
+      else obsBlocking = null;
+    }
   }
   if (obs < 15) desired = Math.min(desired, Math.max(0, (obs - 5.6) * 1.9));
+  // pass 10: held up by a wreck, roadblock or stopped car -> plan an A* detour and go around it
+  car.aiDetourT = Math.max(0, car.aiDetourT - dt);
+  if (obsBlocking && obs < 8.4 && Math.abs(car.vf) < 1.6) car.aiBlockedT += dt;
+  else car.aiBlockedT = Math.max(0, car.aiBlockedT - dt * 2);
+  const holdFor = obsBlocking === 'car' ? 2.6 : 0.9;
+  if (obsBlocking && car.aiBlockedT > holdFor && car.aiDetourT <= 0 && ctx.nav && ctx.nav.ready && ctx.nav.canSearch(3)) {
+    let goalArc = Math.min(c.len, arc + 30);
+    let gp = chainPointAt(c, goalArc);
+    let gx = gp.x + lx * st.lane;
+    let gz = gp.z + lz * st.lane;
+    if (goalArc - arc < 14) {
+      const gp2 = chainPointAt(c, arc);
+      gx = gp2.x + dxh * 30 + lx * st.lane;
+      gz = gp2.z + dzh * 30 + lz * st.lane;
+    }
+    const path = ctx.nav.search(car.x, car.z, gx, gz, { car: true, maxExpand: 2600 });
+    car.aiBlockedT = 0;
+    if (path && path.length >= 1) {
+      // a one-point path means the straight line to the goal is clear: drive that heading past the obstacle.
+      // skip waypoints that sit inside the obstacle right in front of the bumper
+      while (path.length > 2 && Math.hypot(path[0].x - car.x, path[0].z - car.z) < 5.5) path.shift();
+      car.aiDetour = path;
+      car.aiDetourI = 0;
+      car.aiDetourT = 5.5;
+      car.aiDetourFor = obsBlocking;
+      car.aiStuck = 0;
+      car.aiHorn = Math.max(car.aiHorn, 0.35);
+    } else {
+      car.aiDetourT = 2.2;
+    }
+  }
   if (car.vf < 0 && desired >= 0) desired = Math.max(desired, 3.5);
   if (remaining < 3.5) desired = Math.min(desired, 6);
 
@@ -242,6 +313,8 @@ export function driveTraffic(car: Car, ctx: AiContext): CarInput {
   }
   if (car.aiStuck > 9) {
     car.aiStuck = 0;
+    car.aiDetour = null;
+    car.aiDetourFor = null;
     placeTrafficCar(car, ctx.rng as any, ctx.px, ctx.pz, 45, 150);
     return { throttle: 0, steer: 0, handbrake: true };
   }
