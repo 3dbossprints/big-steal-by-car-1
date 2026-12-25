@@ -11,9 +11,12 @@ import {
   FALLBACK_MAP,
   PROPERTIES,
   RENT_INTERVAL,
+  TRAVEL_HUBS,
+  UPGRADES,
   VEHICLE_SHOP,
   computeRoadRoute,
   routeLength,
+  travelFee,
   type CityMapData,
 } from './catalog';
 import type { RadioInfo } from './types';
@@ -32,6 +35,11 @@ export const GameExtras5 = {
   async pass6Init(this: any) {
     this.ownedVehicles = [] as string[];
     this.ownedProperties = [] as string[];
+    // Pass 11: garage upgrades, home property and cab fast-travel state
+    this.ownedUpgrades = [] as string[];
+    this.homeId = null as string | null;
+    this.travelFx = 0;
+    this.pendingTravel = null as RoutePoint | null;
     this.routeTarget = null as RoutePoint | null;
     this.routePts = [] as RoutePoint[];
     this.routeMesh = null as Mesh | null;
@@ -233,8 +241,105 @@ export const GameExtras5 = {
     return sum;
   },
 
+  /* ------------------------------------------------------------------ */
+  /* Pass 11: upgrades, home property, cab fast travel                   */
+  /* ------------------------------------------------------------------ */
+
+  hasUpgrade(this: any, id: string): boolean {
+    return (this.ownedUpgrades || []).includes(id);
+  },
+
+  /** Buy a performance upgrade at the garage (Upgrades tab on the phone). */
+  buyUpgrade(this: any, id: string): boolean {
+    const offer = UPGRADES.find((u) => u.id === id);
+    if (!offer) return false;
+    if (this.hasUpgrade(id)) {
+      this.toast('That upgrade is already fitted', 'info');
+      return false;
+    }
+    if (this.money < offer.price) {
+      this.audio.fail();
+      this.toast(`Not enough cash for ${offer.name}`, 'bad');
+      return false;
+    }
+    this.money -= offer.price;
+    this.ownedUpgrades = [...(this.ownedUpgrades || []), id];
+    if (id === 'kevlar') this.armour = Math.max(this.armour, 50);
+    this.audio.cash();
+    this.toast(`${offer.name} fitted`, 'good');
+    this.hudDirty = true;
+    this.saveNow(true);
+    this.pushHud(true);
+    return true;
+  },
+
+  /** Set an owned property as home: you respawn there after a wasted or busted screen. */
+  claimHome(this: any, propId: string): boolean {
+    if (!(this.ownedProperties || []).includes(propId)) return false;
+    const prop = PROPERTIES.find((p) => p.id === propId);
+    if (!prop) return false;
+    this.homeId = propId;
+    this.audio.click();
+    this.toast(`Home set: ${prop.name}. You respawn here.`, 'good');
+    this.hudDirty = true;
+    this.saveNow(true);
+    this.pushHud(true);
+    return true;
+  },
+
+  /** Cab fast travel: pay the fare, fade out, arrive on the nearest road to a London hub, fade back in. */
+  fastTravel(this: any, hubId: string): boolean {
+    if (!this.ready) return false;
+    const hub = TRAVEL_HUBS.find((h) => h.id === hubId);
+    if (!hub) return false;
+    if (this.missions && this.missions.active) {
+      this.toast('Finish the job first, then call a cab', 'info');
+      return false;
+    }
+    const fee = travelFee(this.px(), this.pz(), hub.x, hub.z);
+    if (this.money < fee) {
+      this.audio.fail();
+      this.toast(`Cab fare is $${fee} — not enough cash`, 'bad');
+      return false;
+    }
+    // drop the player on a kerb-side street spot near the hub (not right on top of the landmark plinth)
+    const sp = randomRoadSpot(this.rng, hub.x, hub.z, 14, 60, 4) || nearestRoad(hub.x, hub.z, 6, 80) || nearestRoad(hub.x, hub.z, 6, 160);
+    const tx = sp ? sp.x : hub.x;
+    const tz = sp ? sp.z : hub.z;
+    this.money -= fee;
+    this.travelFx = 1;
+    this.pendingTravel = { x: tx, z: tz };
+    if (this.screen !== 'playing' && this.screen !== 'intro' && this.screen !== 'title') this.screen = 'playing';
+    this.input.requestLock();
+    this.audio.resume();
+    this.toast(`Cab to ${hub.name} · $${fee}`, 'info');
+    this.hudDirty = true;
+    this.saveNow(true);
+    this.pushHud(true);
+    return true;
+  },
+
   /** Rent and route tick, called every simulated frame while playing. */
   pass6Tick(this: any, dt: number) {
+    // pass 11: cab ride fade — teleport at the darkest point of the fade, then fade back in
+    if (this.travelFx > 0) {
+      const prev = this.travelFx;
+      this.travelFx = Math.max(0, prev - dt * 1.4);
+      if (this.pendingTravel && prev > 0.5 && this.travelFx <= 0.5) {
+        const to = this.pendingTravel;
+        if (this.carObj) this.exitCar();
+        const gy = this.world.groundY ? this.world.groundY(to.x, to.z) : 0;
+        this.player.place(to.x, to.z, 0.6);
+        this.player.y = gy;
+        this.camYaw = 0.6;
+        this.camOrbit = 0;
+        this.camPitch = 0.24;
+        this.camPos.set(to.x - Math.sin(this.camYaw) * 5.4, gy + 2.7, to.z - Math.cos(this.camYaw) * 5.4);
+        this.camTarget.set(to.x, gy + 1.6, to.z);
+        this.pendingTravel = null;
+      }
+      this.hudDirty = true;
+    }
     const owned = (this.ownedProperties as string[]).length;
     if (owned > 0) {
       this.rentAcc = (this.rentAcc || 0) + dt;
@@ -419,6 +524,9 @@ export const GameExtras5 = {
       ownedProperties: [...(this.ownedProperties || [])],
       rent: this.rentTotalPerTick(),
       rentPaid: this.rentPaid || 0,
+      upgrades: [...(this.ownedUpgrades || [])],
+      home: this.homeId ?? null,
+      travelFx: this.travelFx ?? 0,
       radio: this.radioInfo ? this.radioInfo() : null,
       voice: this.voice ? this.voice.hud() : null,
       voiceStats: this.voice ? { ...this.voice.stats } : null,

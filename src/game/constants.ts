@@ -20,10 +20,12 @@ export const CAR_NAMES: Record<string, string> = {
   sedan: 'Corvair Saloon',
   sports: 'Marlin GT',
   van: 'Thames Van',
+  courier: 'Rush Courier Van',
   taxi: 'London Black Cab',
   suv: 'Chelsea SUV',
   police: 'Met Police Response Car',
   gt: 'Marlin GT "Neon"',
+  exotic: 'Marlin GTX Turbo',
   bus: 'Double-Decker Bus',
   lorry: 'Box Lorry',
 };

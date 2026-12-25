@@ -27,10 +27,11 @@ import {
 import { textureFromCanvas, createPuddleTexture, createLampPoolTexture } from './textures';
 import { setEnvRain } from './env';
 import { buildLondonLandmarks, buildLondonStreetKit } from './londonLandmarks';
-import { roadTexture, facadeTexture, shopTexture } from './londonTextures';
+import { roadTexture, facadeTexture, facadeLitTexture, shopTexture, groundTexture, SHOP_COUNT } from './londonTextures';
 import type { FacadeStyle } from './londonTextures';
-import { applyStyleLock, PALETTE, stylePalette, STYLE_LOCK } from './styleLock';
+import { applyStyleLock, PALETTE, stylePalette, STYLE_LOCK, roofClassForWall } from './styleLock';
 import { assembleChunkProps, PROP_SWATCHES, ATLAS_COLS, ATLAS_ROWS, type PropPlacement } from './cityAssembly';
+import { profileAt, buildStreetRuns, runKerbAt, buildLaneIndex, nearestLane, roadWiden, isTwinRoad, isRoadDebris, hasMarkings, type DistrictProfile, type WallKind, type StreetRun, type LaneIndex } from './districts';
 
 const WALL_TEX_W = 11; // world units covered by one facade texture repeat
 const WALL_TEX_H = 12;
@@ -239,12 +240,12 @@ function makeRiverClip(ways: [number, number][][]): RiverClip {
   };
 }
 
-function ribbonGeo(chains: RoadChain[], y: number, vScale: number, widthDelta = 0, offsetSide = 0, offsetExtra = 0, clip: RiverClip | null = null, avoid: ((mx: number, mz: number, self: RoadChain, tx: number, tz: number) => boolean) | null = null): Geo {
+function ribbonGeo(chains: RoadChain[], y: number, vScale: number, widthDelta = 0, offsetSide = 0, offsetExtra = 0, clip: RiverClip | null = null, avoid: ((mx: number, mz: number, self: RoadChain, tx: number, tz: number) => boolean) | null = null, widenFn: ((c: RoadChain) => number) | null = null): Geo {
   const geo = new Geo();
   for (const c of chains) {
     const pts = c.pts;
     if (pts.length < 2) continue;
-    const hw = c.w / 2 + widthDelta;
+    const hw = c.w / 2 + widthDelta + (widenFn ? widenFn(c) : 0);
     let prevL: V3 | null = null;
     let prevR: V3 | null = null;
     for (let i = 0; i < pts.length; i++) {
@@ -276,6 +277,37 @@ function ribbonGeo(chains: RoadChain[], y: number, vScale: number, widthDelta = 
     }
   }
   return geo;
+}
+
+/** Extra half-width buckets (m) for corridor ribbons: twin ways folded into one clean road. */
+/**
+ * Pass 11 road ribbons: draw only surviving (non-twin) ways, and widen each one so that its ribbon
+ * covers the whole street corridor (all the duplicate ways that were folded into it). Marked
+ * streets and plain leftover lanes are each one merged mesh per chunk (same draw-call count as
+ * before the corridor widen, which is applied per way inside ribbonGeo).
+ */
+function ribbonMeshes(s: any, chains: RoadChain[], y: number, vScale: number, mat: StandardMaterial, name: string, clip: RiverClip | null, plainMat: StandardMaterial | null = null, ownWidth = false): Mesh[] {
+  const out: Mesh[] = [];
+  const marked: RoadChain[] = [];
+  const plain: RoadChain[] = [];
+  for (const c of chains) {
+    if (isRoadDebris(c) || isTwinRoad(c)) continue;
+    // minor streets only get lane markings when they belong to a real street (run >= 16 m);
+    // short leftover lanes are drawn as plain tarmac so junctions stop looking like line confetti
+    if (plainMat && !hasMarkings(c)) plain.push(c);
+    else marked.push(c);
+  }
+  const emit = (list: RoadChain[], m: StandardMaterial, suffix: string) => {
+    if (!list.length) return;
+    // pass 11 fix: minor streets keep their own carriageway width (corridor widening turned the dense
+    // old-city map into overlapping tarmac slabs); only trunk/primary/secondary corridors are widened
+    const g = ribbonGeo(list, y, vScale, 0, 0, 0, clip, null, ownWidth ? null : roadWiden);
+    const mesh = g.mesh(name + suffix, s, m, false);
+    if (mesh) out.push(mesh);
+  };
+  emit(marked, mat, '');
+  if (plainMat) emit(plain, plainMat, '_p');
+  return out;
 }
 
 function thamesGeo(ways: { x: number; z: number }[][], y: number, width: number, vScale: number, side = 0, extra = 0): Geo {
@@ -414,19 +446,39 @@ export const LondonCity = {
     L.pavement = std('ldPavement', this.roadTex.sidewalk, [0.88, 0.86, 0.82], 0.2, 44, true);
     L.embank = std('ldEmbank', this.roadTex.sidewalk, [0.62, 0.6, 0.56], 0.22, 40, true);
     L.grass = std('ldGrass', grassTexture(s), [0.86, 0.95, 0.82], 0.04, 12, true);
-    L.land = std('ldLand', null, stylePalette('land', 'ground'), 0.02, 10, false);
+    // pass 11: the urban ground is tiled with warm London paving / setts instead of a flat colour
+    L.land = std('ldLand', groundTexture(s), [1.06, 1.02, 0.96], 0.02, 10, false);
     L.country = std('ldCountry', null, stylePalette('country', 'ground'), 0.02, 10, false);
     // high quality: facade and shopfront canvases are drawn at double resolution (4x the pixels)
     const hq = quality === 'high';
-    L.brick = std('ldBrick', facadeTexture(s, 'brick', hq), [1, 1, 1], 0.16, 24, false);
-    L.stock = std('ldStock', facadeTexture(s, 'stock', hq), [1, 1, 1], 0.16, 24, false);
-    L.stucco = std('ldStucco', facadeTexture(s, 'stucco', hq), [1, 1, 1], 0.2, 26, false);
-    L.glass = std('ldGlass', facadeTexture(s, 'glass', hq), [1, 1, 1], 0.72, 120, false);
-    L.modern = std('ldModern', facadeTexture(s, 'modern', hq), [1, 1, 1], 0.34, 60, false);
-    L.stone = std('ldStone', facadeTexture(s, 'stone', hq), [1, 1, 1], 0.18, 24, false);
-    L.shopA = std('ldShopA', shopTexture(s, 0, hq), [1, 1, 1], 0.3, 50, false);
-    L.shopB = std('ldShopB', shopTexture(s, 1, hq), [1, 1, 1], 0.3, 50, false);
-    L.shopC = std('ldShopC', shopTexture(s, 2, hq), [1, 1, 1], 0.3, 50, false);
+    // Every facade material also gets an emissive night mask (only the lit windows), driven in update()
+    const facadeMat = (name: string, kind: FacadeStyle, spec: number, pow: number): StandardMaterial => {
+      const m = std(name, facadeTexture(s, kind, hq), [1, 1, 1], spec, pow, false);
+      m.emissiveTexture = facadeLitTexture(s, kind, hq);
+      // tiny non-zero base: the material wrapper forces emissive to full white when the colour is 0 and a map exists
+      m.emissiveColor = new Color3(0.02, 0.02, 0.02);
+      return m;
+    };
+    L.brick = facadeMat('ldBrick', 'brick', 0.16, 24);
+    L.stock = facadeMat('ldStock', 'stock', 0.16, 24);
+    L.stucco = facadeMat('ldStucco', 'stucco', 0.2, 26);
+    L.glass = facadeMat('ldGlass', 'glass', 0.72, 120);
+    L.modern = facadeMat('ldModern', 'modern', 0.34, 60);
+    L.stone = facadeMat('ldStone', 'stone', 0.18, 24);
+    // pass 11: facade materials with lit windows (warm living windows) and cool office glass
+    L.winMats = [L.brick, L.stock, L.stucco, L.stone, L.modern];
+    L.coolWinMats = [L.glass];
+    // pass 11: eight original shopfront fascias, each also glows softly at night via its own texture
+    const shopMats: StandardMaterial[] = [];
+    for (let i = 0; i < SHOP_COUNT; i++) {
+      const key = String.fromCharCode(65 + i);
+      const m = std('ldShop' + key, shopTexture(s, i, hq), [1, 1, 1], 0.3, 50, false);
+      m.emissiveTexture = m.diffuseTexture;
+      m.emissiveColor = new Color3(0.03, 0.028, 0.024);
+      L['shop' + key] = m;
+      shopMats.push(m);
+    }
+    L.shopMats = shopMats;
     // pass 9: service alleys (dark tarmac, no markings) and central footways / paths (pale paving).
     // pass 10: plain-colour London surfaces take their colour + roughness from the style lock.
     L.roadService = std('ldRoadService', null, stylePalette('tarmacService', 'tarmac'), STYLE_LOCK.tarmac.spec, STYLE_LOCK.tarmac.pow, true);
@@ -477,17 +529,29 @@ export const LondonCity = {
     const s = this.scene;
     const L = this.lon;
     const country = MeshBuilder.CreateGround('ldCountry', { width: 3400, height: 3400 }, s);
-    country.position.y = -0.08;
+    // pass 11 fix: the distant country ground sits well BELOW the paved city so it can never win the
+    // depth test through the paving at grazing angles (that showed up as big green fields on streets)
+    country.position.y = -0.5;
     country.material = L.country;
     country.receiveShadows = false;
     country.isPickable = false;
     country.freezeWorldMatrix();
-    const urban = MeshBuilder.CreateGround('ldUrban', { width: 2300, height: 2200 }, s);
-    urban.position.set(6, -0.055, 86);
-    urban.material = L.land;
-    urban.receiveShadows = true;
-    urban.isPickable = false;
-    urban.freezeWorldMatrix();
+    // pass 11: urban ground is a tiled quad (UVs in 9 m paving tiles, 8 setts each) so the sett texture
+    // repeats across the whole playable city; it now covers the entire play bound plus a wide margin.
+    const W = 2460, D = 2460, cx = 0, cz = 0, y = -0.025;
+    const TILE = 12;
+    const x0 = cx - W / 2, x1 = cx + W / 2, z0 = cz - D / 2, z1 = cz + D / 2;
+    const g = new Geo();
+    g.addQuad(
+      [x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0],
+      [0, 0, W / TILE, 0, W / TILE, D / TILE, 0, D / TILE],
+      [0, 1, 0],
+    );
+    const urban = g.mesh('ldUrban', s, L.land, true);
+    if (urban) {
+      urban.receiveShadows = true;
+      urban.isPickable = false;
+    }
   },
 
   buildLondonParks(this: any, quality: 'high' | 'low') {
@@ -593,10 +657,16 @@ export const LondonCity = {
     for (const c of chains) byCls[c.cls]?.push(c);
     const clip = makeRiverClip(this._thames.ways);
     this._riverClip = clip;
-    const mk = (list: RoadChain[], y: number, vScale: number, mat: StandardMaterial, name: string) => {
+    // Pass 11 fix: classify street runs (twin ways, corridor widen, debris, markings) BEFORE any road
+    // chunk is built. Before this, the first streamed chunk drew every duplicate way un-widened because
+    // the runs were only built later, together with the houses.
+    this._streetRuns = buildStreetRuns(chains);
+    const mk = (all: RoadChain[], y: number, vScale: number, mat: StandardMaterial, name: string) => {
+      // pass 11 fix: like the minor streets, major roads draw only real merged runs (16 m+), never the
+      // thousands of 1-3 m mapped fragments that turned Shoreditch and Camden into a tarmac mosaic
+      const list = all.filter((c) => hasMarkings(c) && !isRoadDebris(c) && !isTwinRoad(c));
       if (!list.length) return;
-      const g = ribbonGeo(list, y, vScale, 0, 0, 0, clip);
-      g.mesh(name, s, mat, false);
+      ribbonMeshes(s, list, y, vScale, mat, name, clip);
     };
     // motorways, trunk, primary and secondary roads run across the whole map: one merged mesh each
     mk(byCls[0], 0.085, 16, L.roadMotorway, 'ldM25');
@@ -612,6 +682,7 @@ export const LondonCity = {
     this._chunkPavIdx = new Map();
     for (const c of chains) {
       if (c.cls !== 2 && c.cls !== 3) continue;
+      if (isTwinRoad(c) || isRoadDebris(c) || !hasMarkings(c)) continue;
       const cp = c.pts[c.pts.length >> 3];
       const key = Math.floor(cp.x / CS) + '|' + Math.floor(cp.z / CS);
       let list = this._chunkPavIdx.get(key);
@@ -619,7 +690,8 @@ export const LondonCity = {
       list.push(c);
     }
     for (const c of chains) {
-      if (c.cls < 4) continue;
+      // pass 11 fix: only tertiary and residential streets are streamed; service lanes and footways are not drawn
+      if (c.cls !== 4 && c.cls !== 5) continue;
       let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
       for (const p of c.pts) {
         if (p.x < minX) minX = p.x;
@@ -675,6 +747,7 @@ export const LondonCity = {
         if (old) {
           for (const m of old.meshes) m.dispose(false, true);
           this._chunkMeshes.delete(k);
+          if (this._houseGridDel) this._houseGridDel(k);
         }
         this.buildRoadChunk(ix, iz, level);
       }
@@ -685,6 +758,7 @@ export const LondonCity = {
       if (Math.abs(ix - cx) > R + 1 || Math.abs(iz - cz) > R + 1) {
         for (const m of entry.meshes) m.dispose(false, true);
         this._chunkMeshes.delete(k);
+        if (this._houseGridDel) this._houseGridDel(k);
       }
     }
   },
@@ -699,23 +773,25 @@ export const LondonCity = {
     for (const c of near) if (c.cls >= 4) byCls[c.cls]?.push(c);
     const clip = this._riverClip;
     const meshes: any[] = [];
-    // tarmac mesh: tertiary and residential streets carry markings; service alleys get plain dark tarmac
-    const allRoads = byCls[4].concat(byCls[5]);
-    if (allRoads.length) {
-      const g = ribbonGeo(allRoads, 0.042, 10, 0, 0, 0, clip);
-      const m = g.mesh(`ldChunkRoad_${k}`, s, L.roadStreet, false);
-      if (m) meshes.push(m);
+    // Pass 11 fix: the condensed London map packs hundreds of tiny mapped ways into every block.
+    // Draw only real streets (merged runs of 16 m or more) as one clean ribbon per surviving corridor;
+    // leftover fragments and the 40k service-lane stubs stay as paved ground instead of tarmac confetti.
+    const streetWays = byCls[4].concat(byCls[5]).filter((c) => hasMarkings(c) && !isRoadDebris(c) && !isTwinRoad(c));
+    if (streetWays.length) {
+      for (const m of ribbonMeshes(s, streetWays, 0.042, 10, L.roadStreet, `ldChunkRoad_${k}`, clip, null, true)) meshes.push(m);
     }
-    if (byCls[6].length) {
-      const g = ribbonGeo(byCls[6], 0.036, 8, 0, 0, 0, clip);
-      const m = g.mesh(`ldChunkLane_${k}`, s, L.roadService, false);
-      if (m) meshes.push(m);
+    // leftover lanes that traffic can still use (unmarked cls 4/5 ways of 4 m or more) are drawn as
+    // plain dark tarmac without lane paint and without corridor widening: tarmac under every drivable
+    // lane, but no more painted slabs at odd angles.
+    const leftover = byCls[4].concat(byCls[5]).filter((c) => !hasMarkings(c) && !isRoadDebris(c) && !isTwinRoad(c) && c.len >= 4);
+    if (leftover.length) {
+      for (const m of ribbonMeshes(s, leftover, 0.036, 8, L.roadService, `ldChunkLane_${k}`, clip, null, true)) meshes.push(m);
     }
     if (level >= 1) {
-      // pavements along primary, secondary, tertiary and residential streets, plus central paths: one pale mesh.
-      // Major roads (primary, secondary) keep their pavements in the chunk that owns their midpoint.
+      // pavements along the same real streets only (one pale strip per kerb, 2.4 m wide), plus the
+      // pavements of primary / secondary roads owned by this chunk's midpoint.
       const majorPav: RoadChain[] = this._chunkPavIdx?.get(k) || [];
-      const pavChains = byCls[4].concat(byCls[5]);
+      const pavChains = streetWays;
       const allForAvoid = near.concat(majorPav);
       // small segment grid (8 m cells) for the junction-mouth trim test
       const sg = new Map<number, { ax: number; az: number; bx: number; bz: number; hw: number; c: RoadChain; major: boolean }[]>();
@@ -752,161 +828,487 @@ export const LondonCity = {
         return false;
       };
       const gPav = new Geo();
-      // 0.8 m wide pavement strip flush with the kerb; trimmed by `avoid` where another street crosses
+      // pass 11: 2.4 m wide pavement strip flush with the kerb (room for pedestrians, street furniture
+      // and shopfront forecourts); trimmed by `avoid` where a primary/secondary street crosses.
       for (const c of pavChains.concat(majorPav)) {
-        for (const side of [-1, 1]) gPav.append(ribbonGeo([c], 0.024, 6, 0.4, side, c.w / 2 + 0.4, clip, avoid));
+        // twin ways and micro debris get no pavement: the surviving ribbon of the corridor carries it
+        if (isRoadDebris(c) || isTwinRoad(c)) continue;
+        // minor streets: kerb follows their own carriageway (their ribbon is not widened);
+        // primary / secondary roads: kerb follows the corridor envelope
+        const kerb = c.w / 2 + (c.cls <= 3 ? roadWiden(c) : 0);
+        for (const side of [-1, 1]) gPav.append(ribbonGeo([c], 0.024, 6, 1.2, side, kerb + 1.2, clip, avoid));
       }
-      if (byCls[7].length) gPav.append(ribbonGeo(byCls[7], 0.026, 8, 0, 0, 0, clip));
+      if (byCls[7].length) gPav.append(ribbonGeo(byCls[7].filter((c) => hasMarkings(c)), 0.026, 8, 0.9, 0, 0, clip));
       if (gPav.idx.length) {
         const m = gPav.mesh(`ldChunkPav_${k}`, s, L.pavement, false);
         if (m) meshes.push(m);
       }
-      // streamed terraced housing: each residential chain is owned by the chunk that holds its midpoint
-      const own: RoadChain[] = [];
-      for (const c of byCls[5]) {
-        const mid = c.pts[c.pts.length >> 1];
-        if (Math.floor(mid.x / CS) === ix && Math.floor(mid.z / CS) === iz) own.push(c);
-      }
-      if (own.length) this.buildChunkHouses(k, own, meshes);
+      // streamed terraces and parades (pass 11): plots are bucketed per chunk by house position, so
+      // every level-1 chunk builds whatever terraces fall inside it (see buildHousePlots)
+      this.buildChunkHouses(k, [], meshes);
       // pass 10: procedural street furniture around this chunk, placed by the assembly rules
       this.buildChunkProps(k, ix, iz, byCls, majorPav, meshes);
     }
     this._chunkMeshes.set(k, { level, meshes });
   },
 
-  /** Deterministic low-detail terraced houses along the residential streets of one chunk. */
-  buildChunkHouses(this: any, k: string, chains: RoadChain[], meshes: any[]) {
-    const s = this.scene;
-    const L = this.lon;
-    const th = this._thames;
-    let walls: StandardMaterial[] = this._chunkWallMats;
-    if (!walls) {
-      walls = this._chunkWallMats = [L.brick, L.stock, L.stucco, L.stone];
-    }
-    const lmPts = LANDMARKS.map((lm) => ({ ...project(lm.lat, lm.lon), r: KEEP_CLEAR[lm.id] ?? 6 }));
-    const inPark = (x: number, z: number): boolean => {
-      for (const pk of PARKS) {
-        const c = project(pk.lat, pk.lon);
-        const dx = (x - c.x) / (pk.rx + 1.5), dz = (z - c.z) / (pk.rz + 1.5);
-        if (dx * dx + dz * dz < 1) return true;
+  /** Pass 11 fix: cross-chunk terrace clearance. Accepted house boxes are kept in a 12 m grid for
+   *  every loaded chunk so a chunk's fringe never builds a wall through its neighbour's house. */
+  _houseGridDel(this: any, k: string) {
+    const boxes = this._houseBoxes?.get(k);
+    if (!boxes || !this._houseGrid) return;
+    const GC = 12;
+    for (const b of boxes) {
+      for (let ix = Math.floor(b.x0 / GC); ix <= Math.floor(b.x1 / GC); ix++) {
+        for (let iz = Math.floor(b.z0 / GC); iz <= Math.floor(b.z1 / GC); iz++) {
+          const key = (ix + 4096) * 8192 + (iz + 4096);
+          const l = this._houseGrid.get(key);
+          if (!l) continue;
+          let w = 0;
+          for (let i = 0; i < l.length; i++) if (l[i].k !== k) l[w++] = l[i];
+          l.length = w;
+        }
       }
-      return false;
-    };
-    const blockedAt = (x: number, z: number): boolean => {
-      if (Math.hypot(x - 8, z - 16) < 168) return true; // the OSM footprints cover the centre
-      if (inPark(x, z)) return true;
-      if (x > -28 && x < 10 && z > 16 && z < 58) return true; // Palace of Westminster clearing
-      for (const p of lmPts) if (Math.hypot(x - p.x, z - p.z) < p.r + 2) return true;
-      if (th.near(x, z, 16) < 12) return true;
-      return false;
-    };
-    const wallQuad = (g: Geo, x1: number, z1: number, x2: number, z2: number, h: number, nx: number, nz: number, u0: number) => {
-      const len = Math.hypot(x2 - x1, z2 - z1);
-      const u1 = u0 + len / WALL_TEX_W;
-      const v1 = h / WALL_TEX_H;
-      g.addQuad([x1, 0, z1], [x2, 0, z2], [x2, h, z2], [x1, h, z1], [u0, 0, u1, 0, u1, v1, u0, v1], [nx, 0, nz]);
-    };
-    const gW = new Geo();
-    const gR = new Geo();
-    let styleSeed = 0;
-    // cap the houses per terrain chunk so every chunk keeps a small, even triangle budget:
-    // only every stride-th chain gets houses when a chunk is packed with short street pieces
-    const stride = chains.length > 220 ? Math.ceil(chains.length / 220) : 1;
-    const cOff = (Math.imul(Math.round(chains[0]?.pts[0].x ?? 0) + 31, 2654435761) >>> 4) % stride;
-    for (let ci = cOff; ci < chains.length; ci += stride) {
-      const c = chains[ci];
-      if (c.len < 2.4) continue;
-      const p0 = c.pts[0];
-      const hseed = (Math.imul(Math.round(p0.x * 11) + 17, 2654435761) ^ Math.imul(Math.round(p0.z * 13) + 5, 40503)) >>> 0;
-      const crng = makeRng(hseed || 1);
-      if (styleSeed === 0) styleSeed = hseed || 1;
-      const wallIdx = hseed % walls.length;
-      const wallMat = walls[wallIdx];
-      void wallMat;
-      // short street pieces (most OSM chains between two junctions) get one house per side at the midpoint
-      const short = c.len < 6.8;
-      const s0 = short ? Math.max(1.0, c.len / 2) : 3.6;
-      const s1 = short ? c.len : c.len - 3;
-      for (let pass = 0; pass < 2; pass++) {
-        const side = pass === 0 ? 1 : -1;
-        // most chains are short pieces between two junctions: build on one hashed side only, so neighbouring
-        // terraces in the condensed map overlap far less often (and every street still gets a frontage)
-        if (short && (hseed & 1) === pass) continue;
-        for (let sdist = s0; sdist <= s1 + 1e-6; sdist += 9.2) {
-          if (!short && crng.next() < 0.16) continue;
-          if (short && crng.next() < 0.1) continue;
+    }
+    this._houseBoxes.delete(k);
+  },
+
+  _houseGridSet(this: any, k: string, boxes: any[]) {
+    if (!this._houseGrid) this._houseGrid = new Map();
+    if (!this._houseBoxes) this._houseBoxes = new Map();
+    const GC = 12;
+    for (const b of boxes) {
+      b.k = k;
+      for (let ix = Math.floor(b.x0 / GC); ix <= Math.floor(b.x1 / GC); ix++) {
+        for (let iz = Math.floor(b.z0 / GC); iz <= Math.floor(b.z1 / GC); iz++) {
+          const key = (ix + 4096) * 8192 + (iz + 4096);
+          let l = this._houseGrid.get(key);
+          if (!l) this._houseGrid.set(key, (l = []));
+          l.push(b);
+        }
+      }
+    }
+    this._houseBoxes.set(k, boxes);
+  },
+
+  /** Pass 11: layout every terrace / parade plot along London's street runs and bucket the plots
+   *  by 90 m chunk. Called once (lazily) before the first level-1 chunk is built. Plots are only
+   *  descriptors here; gates, depth fitting and geometry happen in buildChunkHouses per chunk. */
+  buildHousePlots(this: any) {
+    const runs: StreetRun[] = this._streetRuns || buildStreetRuns();
+    this._streetRuns = runs;
+    this._houseRuns = runs;
+    const CS = this._chunkCS || 90;
+    const SETBACK = 2.65;
+    const map: Map<string, any[]> = new Map();
+    const wsumByChunk: Map<string, Record<WallKind, number>> = new Map();
+    let total = 0;
+    for (let ri = 0; ri < runs.length; ri++) {
+      const run: StreetRun = runs[ri];
+      if (run.dropped) continue; // duplicate way corridor: an earlier run builds this frontage
+      if (run.cls !== 4 && run.cls !== 5) continue; // only tertiary and residential streets get terraces
+      const midp = run.pts[run.pts.length >> 1];
+      if (Math.hypot(midp.x - 8, midp.z - 16) < 166) continue; // the OSM footprints cover the centre
+      const prof = profileAt(midp.x, midp.z);
+      let hseed = 2166136261;
+      hseed = Math.imul(hseed ^ Math.round(run.pts[0].x * 17), 16777619);
+      hseed = Math.imul(hseed ^ Math.round(run.pts[0].z * 19), 16777619);
+      hseed = Math.imul(hseed ^ (run.cls * 7 + run.parts * 13), 16777619);
+      const rng = makeRng((hseed >>> 0) || 1);
+      const short = run.len < 9;
+      for (const side of [1, -1] as const) {
+        let sdist = short ? 0 : 1.4;
+        let guard = 0;
+        let s = 0;
+        while (guard++ < 90) {
+          // fixed RNG consumption per plot: width, depth, gap, tall, shop, storeys, wall, half, variant, step, pick
+          const rw = rng.next(), rd = rng.next(), rgap = rng.next(), rtall = rng.next(), rshop = rng.next(), rstorey = rng.next(), rwall = rng.next(), rhalf = rng.next(), rvar = rng.next(), rstep = rng.next(), rpick = rng.next();
+          let w = prof.bw[0] + (prof.bw[1] - prof.bw[0]) * rw;
+          const d = prof.bd[0] + (prof.bd[1] - prof.bd[0]) * rd;
+          let sc: number;
+          if (short) {
+            if (s > 0) break;
+            s = 1;
+            sc = run.len / 2;
+            w = Math.min(w, 6.6);
+          } else {
+            sc = sdist + w / 2;
+            if (sc > run.len - 0.8) break;
+            const gapP = prof.gapP * (run.cls === 5 ? 1.2 : 0.55);
+            if (rgap < gapP) {
+              sdist += w * 0.55 + 0.9;
+              continue;
+            }
+          }
+          const shopOdds = short ? 0 : prof.shopP * (run.cls === 4 ? 1.0 : 0.8);
+          const shop = rshop < shopOdds;
+          if (shop) w = Math.max(6.9, Math.min(8.2, w));
+          if (!short) {
+            sc = sdist + w / 2;
+            if (sc > run.len - 0.8) break;
+            sdist += w + 0.22 + rstep * 0.26;
+          }
+          // local frame at the plot centre
           let si = 0;
-          while (si < c.pts.length - 2 && c.cum[si + 1] < sdist) si++;
-          const a = c.pts[si], b = c.pts[si + 1];
-          const segL = c.cum[si + 1] - c.cum[si] || 1;
-          const t = (sdist - c.cum[si]) / segL;
-          const px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t;
+          while (si < run.pts.length - 2 && run.cum[si + 1] < sc) si++;
+          const a = run.pts[si], b = run.pts[si + 1];
+          const segL = run.cum[si + 1] - run.cum[si] || 1;
+          const tt = Math.max(0, Math.min(1, (sc - run.cum[si]) / segL));
+          const px = a.x + (b.x - a.x) * tt, pz = a.z + (b.z - a.z) * tt;
           let dx = b.x - a.x, dz = b.z - a.z;
           const dl = Math.hypot(dx, dz) || 1;
           dx /= dl; dz /= dl;
-          // normal pointing away from the road on this side, and heading along the road
-          const nx = dz * side, nz = -dx * side;
-          const ax = side > 0 ? dx : -dx, az = side > 0 ? dz : -dz;
-          const r = crng.next();
-          const w = short ? 4.8 + r * 1.2 : 6.0 + r * 2.2;
-          const d = 5.2 + crng.next() * 1.6;
-          const inner = Math.hypot(px, pz) < 430;
-          const h = inner ? 6.4 + crng.next() * 3.2 : 5.4 + crng.next() * 2.6;
-          const f1x = px + nx * (c.w / 2 + 1.2), f1z = pz + nz * (c.w / 2 + 1.2);
-          const bx = f1x + nx * d / 2, bz = f1z + nz * d / 2;
-          if (blockedAt(bx, bz)) continue;
-          const f2x = f1x + nx * d, f2z = f1z + nz * d;
-          // pass 10 assembly rule: a house may never stand on another street's carriageway. If any of its
-          // four footprint corners falls inside another road's width, the house is dropped so drivable lanes
-          // and junction mouths stay clear (the kerb strip and the junction sightline itself are kept by
-          // the pavement build and by the street-furniture rules).
-          const cx0 = f1x - ax * w / 2, cz0 = f1z - az * w / 2;
-          const cx1 = f1x + ax * w / 2, cz1 = f1z + az * w / 2;
-          let onLane = false;
-          for (const [qx, qz] of [[cx0, cz0], [cx1, cz1], [f2x + ax * w / 2, f2z + az * w / 2], [f2x - ax * w / 2, f2z - az * w / 2], [bx, bz]]) {
-            const hit = nearestRoad(qx, qz, 6, 8);
-            if (hit && hit.chain !== c && hit.dist < hit.chain.w / 2 - 0.15) {
-              onLane = true;
-              break;
+          const nx = dz * side, nz = -dx * side; // away from the road
+          const ax = side > 0 ? dx : -dx, az = side > 0 ? dz : -dz; // along the frontage
+          const kerb = runKerbAt(run, sc, side); // outer kerb of the whole street corridor
+          const f1x = px + nx * (kerb + SETBACK), f1z = pz + nz * (kerb + SETBACK);
+          // owner chunk = chunk holding the middle of the house footprint
+          const cxm = px + nx * (kerb + SETBACK + d * 0.5), czm = pz + nz * (kerb + SETBACK + d * 0.5);
+          const k = Math.floor(cxm / CS) + '|' + Math.floor(czm / CS);
+          let list = map.get(k);
+          if (!list) map.set(k, (list = []));
+          list.push({
+            run: ri, side, sc, w, d, shop, tall: !short && rtall < prof.towerP, rstorey, rwall, half: rhalf < 0.5 ? 0 : 0.5, rvar, rpick, prof,
+            px, pz, nx, nz, ax, az, kerb, f1x, f1z,
+          });
+          total++;
+          let wsum = wsumByChunk.get(k);
+          if (!wsum) wsumByChunk.set(k, (wsum = { brick: 0, stock: 0, stucco: 0, stone: 0, glass: 0, modern: 0 }));
+          for (const [wk, wt] of prof.walls) wsum[wk] += wt;
+          for (const wk of prof.tallWalls) wsum[wk] += prof.towerP;
+          if (short) break;
+        }
+      }
+    }
+    this._housePlots = map;
+    this._houseChunkW = wsumByChunk;
+    this._housePlotTotal = total;
+  },
+
+  /** Pass 11: dense London terraces and shop parades on BOTH sides of tertiary and residential
+   *  streets outside the OSM core. Plots come from buildHousePlots (laid along merged street runs,
+   *  bucketed by chunk); this function applies the gates (core / parks / landmarks / river / other
+   *  carriageways / overlaps), fits each house depth into the free strip between streets, and merges
+   *  the chunk geometry per material: at most three wall materials, slate / tile / flat roofs,
+   *  chimney stacks and up to three original shopfront fascias. Wall UVs run one window bay per
+   *  facade face and one texture row per storey, so windows are never cut. */
+  buildChunkHouses(this: any, k: string, _chains: RoadChain[], meshes: any[]) {
+    if (!this._housePlots) this.buildHousePlots();
+    const plots = this._housePlots.get(k);
+    if (!plots || !plots.length) return;
+    const s = this.scene;
+    const L = this.lon;
+    const th = this._thames;
+    const SETBACK = 2.65;
+    const runs: StreetRun[] = this._houseRuns;
+    // cached once per session: rebuilding the lane index for every streamed chunk was a startup hitch
+    const laneIdx: LaneIndex = this._laneIdx || (this._laneIdx = buildLaneIndex()); // real carriageways only (no twins, no debris)
+    const hq = this._roadQ !== 'low'; // low detail keeps two wall materials per chunk, high keeps three
+    if (!this._houseGates) {
+      this._houseGates = {
+        lm: LANDMARKS.map((lm: any) => ({ ...project(lm.lat, lm.lon), r: KEEP_CLEAR[lm.id] ?? 6 })),
+        parks: PARKS.map((pk: any) => ({ ...project(pk.lat, pk.lon), rx: pk.rx + 1.5, rz: pk.rz + 1.5 })),
+      };
+    }
+    const gates = this._houseGates;
+    /** Why a point cannot hold a terrace house: 0 ok, 1 OSM core, 2 park, 3 palace clearing, 4 landmark, 5 river. */
+    const blockReason = (x: number, z: number): number => {
+      if (Math.hypot(x - 8, z - 16) < 170) return 1;
+      for (const pk of gates.parks) {
+        const dx = (x - pk.x) / pk.rx, dz = (z - pk.z) / pk.rz;
+        if (dx * dx + dz * dz < 1) return 2;
+      }
+      if (x > -28 && x < 10 && z > 16 && z < 58) return 3;
+      for (const p of gates.lm) if (Math.hypot(x - p.x, z - p.z) < p.r + 2) return 4;
+      if (th.near(x, z, 16) < 12.5) return 5;
+      return 0;
+    };
+    const wallMat: Record<WallKind, StandardMaterial> = { brick: L.brick, stock: L.stock, stucco: L.stucco, stone: L.stone, glass: L.glass, modern: L.modern };
+    const roofKindOf = (kind: string): 'roofSlate' | 'roofTile' | 'roofFlat' => (kind === 'slate' ? 'roofSlate' : kind === 'tile' ? 'roofTile' : 'roofFlat');
+    // chunk material set: top three wall weights of the plots in this chunk
+    const wsum: Record<WallKind, number> = this._houseChunkW?.get(k) || { brick: 1, stock: 1, stucco: 0, stone: 0, glass: 0, modern: 0 };
+    const keepKinds = (Object.keys(wsum) as WallKind[]).filter((wk) => wsum[wk] > 0.01).sort((a, b) => wsum[b] - wsum[a]).slice(0, hq ? 3 : 2);
+    if (!keepKinds.length) keepKinds.push('brick');
+    const kwTot = keepKinds.reduce((a, wk) => a + wsum[wk], 0) || 1;
+    const pickWall = (roll: number): WallKind => {
+      let acc = 0;
+      const target = roll * kwTot;
+      for (const wk of keepKinds) {
+        acc += wsum[wk];
+        if (target <= acc) return wk;
+      }
+      return keepKinds[keepKinds.length - 1];
+    };
+    // up to three original shop fascias per chunk (stable from the chunk key)
+    let cseed = 2166136261;
+    for (let i = 0; i < k.length; i++) cseed = Math.imul(cseed ^ k.charCodeAt(i), 16777619);
+    const crng = makeRng((cseed >>> 0) || 1);
+    const shopPool: number[] = [];
+    while (shopPool.length < Math.min(hq ? 2 : 1, SHOP_COUNT)) {
+      const v = crng.int(0, SHOP_COUNT - 1);
+      if (!shopPool.includes(v)) shopPool.push(v);
+    }
+    // geometry buckets (one merged mesh per material at the end)
+    const gWall = new Map<WallKind, Geo>();
+    const gRoof = new Map<string, Geo>();
+    const gShop = new Map<number, Geo>();
+    const gChim = new Geo();
+    const bucket = <T>(map: Map<T, Geo>, key: T): Geo => {
+      let g = map.get(key);
+      if (!g) map.set(key, (g = new Geo()));
+      return g;
+    };
+    interface Box { x0: number; z0: number; x1: number; z1: number }
+    const placed: Box[] = [];
+    // pass 11 fix: clear this chunk's fringe boxes and test against the neighbouring chunks' houses too
+    this._houseGridDel(k);
+    const hGrid: Map<number, any[]> | null = this._houseGrid || null;
+    const HGC = 12;
+    const hitsPlaced = (b: Box, skip: Box | null): boolean => {
+      for (const o of placed) {
+        if (o === skip) continue;
+        if (b.x0 < o.x1 + 0.25 && b.x1 > o.x0 - 0.25 && b.z0 < o.z1 + 0.25 && b.z1 > o.z0 - 0.25) return true;
+      }
+      if (hGrid) {
+        for (let ix = Math.floor((b.x0 - 0.25) / HGC); ix <= Math.floor((b.x1 + 0.25) / HGC); ix++) {
+          for (let iz = Math.floor((b.z0 - 0.25) / HGC); iz <= Math.floor((b.z1 + 0.25) / HGC); iz++) {
+            const l = hGrid.get((ix + 4096) * 8192 + (iz + 4096));
+            if (!l) continue;
+            for (const o of l) {
+              if (o.k === k) continue;
+              if (b.x0 < o.x1 + 0.25 && b.x1 > o.x0 - 0.25 && b.z0 < o.z1 + 0.25 && b.z1 > o.z0 - 0.25) return true;
             }
-          }
-          if (onLane) continue;
-          // corners: front-left, front-right, back-right, back-left (looking from the street)
-          const c0x = cx0, c0z = cz0;
-          const c1x = cx1, c1z = cz1;
-          const c2x = f2x + ax * w / 2, c2z = f2z + az * w / 2;
-          const c3x = f2x - ax * w / 2, c3z = f2z - az * w / 2;
-          wallQuad(gW, c0x, c0z, c1x, c1z, h, -nx, -nz, 0);
-          wallQuad(gW, c1x, c1z, c2x, c2z, h, ax, az, w / WALL_TEX_W);
-          wallQuad(gW, c2x, c2z, c3x, c3z, h, nx, nz, (w + d) / WALL_TEX_W);
-          wallQuad(gW, c3x, c3z, c0x, c0z, h, -ax, -az, (2 * w + d) / WALL_TEX_W);
-          if (crng.next() < 0.34) {
-            // flat-roofed box (shop / flats)
-            gR.addQuad([c0x, h, c0z], [c1x, h, c1z], [c2x, h, c2z], [c3x, h, c3z], [0, 0, 1, 0, 1, 1, 0, 1], [0, 1, 0]);
-          } else {
-            const rh = Math.min(2.6, Math.max(1.1, d * 0.3));
-            const r1x = bx - ax * w * 0.42, r1z = bz - az * w * 0.42;
-            const r2x = bx + ax * w * 0.42, r2z = bz + az * w * 0.42;
-            gR.addQuad([c0x, h, c0z], [c1x, h, c1z], [r2x, h + rh, r2z], [r1x, h + rh, r1z], [0, 0, 1, 0, 1, 0.6, 0, 0.6], [-nx, 0.8, -nz]);
-            gR.addQuad([c2x, h, c2z], [c3x, h, c3z], [r1x, h + rh, r1z], [r2x, h + rh, r2z], [0, 0, 1, 0, 1, 0.6, 0, 0.6], [nx, 0.8, nz]);
-            gR.addTri([c1x, h, c1z], [c2x, h, c2z], [r2x, h + rh, r2z], [0, 0, 1, 0, 0.5, 1], [ax, 0, az]);
-            gR.addTri([c3x, h, c3z], [c0x, h, c0z], [r1x, h + rh, r1z], [0, 0, 1, 0, 0.5, 1], [-ax, 0, -az]);
-            if (h < 13.6 && crng.next() < 0.45) gW.addBox(r1x, h + rh - 0.2, r1z, 0.6, 1.5, 0.5, 0.2, true);
           }
         }
       }
-      // remember the style of the first chain so both meshes of this chunk use compatible materials
-      void styleSeed;
+      return false;
+    };
+    const stats = this._houseStats || (this._houseStats = { chunks: 0, plots: 0, houses: 0, shops: 0, tall: 0, chains: 0, rej: { lane: 0, block: 0, placed: 0, gap: 0 }, rejBy: {} as Record<number, number>, materials: {} as Record<string, number> });
+    let lastShop = -1;
+
+    for (const pl of plots) {
+      const prof: DistrictProfile = pl.prof;
+      const w: number = pl.w;
+      const half: number = pl.half;
+      const nx: number = pl.nx, nz: number = pl.nz, ax: number = pl.ax, az: number = pl.az;
+      const px: number = pl.px, pz: number = pl.pz;
+      let d: number = pl.d;
+      stats.plots++;
+      // ---- facade line: start at our kerb + 2.65 m and step outward until the point clears every
+      // lane it meets (the map has parallel duplicate ways offset by 0-3 m from our carriageway) ----
+      const baseOff = pl.kerb + SETBACK;
+      let off = baseOff;
+      for (let k = 0; k < 6; k++) {
+        // the whole frontage must clear every other street: centre and both front corners
+        let worst = 0;
+        for (const e of [-1, 0, 1]) {
+          const qx = px + nx * off + ax * e * (w / 2), qz = pz + nz * off + az * e * (w / 2);
+          const h = nearestLane(laneIdx, qx, qz, 16);
+          if (!h) continue;
+          const need = h.w / 2 + 0.95 - h.dist;
+          if (need > worst) worst = need;
+        }
+        if (worst <= 0) break;
+        off += worst + 0.25;
+      }
+      if (off - baseOff > 6) {
+        stats.rej.lane++;
+        continue;
+      }
+      const f1x = px + nx * off, f1z = pz + nz * off;
+      if (!this._housePush) this._housePush = { n: 0, sum: 0, max: 0 };
+      const pushAmt = off - baseOff;
+      this._housePush.n++;
+      this._housePush.sum += pushAmt;
+      if (pushAmt > this._housePush.max) this._housePush.max = pushAmt;
+      // ---- fit the house depth into the free strip between this street and the next road:
+      // probe outward along the normal; the first other carriageway caps the back garden line.
+      let maxD = d;
+      for (let t = 3.4; t <= d + 0.01; t += 0.8) {
+        const qx = f1x + nx * t, qz = f1z + nz * t;
+        const h2 = nearestLane(laneIdx, qx, qz, 11);
+        if (h2 && h2.dist < h2.w / 2 + 0.7) {
+          maxD = Math.min(maxD, t - 1.1);
+          break;
+        }
+      }
+      d = maxD;
+      // ---- height / material / roof ----
+      const isTall = !!pl.tall;
+      const baseStoreys = Math.round(prof.storeys[0] + (prof.storeys[1] - prof.storeys[0]) * pl.rstorey);
+      const storeys = isTall ? baseStoreys + 2 + Math.floor(pl.rpick * 3) : baseStoreys;
+      const h = storeys * prof.floorH + 0.1;
+      const wallKind: WallKind = isTall ? prof.tallWalls[Math.floor(pl.rpick * 7 + pl.rvar) % prof.tallWalls.length] : pickWall(pl.rwall);
+      let roof: 'slate' | 'tile' | 'flat';
+      const rc = roofClassForWall(wallKind);
+      if (isTall || prof.roof === 'flat') roof = 'flat';
+      else if (prof.roof === 'slate') roof = 'slate';
+      else if (prof.roof === 'tile') roof = 'tile';
+      else roof = rc === 'flat' ? 'flat' : rc;
+      // ---- place the box: two attempts (full depth, then 1.7 m shallower if something clips a corner) ----
+      const halfW = w / 2;
+      let bx = 0, bz = 0, c0x = 0, c0z = 0, c1x = 0, c1z = 0, c2x = 0, c2z = 0, c3x = 0, c3z = 0;
+      let box: Box | null = null;
+      if (d >= 3.3) {
+        for (let attempt = 0; attempt < 7 && !box; attempt++) {
+          const dd = d - attempt * 1.4;
+          if (dd < 3.3) break;
+          const qbx = f1x + nx * (dd / 2), qbz = f1z + nz * (dd / 2);
+          const q0x = f1x - ax * halfW, q0z = f1z - az * halfW;
+          const q1x = f1x + ax * halfW, q1z = f1z + az * halfW;
+          const q2x = q1x + nx * dd, q2z = q1z + nz * dd;
+          const q3x = q0x + nx * dd, q3z = q0z + nz * dd;
+          // gates: park / landmark / palace / river / OSM core
+          let br = 0;
+          for (const [qx, qz] of [[qbx, qbz], [q0x, q0z], [q1x, q1z], [q2x, q2z], [q3x, q3z]] as [number, number][]) {
+            br = blockReason(qx, qz);
+            if (br) break;
+          }
+          if (br) {
+            stats.rej.block++;
+            stats.rejBy[br] = (stats.rejBy[br] || 0) + 1;
+            if ((stats.rej as any).blockSample === undefined) (stats.rej as any).blockSample = { x: Math.round(qbx), z: Math.round(qbz), br };
+            continue;
+          }
+          // never stand on another street's carriageway; the chains of this run are our own street
+          let lane = false;
+          const cpts = [[q0x, q0z], [q1x, q1z], [q2x, q2z], [q3x, q3z], [qbx, qbz]];
+          for (let li = 0; li < cpts.length; li++) {
+            const qx = cpts[li][0], qz = cpts[li][1];
+            const hit = nearestLane(laneIdx, qx, qz, 13);
+            if (hit && hit.dist < hit.w / 2 + 0.55) {
+              lane = true;
+              const lr = (stats as any).laneWhy || ((stats as any).laneWhy = { front: 0, back: 0, centre: 0, ownRun: 0, other: 0, a0: 0, a1: 0, hw: {} as Record<string, number> });
+              if (li <= 1) lr.front++; else if (li >= 2 && li <= 3) lr.back++; else lr.centre++;
+              if (runs[pl.run].chainSet.has(hit.chain)) lr.ownRun++; else lr.other++;
+              if (attempt === 0) lr.a0++; else lr.a1++;
+              const hk = String(hit.chain.w);
+              lr.hw[hk] = (lr.hw[hk] || 0) + 1;
+              const ex = (stats as any).rejEx || ((stats as any).rejEx = []);
+              if (ex.length < 10) {
+                ex.push({ px: Math.round(px), pz: Math.round(pz), off: Math.round(off * 10) / 10, w: +w.toFixed(1), d: +d.toFixed(1), dd: +dd.toFixed(1), wRoad: pl.wRoad, runCls: (runs[pl.run] as any).cls, li, att: attempt, qx: Math.round(qx), qz: Math.round(qz), hx: Math.round(hit.x), hz: Math.round(hit.z), hw: hit.chain.w, hcls: hit.cls, hlen: +hit.chain.len.toFixed(1), hd: +hit.dist.toFixed(1), hOwn: runs[pl.run].chainSet.has(hit.chain), runLen: +(runs[pl.run] as any).len.toFixed(0) });
+              }
+              break;
+            }
+          }
+          if (lane) {
+            stats.rej.lane++;
+            continue;
+          }
+          // no overlap with other houses already accepted in this chunk
+          const ex = Math.abs(ax) * halfW + Math.abs(nx) * (dd / 2);
+          const ez = Math.abs(az) * halfW + Math.abs(nz) * (dd / 2);
+          const qbox: Box = { x0: qbx - ex, z0: qbz - ez, x1: qbx + ex, z1: qbz + ez };
+          if (hitsPlaced(qbox, null)) {
+            stats.rej.placed++;
+            continue;
+          }
+          d = dd;
+          bx = qbx; bz = qbz;
+          c0x = q0x; c0z = q0z; c1x = q1x; c1z = q1z; c2x = q2x; c2z = q2z; c3x = q3x; c3z = q3z;
+          box = qbox;
+        }
+      } else {
+        stats.rej.block++;
+      }
+      if (!box) continue;
+      placed.push(box);
+
+      // ---- wall geometry: one window bay per facade face, one texture row per storey ----
+      const g = bucket(gWall, wallKind);
+      const hv = storeys * 0.5;
+      const wall = (x1: number, z1: number, x2: number, z2: number, wnx: number, wnz: number, u0: number, u1: number) => {
+        g.addQuad([x1, 0, z1], [x2, 0, z2], [x2, h, z2], [x1, h, z1], [u0, 0, u1, 0, u1, hv, u0, hv], [wnx, 0, wnz]);
+      };
+      wall(c0x, c0z, c1x, c1z, -nx, -nz, half, half + 0.5); // street facade
+      wall(c1x, c1z, c2x, c2z, ax, az, 0, 0.5); // side
+      wall(c2x, c2z, c3x, c3z, nx, nz, half, half + 0.5); // back
+      wall(c3x, c3z, c0x, c0z, -ax, -az, 0, 0.5); // side
+
+      // ---- ground-floor shopfront band ----
+      if (pl.shop) {
+        let vi = shopPool[Math.floor(pl.rvar * shopPool.length) % shopPool.length];
+        if (vi === lastShop && shopPool.length > 1) vi = shopPool[(shopPool.indexOf(vi) + 1) % shopPool.length];
+        lastShop = vi;
+        const sg = bucket(gShop, vi);
+        const onx = -nx, onz = -nz; // outward normal, looking at the street
+        const rx = -onz, rz = onx; // direction that reads left to right from the street
+        const rev = ax * rx + az * rz < 0;
+        const uA = Math.max(0, (1 - w / 8) / 2), uB = Math.min(1, uA + w / 8);
+        const ox = onx * 0.06, oz = onz * 0.06;
+        const yb = Math.min(3.55, h - 0.2);
+        sg.addQuad(
+          [c0x + ox, 0.02, c0z + oz], [c1x + ox, 0.02, c1z + oz], [c1x + ox, yb, c1z + oz], [c0x + ox, yb, c0z + oz],
+          [rev ? uB : uA, 0, rev ? uA : uB, 0, rev ? uA : uB, 1, rev ? uB : uA, 1], [onx, 0, onz],
+        );
+        stats.shops++;
+      }
+
+      // ---- roof ----
+      if (roof === 'flat') {
+        const rg = bucket(gRoof, 'flat');
+        rg.addQuad([c0x, h, c0z], [c1x, h, c1z], [c2x, h, c2z], [c3x, h, c3z], [0, 0, 1, 0, 1, 1, 0, 1], [0, 1, 0]);
+        // low parapet lip along the street edge and a roof stair head on taller blocks
+        const lift = 0.45;
+        const px0 = c0x - nx * 0.12, pz0 = c0z - nz * 0.12, px1 = c1x - nx * 0.12, pz1 = c1z - nz * 0.12;
+        rg.addQuad([px0, h, pz0], [px1, h, pz1], [px1, h + lift, pz1], [px0, h + lift, pz0], [0, 0, 1, 0, 1, 0.3, 0, 0.3], [-nx, 0.3, -nz]);
+        rg.addQuad([px0, h + lift, pz0], [px1, h + lift, pz1], [px1 - nx * 0.22, h + lift, pz1 - nz * 0.22], [px0 - nx * 0.22, h + lift, pz0 - nz * 0.22], [0, 0, 1, 0.2, 1, 0.2, 0, 0], [0, 1, 0]);
+        if (isTall && w > 6.4 && d > 6.2) {
+          gChim.addBox(bx, h, bz, Math.min(3.0, w * 0.36), 1.1 + pl.rpick * 1.2, Math.min(2.4, d * 0.32), 0.2, true);
+        }
+      } else {
+        const rg = bucket(gRoof, roof);
+        const rh = Math.min(2.8, Math.max(1.25, d * 0.34));
+        const r1x = bx - ax * w * 0.4, r1z = bz - az * w * 0.4;
+        const r2x = bx + ax * w * 0.4, r2z = bz + az * w * 0.4;
+        rg.addQuad([c0x, h, c0z], [c1x, h, c1z], [r2x, h + rh, r2z], [r1x, h + rh, r1z], [0, 0, 1, 0, 1, 0.6, 0, 0.6], [-nx, 0.8, -nz]);
+        rg.addQuad([c2x, h, c2z], [c3x, h, c3z], [r1x, h + rh, r1z], [r2x, h + rh, r2z], [0, 0, 1, 0, 1, 0.6, 0, 0.6], [nx, 0.8, nz]);
+        // gable ends (triangles to the ridge)
+        g.addTri([c1x, h, c1z], [c2x, h, c2z], [r2x, h + rh, r2z], [half + 0.22, hv, half + 0.42, hv, half + 0.34, hv + rh / WALL_TEX_H], [ax, 0, az]);
+        g.addTri([c3x, h, c3z], [c0x, h, c0z], [r1x, h + rh, r1z], [half + 0.22, hv, half + 0.42, hv, half + 0.34, hv + rh / WALL_TEX_H], [-ax, 0, -az]);
+        // chimney stacks on the ridge (terrace pair ends)
+        if (storeys <= 4 && d > 5.2 && pl.rpick < 0.6) {
+          gChim.addBox(r1x + nx * 0.2 - ax * 0.25, h + rh - 0.75, r1z + nz * 0.2 - az * 0.25, 0.62, 1.7, 0.55, 0.2, true);
+          if (w > 7.2) gChim.addBox(r2x + nx * 0.2 + ax * 0.25, h + rh - 0.75, r2z + nz * 0.2 + az * 0.25, 0.62, 1.7, 0.55, 0.2, true);
+        }
+      }
+      stats.houses++;
+      if (isTall) stats.tall++;
+      stats.materials[wallKind] = (stats.materials[wallKind] || 0) + 1;
     }
-    if (gW.idx.length) {
-      const mw = gW.mesh(`ldChunkHouses_${k}`, s, walls[Math.abs(styleSeed) % walls.length], false);
-      if (mw) meshes.push(mw);
+    // publish this chunk's houses for the neighbouring chunks (even when the build produced none)
+    this._houseGridSet(k, placed);
+    if (!stats.houses) return;
+    stats.chunks++;
+    // ---- solid footprints: each terrace house blocks cars and walking (registered once per chunk
+    // key, so streaming a chunk back in never duplicates colliders; capped for long sessions) ----
+    if (!this._houseCols) this._houseCols = new Set<string>();
+    if (!this._houseCols.has(k) && (this._houseColN || 0) < 10000) {
+      this._houseCols.add(k);
+      for (const b of placed) {
+        this.addColliderBox((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.x1 - b.x0) / 2, (b.z1 - b.z0) / 2, 9, 'terrace');
+        this._houseColN = (this._houseColN || 0) + 1;
+      }
     }
-    if (gR.idx.length) {
-      // style lock: the roof material follows the wall material (brick -> slate, stucco/stock -> clay tile)
-      const wallMat = walls[Math.abs(styleSeed) % walls.length];
-      const mr = gR.mesh(`ldChunkRoofs_${k}`, s, wallMat === L.brick ? L.roofSlate : L.roofTile, false);
-      if (mr) meshes.push(mr);
+    // chimney stacks are folded into the chunk's first wall mesh (one less draw call per chunk; the
+    // small boxes take a tiny patch of the facade texture, which reads as brick / masonry)
+    if (gChim.idx.length && gWall.size) {
+      const first = gWall.values().next().value as Geo;
+      first.append(gChim);
+      gChim.idx.length = 0;
+    }
+    // ---- emit merged meshes: one per wall material, per roof material, plus shops ----
+    for (const [wk, g] of gWall) {
+      const m = g.mesh(`ldChunkWall_${wk}_${k}`, s, wallMat[wk], false);
+      if (m) meshes.push(m);
+    }
+    for (const [rk, g] of gRoof) {
+      const m = g.mesh(`ldChunkRoof_${rk}_${k}`, s, (L as any)[roofKindOf(rk)], false);
+      if (m) meshes.push(m);
+    }
+    for (const [vi, g] of gShop) {
+      const m = g.mesh(`ldChunkShop${vi}_${k}`, s, L.shopMats[vi] || L.shopA, false);
+      if (m) meshes.push(m);
     }
   },
 
@@ -940,7 +1342,9 @@ export const LondonCity = {
     g.addQuad(P(-hw, hd, y1), P(hw, hd, y1), P(hw, -hd, y1), P(-hw, -hd, y1), [u0, v0, u1, v0, u1, v1, u0, v1], [0, 1, 0]);
   },
 
-  /** 0 cast iron, 1 cream paint, 2 green paint, 3 red paint, 4 wood, 5 yellow, 6 blue, 7 dark glass */
+  /** Atlas swatches (4 x 4): 0 cast iron, 1 cream, 2 green, 3 red, 4 wood, 5 yellow, 6 blue,
+   *  7 dark glass / slate, 8 brick, 9 stucco, 10 stone, 11 poster plate, 12 bus red, 13 leaf,
+   *  14 blue-grey glass, 15 pale slab. */
   _addPropGeo(this: any, g: Geo, p: PropPlacement) {
     const yaw = p.yaw;
     const B = (y0: number, w: number, h: number, d: number, sw: number, ox = 0, oz = 0) => this._propBox(g, p.x, p.z, y0, w, h, d, yaw, sw, ox, oz);
@@ -971,6 +1375,54 @@ export const LondonCity = {
         B(1.96, 1.14, 0.2, 1.14, 3);
         B(2.16, 0.66, 0.12, 0.12, 1, 0, 0.5);
         break;
+      case 'busstop':
+        // passenger shelter: two posts, dark glass roof with cap rails, back glass screen, bench,
+        // and a red stop flag on a pole with a timetable case (all standing on the pavement, y = 0)
+        B(0, 0.09, 2.52, 0.09, 0, -1.83, -0.56);
+        B(0, 0.09, 2.52, 0.09, 0, 1.83, -0.56);
+        B(0, 0.09, 0.54, 0.09, 0, -1.83, 0.56);
+        B(0, 0.09, 0.54, 0.09, 0, 1.83, 0.56);
+        B(2.52, 4.06, 0.09, 1.32, 7, 0, -0.02);
+        B(2.61, 4.1, 0.06, 0.12, 0, 0, 0.6);
+        B(2.61, 4.1, 0.06, 0.12, 0, 0, -0.62);
+        B(0.35, 3.6, 1.95, 0.05, 14, 0, -0.6);
+        B(2.3, 3.68, 0.1, 0.1, 0, 0, -0.6);
+        B(0.46, 3.0, 0.07, 0.34, 4, 0, -0.38);
+        B(0, 0.08, 0.46, 0.3, 0, -1.2, -0.38);
+        B(0, 0.08, 0.46, 0.3, 0, 1.2, -0.38);
+        B(0, 0.08, 3.15, 0.08, 0, 2.16, 0.34);
+        B(2.5, 0.58, 0.56, 0.07, 12, 2.16, 0.34);
+        B(2.7, 0.6, 0.17, 0.09, 1, 2.16, 0.34);
+        B(1.25, 0.52, 0.86, 0.07, 11, 2.16, 0.34);
+        break;
+      case 'aboard':
+        // A-frame sandwich board facing the street: feet, two dark boards, wooden top rail, chalk lines
+        B(0, 0.72, 0.08, 0.52, 0);
+        B(0.08, 0.6, 0.92, 0.06, 7, 0, 0.13);
+        B(0.08, 0.6, 0.92, 0.06, 7, 0, -0.13);
+        B(1.0, 0.68, 0.06, 0.14, 4);
+        B(0.74, 0.44, 0.07, 0.02, 1, 0, 0.165);
+        B(0.58, 0.3, 0.06, 0.02, 5, 0, 0.165);
+        break;
+      case 'planter':
+        // wooden planter box with a clipped hedge (reads as street greenery all year round)
+        B(0, 1.2, 0.08, 0.56, 0);
+        B(0.08, 1.14, 0.44, 0.5, 4);
+        B(0.5, 1.02, 0.04, 0.38, 7);
+        B(0.54, 1.0, 0.42, 0.36, 13);
+        B(0.96, 0.72, 0.22, 0.28, 13, 0.08);
+        break;
+      case 'flag':
+        // union-flag style pole banner: cast-iron base and pole, gold finial, blue / white+red / red banner
+        B(0, 0.32, 0.24, 0.32, 0);
+        B(0.22, 0.09, 4.3, 0.09, 0);
+        B(4.46, 0.16, 0.16, 0.16, 11);
+        B(3.36, 0.34, 0.74, 0.04, 6, 0.3);
+        B(3.36, 0.34, 0.74, 0.045, 1, 0.64);
+        B(3.36, 0.34, 0.74, 0.04, 3, 0.98);
+        B(3.36, 0.1, 0.74, 0.05, 3, 0.64);
+        B(3.76, 0.32, 0.14, 0.055, 3, 0.64);
+        break;
       case 'bollard':
       default:
         B(0, 0.15, 0.9, 0.15, 0);
@@ -983,11 +1435,12 @@ export const LondonCity = {
     const s = this.scene;
     const L = this.lon;
     if (!L.propAtlas) return;
-    const chains = byCls[4].concat(byCls[5], majorPav);
+    const chains = byCls[4].concat(byCls[5], majorPav).filter((c) => !isRoadDebris(c) && !isTwinRoad(c));
     if (!chains.length) return;
     const th = this._thames;
     const placements = assembleChunkProps({
       chains,
+      widen: roadWiden,
       nearRoad: (x, z) => {
         const h = nearestRoad(x, z, 5, 9);
         return h ? { dist: h.dist, w: h.chain.w, cls: h.cls, ci: h.ci, chain: h.chain } : null;
@@ -1042,13 +1495,18 @@ export const LondonCity = {
       shopA: new Geo(),
       shopB: new Geo(),
       shopC: new Geo(),
+      shopD: new Geo(),
+      shopE: new Geo(),
+      shopF: new Geo(),
+      shopG: new Geo(),
+      shopH: new Geo(),
       roofFlat: new Geo(),
       roofSlate: new Geo(),
       roofTile: new Geo(),
       chimney: new Geo(),
       roofDetail: new Geo(),
     };
-    const shopB = [buckets.shopA, buckets.shopB, buckets.shopC];
+    const shopB = [buckets.shopA, buckets.shopB, buckets.shopC, buckets.shopD, buckets.shopE, buckets.shopF, buckets.shopG, buckets.shopH];
     const addBuildingFootprint = (poly: { x: number; z: number }[], h: number, style: FacadeStyle, roofKind: 'flat' | 'slate' | 'tile', seed = 0) => {
       const g = buckets[style];
       let perim = 0;
@@ -1085,7 +1543,7 @@ export const LondonCity = {
           const rd = nearestRoad(mx, mz, 5, 8.5);
           if (rd) {
             const ox = nx * 0.07, oz = nz * 0.07;
-            const sg = shopB[Math.abs(seed + i) % 3];
+            const sg = shopB[Math.abs(seed + i) % SHOP_COUNT];
             const su0 = perim / 8, su1 = (perim + len) / 8;
             // World direction (in the renderer's mirrored X space) that reads left to right from the street
             // for a facade with outward normal (nx, nz). When the polygon edge a->b runs the other way,
@@ -1239,7 +1697,7 @@ export const LondonCity = {
       if (inPark(x, z) || nearLm(x, z, r)) return false;
       if (th.near(x, z, r + 7) < 7 + r) return false;
       const near = nearestRoad(x, z, 5, 18);
-      if (near && near.dist < near.chain.w / 2 + 0.8) return false;
+      if (near && near.dist < near.chain.w / 2 + roadWiden(near.chain) + 0.8) return false;
       return true;
     };
     const towers = [
@@ -1285,6 +1743,10 @@ export const LondonCity = {
       if (procCount >= maxProc) break;
       const c = chains[ci];
       if (c.cls === 0 || c.len < 8) continue;
+      // pass 11: tertiary and residential streets are lined with streamed terraces and parades
+      // (buildChunkHouses). Procedural footprints here would stand inside them, so this pass only
+      // lines the motorway, trunk, primary and secondary roads with larger blocks.
+      if (c.cls >= 4) continue;
       const mid = c.pts[c.pts.length >> 1];
       if (Math.hypot(mid.x - 8, mid.z - 16) < 168) continue; // OSM core
       if (Math.abs(mid.x) > 1090 || mid.z < -890 || mid.z > 1050) continue; // inside the M25 belt
@@ -1330,7 +1792,7 @@ export const LondonCity = {
             style = pickStyle(px, pz, h, r);
             roofKind = style === 'glass' || style === 'modern' || style === 'stone' ? 'flat' : style === 'brick' ? 'slate' : 'tile';
           }
-          const off = c.w / 2 + 1.35 + 1.2 + d / 2;
+          const off = c.w / 2 + roadWiden(c) + 1.35 + 1.2 + d / 2;
           const bx = px + nx * off, bz = pz + nz * off;
           if (!spotFree(bx, bz, Math.max(w, d) * 0.52)) continue;
           if (Math.abs(bx) > 1110 || bz < -900 || bz > 1060) continue;
@@ -1362,6 +1824,11 @@ export const LondonCity = {
       ['shopA', L.shopA, 'ldShopsA'],
       ['shopB', L.shopB, 'ldShopsB'],
       ['shopC', L.shopC, 'ldShopsC'],
+      ['shopD', L.shopD, 'ldShopsD'],
+      ['shopE', L.shopE, 'ldShopsE'],
+      ['shopF', L.shopF, 'ldShopsF'],
+      ['shopG', L.shopG, 'ldShopsG'],
+      ['shopH', L.shopH, 'ldShopsH'],
       ['roofFlat', L.roofFlat, 'ldRoofFlat'],
       ['roofSlate', L.roofSlate, 'ldRoofSlate'],
       ['roofTile', L.roofTile, 'ldRoofTile'],
@@ -1496,6 +1963,7 @@ export const LondonCity = {
     // lamps: central streets + main roads out to ~420
     for (const c of chains) {
       if (c.cls === 0 || c.cls === 5) continue;
+      if (isRoadDebris(c) || isTwinRoad(c)) continue;
       const mid = c.pts[c.pts.length >> 1];
       if (Math.hypot(mid.x - 8, mid.z - 16) > 380) continue;
       const step = c.cls <= 2 ? 26 : 32;
@@ -1512,7 +1980,7 @@ export const LondonCity = {
         const dl = Math.hypot(dx, dz) || 1;
         dx /= dl; dz /= dl;
         const nx = dz * side, nz = -dx * side;
-        const off = c.w / 2 + 1.9;
+        const off = c.w / 2 + roadWiden(c) + 1.9;
         const lx = px + nx * off, lz = pz + nz * off;
         if (this.queryColliders(lx, lz, 0.4).length) continue;
         // arm reaches over the road: yaw points from pole back toward the road centre
@@ -1526,7 +1994,7 @@ export const LondonCity = {
     let zebras = 0;
     for (let i = 0; i < central.length && zebras < 16; i += Math.max(1, Math.floor(central.length / 26))) {
       const c = central[i];
-      if (c.cls < 3 || c.len < 14) continue;
+      if (c.cls < 3 || c.len < 14 || isRoadDebris(c) || isTwinRoad(c)) continue;
       const s = zrng.range(5, c.len - 5);
       let si = 0;
       while (si < c.pts.length - 2 && c.cum[si + 1] < s) si++;
@@ -1535,14 +2003,14 @@ export const LondonCity = {
       const t = (s - c.cum[si]) / segL;
       const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
       const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-      addZebra(x, z, yaw, c.w);
+      addZebra(x, z, yaw, c.w + 2 * roadWiden(c));
       zebras++;
     }
     const maxTrees = quality === 'high' ? 300 : 110;
     let placed = 0;
     for (let i = 0; i < central.length && placed < maxTrees; i += 2) {
       const c = central[i];
-      if (c.cls < 3) continue;
+      if (c.cls < 3 || isRoadDebris(c) || isTwinRoad(c)) continue;
       for (let k = 0; k < 2 && placed < maxTrees; k++) {
         const s = zrng.range(4, Math.max(5, c.len - 4));
         let si = 0;
@@ -1555,7 +2023,7 @@ export const LondonCity = {
         const dl = Math.hypot(dx, dz) || 1;
         dx /= dl; dz /= dl;
         const side = zrng.chance(0.5) ? 1 : -1;
-        const off = c.w / 2 + 2.0;
+        const off = c.w / 2 + roadWiden(c) + 1.35;
         const tx = px + dz * side * off, tz = pz - dx * side * off;
         if (this.queryColliders(tx, tz, 0.9).length) continue;
         if (this._thames.near(tx, tz, 10) < 6.5) continue;
@@ -1563,8 +2031,8 @@ export const LondonCity = {
         if (hr && hr.dist < hr.chain.w / 2 + 0.7) continue;
         trees.push({ x: tx, z: tz, s: zrng.range(1.7, 2.5) });
         placed++;
-        if (zrng.chance(0.32)) addBench(tx + dz * side * 1.4, tz - dx * side * 1.4, Math.atan2(dx, dz));
-        if (zrng.chance(0.24)) addBin(px + dz * side * (c.w / 2 + 1.7), pz - dx * side * (c.w / 2 + 1.7));
+        if (zrng.chance(0.32)) addBench(tx + dz * side * 1.2, tz - dx * side * 1.2, Math.atan2(dx, dz));
+        if (zrng.chance(0.24)) addBin(px + dz * side * (c.w / 2 + roadWiden(c) + 1.7), pz - dx * side * (c.w / 2 + roadWiden(c) + 1.7));
       }
     }
     this.buildTreeMeshes(trees, 'ldStreetTrees');
@@ -1596,6 +2064,7 @@ export const LondonCity = {
     const spots: any[] = [];
     for (const c of chains) {
       if (c.cls < 2 || c.cls === 0 || c.len < 10) continue;
+      if (isRoadDebris(c) || isTwinRoad(c)) continue;
       const mid = c.pts[c.pts.length >> 1];
       if (Math.hypot(mid.x - 8, mid.z - 16) > 260) continue;
       for (let s = 5; s < c.len - 5; s += 13) {
@@ -1609,7 +2078,7 @@ export const LondonCity = {
         let dx = b.x - a.x, dz = b.z - a.z;
         const dl = Math.hypot(dx, dz) || 1;
         dx /= dl; dz /= dl;
-        const off = c.w / 2 - 1.25;
+        const off = c.w / 2 + roadWiden(c) - 1.25;
         const x = px + dz * off, z = pz - dx * off;
         if (this.queryColliders(x, z, 1.2).length) continue;
         spots.push({ x, z, yaw: Math.atan2(dx, dz) });
@@ -1625,7 +2094,7 @@ export const LondonCity = {
     if (h) {
       const dx = Math.sin(h.yaw), dz = Math.cos(h.yaw);
       const lx = dz, lz = -dx;
-      const off = h.chain.w / 2 + 1.5;
+      const off = h.chain.w / 2 + roadWiden(h.chain) + 1.5;
       this.spawn = { x: h.x + lx * off, z: h.z + lz * off };
     } else {
       this.spawn = { x: 5, z: 27 };
@@ -1947,9 +2416,14 @@ export const LondonCity = {
       n.mat.emissiveColor.set(k, k, k);
     }
     if (L) {
-      // lit office windows in the glass towers show up at night
-      const e = 0.12 + night * 1.05;
-      L.glass.emissiveColor.set(e * 0.95, e * 0.86, e * 0.62);
+      // pass 11: lit windows come from the emissive facade masks (facadeLitTexture). They fade in
+      // through dusk and hold steady at night: warm living rooms on brick/stucco/stone/modern,
+      // cool office panes in the glass towers, and softly glowing shopfront windows.
+      const ee = Math.max(0, Math.min(1, (night - 0.12) / 0.88));
+      const ke = Math.pow(ee, 1.3);
+      for (const m of L.winMats) m.emissiveColor.set(1.22 * ke, 1.06 * ke, 0.84 * ke);
+      for (const m of L.coolWinMats) m.emissiveColor.set(1.02 * ke, 1.06 * ke, 1.16 * ke);
+      for (const m of L.shopMats) m.emissiveColor.set(0.03 + 0.84 * ke, 0.028 + 0.76 * ke, 0.024 + 0.62 * ke);
       L.roofFlat.emissiveColor.set(0, 0, 0);
     }
     this.updateLondonBoats(dt);

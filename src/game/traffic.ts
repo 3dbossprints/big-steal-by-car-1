@@ -79,6 +79,9 @@ export function placeTrafficCar(car: Car, rng: { next: () => number; range: (a: 
     const lane = laneOffset(c);
     const [lx, lz] = leftOf(yaw);
     car._lon = { ci: spot.ci, dir, s, lane, slow: 0 } as LonCar;
+    // pass 11: driver personalities - a few slow dawdlers, a few brisk drivers, most in between
+    const roll = r();
+    car.aiPace = roll < 0.2 ? 0.86 : roll > 0.82 ? 1.12 : 1;
     car.ring = false;
     car.rampSide = -1;
     car.ai = 'traffic';
@@ -225,7 +228,7 @@ export function driveTraffic(car: Car, ctx: AiContext): CarInput {
 
   // speed by road class
   const clsMul = c.cls === 0 ? 1.85 : c.cls === 1 ? 1.3 : c.cls === 2 ? 1.12 : c.cls === 3 ? 1.0 : 0.86;
-  let desired = Math.min(28, car.aiSpeed * clsMul);
+  let desired = Math.min(28, car.aiSpeed * clsMul * (car.aiPace || 1));
   const remaining = c.len - arc;
   if (st.slow > 0) {
     st.slow -= dt;

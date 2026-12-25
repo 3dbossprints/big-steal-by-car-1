@@ -39,6 +39,12 @@ export class GameAudio {
   private sfx = new Map<string, AudioBuffer>();
   private voiceSrc: AudioBufferSourceNode | null = null;
   private voiceGain: GainNode | null = null;
+  /** Pass 11: duck target (0..1) and smoothed value - lowers radio and engine bed during phone calls. */
+  private duck = 0;
+  private duckCur = 0;
+  /** Pass 11: which car class is being driven, for the engine tone. */
+  private engineKind = 'sedan';
+  private noiseBuffer: AudioBuffer | null = null;
 
   init() {
     if (this.ctx) {
@@ -156,7 +162,7 @@ export class GameAudio {
       this.sirenOsc.start();
 
       this.musicGain = ctx.createGain();
-      this.musicGain.gain.value = 0.11;
+      this.musicGain.gain.value = 0.12;
       this.musicGain.connect(this.master);
       this.voiceGain = ctx.createGain();
       this.voiceGain.gain.value = 0.95;
@@ -184,8 +190,21 @@ export class GameAudio {
     }
   }
 
+  /**
+   * Pass 11 radio/music duck: 0 = normal, 1 = fully ducked (radio down about 70%, engine and
+   * ambience down a little). Smoothed in update(), so callers can set it every frame.
+   */
+  setDuck(amount: number) {
+    this.duck = Math.max(0, Math.min(1, amount || 0));
+  }
+
+  /** Pass 11: select the engine tone for a car class (sedan, taxi, sports, gt, exotic, van, courier, suv, police, bus, lorry). */
+  setEngineKind(kind: string) {
+    if (kind) this.engineKind = kind;
+  }
+
   /** Play a decoded WAV clip through the master volume. */
-  private playSfx(name: string, gain = 1): boolean {
+  playSfx(name: string, gain = 1): boolean {
     const buf = this.sfx.get(name);
     if (!buf || !this.on || !this.master || !this.ctx || !this.voiceGain) return false;
     try {
@@ -296,14 +315,19 @@ export class GameAudio {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const eng = this.on && (p.active || p.ambience);
+    // pass 11: smooth the radio/music duck and mix levels
+    this.duckCur += (this.duck - this.duckCur) * Math.min(1, dt * 5);
+    const ducked = 1 - 0.68 * this.duckCur;
     try {
-      // engine: pitch rises with rpm and drops a little on each gear change
+      if (this.musicGain) this.musicGain.gain.setTargetAtTime(0.12 * ducked, t, 0.1);
+      // engine: pitch rises with rpm and drops a little on each gear change; tone depends on the car class
       if (this.engineGain && this.engineOsc && this.engineOsc2) {
-        this.engineGain.gain.setTargetAtTime(eng && p.active ? 0.05 + p.throttle * 0.05 : 0, t, 0.08);
-        const f = 44 + p.rpm * 160 + p.throttle * 14;
+        const tone = ENGINE_TONES[this.engineKind] ?? ENGINE_TONES.sedan;
+        this.engineGain.gain.setTargetAtTime(eng && p.active ? (0.046 + p.throttle * 0.046) * tone.body * (1 - 0.22 * this.duckCur) : 0, t, 0.08);
+        const f = (44 + p.rpm * 160 + p.throttle * 14) * tone.mul;
         this.engineOsc.frequency.setTargetAtTime(f, t, 0.04);
-        this.engineOsc2.frequency.setTargetAtTime(f * 0.5, t, 0.04);
-        if (this.engineFilter) this.engineFilter.frequency.setTargetAtTime(300 + p.rpm * 950 + p.throttle * 320, t, 0.07);
+        this.engineOsc2.frequency.setTargetAtTime(f * 0.5 * tone.sub, t, 0.04);
+        if (this.engineFilter) this.engineFilter.frequency.setTargetAtTime((300 + p.rpm * 950 + p.throttle * 320) * tone.filt, t, 0.07);
       }
       const drift = Math.max(p.slipping * 0.028, p.drifting ?? 0);
       if (this.noiseGain) this.noiseGain.gain.setTargetAtTime(this.on && p.active ? Math.min(0.2, drift) : 0, t, 0.05);
@@ -314,15 +338,15 @@ export class GameAudio {
         this.squealOsc.frequency.setTargetAtTime(1020 + (p.speedRatio ?? 0) * 380 + Math.sin(t * 31) * 60, t, 0.04);
       }
       if (this.roadNoiseGain) {
-        const road = this.on && p.active ? Math.min(0.09, (p.speedRatio ?? 0) * 0.085) : 0;
+        const road = this.on && p.active ? Math.min(0.078, (p.speedRatio ?? 0) * 0.075) : 0;
         this.roadNoiseGain.gain.setTargetAtTime(road, t, 0.12);
       }
-      if (this.ambGain) this.ambGain.gain.setTargetAtTime(this.on && (p.ambience ?? true) ? 0.11 : 0, t, 0.3);
+      if (this.ambGain) this.ambGain.gain.setTargetAtTime(this.on && (p.ambience ?? true) ? 0.085 * (1 - 0.3 * this.duckCur) : 0, t, 0.3);
       if (this.sirenGain && this.sirenOsc) {
         const want = this.on && p.siren;
         if (want !== this.sirenOn) {
           this.sirenOn = want;
-          this.sirenGain.gain.setTargetAtTime(want ? 0.055 : 0, t, 0.12);
+          this.sirenGain.gain.setTargetAtTime(want ? 0.078 : 0, t, 0.12);
         }
         if (want) this.sirenOsc.frequency.setTargetAtTime(p.sirenPulse > 0.5 ? 940 : 690, t, 0.05);
       }
@@ -588,58 +612,123 @@ export class GameAudio {
     if (!this.playSfx('ui-click', 0.8)) this.blip(740, 0.05, 'triangle', 0.12);
   }
 
-  /** Short noise burst used for gunshots, impacts and punches. */
-  private burst(dur: number, cutoff: number, vol: number, type: BiquadFilterType = 'lowpass') {
+  /** Shared 1.5 s white-noise buffer (created once, played from a random offset per shot). */
+  private noiseBuf(): AudioBuffer | null {
+    const ctx = this.ctx;
+    if (!ctx) return null;
+    if (!this.noiseBuffer) {
+      const len = Math.floor(ctx.sampleRate * 1.5);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noiseBuffer = buf;
+    }
+    return this.noiseBuffer;
+  }
+
+  /** Short filtered noise burst used for gunshots, impacts and punches (envelope + random offset). */
+  private burst(dur: number, cutoff: number, vol: number, type: BiquadFilterType = 'lowpass', q = 0.9, attack = 0.004) {
     if (!this.on || !this.master || !this.ctx) return;
     const ctx = this.ctx;
-    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.6);
+    const buf = this.noiseBuf();
+    if (!buf) return;
+    const t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const f = ctx.createBiquadFilter();
     f.type = type;
     f.frequency.value = cutoff;
+    f.Q.value = q;
     const g = ctx.createGain();
-    g.gain.value = vol;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
     src.connect(f);
     f.connect(g);
     g.connect(this.master);
-    src.start();
+    const span = Math.max(0.005, buf.duration - dur - 0.02);
+    src.start(t, Math.random() * span, dur + 0.05);
   }
 
-  /** kind: 0 = pistol, 1 = smg, 2 = rifle, 3 = punch */
-  shot(kind: number) {
-    if (!this.on || !this.ctx || !this.master) return;
+  /** Low-frequency thump layer (gun body, crash, punch). */
+  private thump(f0: number, f1: number, dur: number, vol: number, type: OscillatorType = 'sine') {
+    if (!this.on || !this.master || !this.ctx) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    if (kind === 3) {
-      this.burst(0.09, 340, 0.3);
-      this.blip(120, 0.08, 'sine', 0.16, 70);
-      return;
-    }
-    const loud = kind === 2 ? 0.34 : kind === 1 ? 0.2 : 0.28;
-    this.burst(kind === 2 ? 0.3 : kind === 1 ? 0.13 : 0.2, kind === 2 ? 1900 : kind === 1 ? 2600 : 2200, loud);
-    this.burst(0.05, 5200, loud * 0.6, 'highpass');
-    // low thump
     const o = ctx.createOscillator();
     const g = ctx.createGain();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(kind === 2 ? 130 : 170, t);
-    o.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(loud * 0.7, t + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0006, t + 0.16);
+    g.gain.linearRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
     o.connect(g);
     g.connect(this.master);
     o.start(t);
-    o.stop(t + 0.2);
+    o.stop(t + dur + 0.03);
+  }
+
+  /**
+   * Pass 11: five distinct gun reports. kind: 0 = pistol (sharp bright crack), 1 = smg (short dry
+   * rattle), 2 = rifle (heavy boom), 3 = punch (dull thud), 4 = shotgun (big low boom, long tail).
+   */
+  shot(kind: number) {
+    if (!this.on || !this.ctx || !this.master) return;
+    if (kind === 3) {
+      this.burst(0.09, 360, 0.3, 'lowpass', 0.8, 0.006);
+      this.thump(125, 68, 0.09, 0.17, 'sine');
+      return;
+    }
+    if (kind === 4) {
+      // shotgun: big low boom, hard crack and a long street tail
+      this.burst(0.34, 1500, 0.4, 'lowpass', 0.8, 0.004);
+      this.burst(0.07, 3600, 0.26, 'highpass', 0.8, 0.004);
+      this.thump(98, 34, 0.3, 0.36, 'sine');
+      this.thump(150, 52, 0.16, 0.2, 'triangle');
+      this.burst(0.62, 420, 0.1, 'lowpass', 0.6, 0.02);
+      return;
+    }
+    if (kind === 2) {
+      // rifle: heavy crack with a longer, deeper tail
+      this.burst(0.24, 2000, 0.32, 'lowpass', 0.8, 0.004);
+      this.burst(0.06, 4200, 0.19, 'highpass', 0.8, 0.004);
+      this.thump(124, 42, 0.19, 0.28, 'triangle');
+      this.burst(0.4, 520, 0.075, 'lowpass', 0.6, 0.02);
+      return;
+    }
+    if (kind === 1) {
+      // smg: short, dry, mid-heavy rattle with almost no low end
+      this.burst(0.06, 2300, 0.15, 'bandpass', 0.9, 0.005);
+      this.burst(0.028, 5200, 0.085, 'highpass', 0.8, 0.004);
+      this.thump(200, 86, 0.055, 0.09, 'sine');
+      this.burst(0.16, 1500, 0.03, 'lowpass', 0.6, 0.02);
+      return;
+    }
+    // pistol: sharp bright crack with a short thump
+    this.burst(0.075, 3200, 0.24, 'lowpass', 0.8, 0.004);
+    this.burst(0.045, 5200, 0.15, 'highpass', 0.8, 0.004);
+    this.thump(168, 56, 0.11, 0.21, 'triangle');
+    this.burst(0.2, 900, 0.04, 'lowpass', 0.6, 0.02);
   }
 
   /** A quieter shot from a distant cop or thug. */
   shotFar() {
-    this.burst(0.16, 1100, 0.09);
+    this.burst(0.16, 1100, 0.09, 'lowpass', 0.7, 0.005);
+  }
+
+  /** Pass 11: soft tick when a bullet hits a person. */
+  hitTick() {
+    if (!this.on) return;
+    this.burst(0.028, 3400, 0.07, 'bandpass', 1.2, 0.003);
+    this.blip(1500, 0.035, 'triangle', 0.055, 1120);
+  }
+
+  /** Pass 11: short two-note confirm when a hit drops a target. */
+  killConfirm() {
+    if (!this.on) return;
+    this.blip(980, 0.07, 'triangle', 0.11);
+    setTimeout(() => this.blip(1470, 0.13, 'triangle', 0.1), 65);
   }
 
   dry() {
@@ -657,7 +746,7 @@ export class GameAudio {
   }
 
   splat() {
-    this.burst(0.09, 520, 0.16);
+    this.burst(0.09, 520, 0.16, 'lowpass', 0.8, 0.006);
   }
 
   pickupDrop() {
@@ -666,6 +755,21 @@ export class GameAudio {
 }
 
 /** Radio stations: 0 = off, 1..3 = music stations with an original station ident. */
+/** Engine tone per car class: mul = pitch, filt = low-pass brightness, body = loudness, sub = sub-octave weight. */
+const ENGINE_TONES: Record<string, { mul: number; filt: number; body: number; sub: number }> = {
+  sedan: { mul: 1, filt: 1, body: 1, sub: 1 },
+  taxi: { mul: 0.9, filt: 0.85, body: 1.05, sub: 1.15 },
+  sports: { mul: 1.16, filt: 1.15, body: 1, sub: 0.85 },
+  gt: { mul: 1.22, filt: 1.25, body: 0.95, sub: 0.8 },
+  exotic: { mul: 1.3, filt: 1.35, body: 0.9, sub: 0.75 },
+  suv: { mul: 0.94, filt: 0.9, body: 1.05, sub: 1.1 },
+  van: { mul: 0.84, filt: 0.78, body: 1.08, sub: 1.2 },
+  courier: { mul: 0.9, filt: 0.9, body: 1, sub: 1.05 },
+  police: { mul: 1.06, filt: 1.06, body: 1, sub: 0.95 },
+  bus: { mul: 0.7, filt: 0.62, body: 1.1, sub: 1.35 },
+  lorry: { mul: 0.66, filt: 0.58, body: 1.1, sub: 1.4 },
+};
+
 export const RADIO_STATIONS: { name: string; tagline: string; sfx: string | null; step: number }[] = [
   { name: 'Radio Off', tagline: 'No music', sfx: null, step: 0.3 },
   { name: 'Neon FM 103.9', tagline: 'synthwave drive', sfx: 'radio-neon', step: 0.24 },

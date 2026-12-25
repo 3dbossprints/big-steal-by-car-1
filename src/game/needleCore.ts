@@ -10,14 +10,15 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Color3, Color4, Vector3 } from './needleMath';
 
-/** Final colour grade: gentle saturation/contrast lift plus a soft cinematic vignette. */
+/** Final colour grade (pass 11, research-led): gentle saturation/contrast lift, warm highlights and
+ *  cool shadows (split-tone), a soft filmic S-curve and a light vignette. Runs in both quality modes. */
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    vignette: { value: 0.34 },
-    saturation: { value: 1.14 },
-    contrast: { value: 1.05 },
-    grain: { value: 0.018 },
+    vignette: { value: 0.3 },
+    saturation: { value: 1.16 },
+    contrast: { value: 1.08 },
+    grain: { value: 0.014 },
     time: { value: 0 },
   },
   vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -32,9 +33,12 @@ const GradeShader = {
       vec3 hi = clamp(c.rgb, 0.0, 1.0);
       vec3 sc = hi * hi * (3.0 - 2.0 * hi);
       c.rgb = mix(c.rgb, sc, 0.2);
-      // lift the deepest shadows a touch toward cool teal
+      // split-tone: warm sunlit highlights, cool shadows
+      float hiM = smoothstep(0.42, 0.95, l);
+      c.rgb += vec3(0.018, 0.006, -0.014) * hiM;
+      // lift the deepest shadows a touch toward cool blue
       float sh = 1.0 - smoothstep(0.0, 0.32, l);
-      c.rgb += vec3(-0.005, 0.004, 0.013) * sh;
+      c.rgb += vec3(-0.004, 0.004, 0.014) * sh;
       // fine animated film grain
       float n = fract(sin(dot(vUv * vec2(1733.0, 977.0) + fract(time) * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
       c.rgb += (n - 0.5) * grain * (1.0 - l * 0.6);
@@ -145,7 +149,7 @@ export class Engine {
       ctx.scene.add(cam);
       ctx.mainCamera = cam;
       r.toneMapping = THREE.ACESFilmicToneMapping;
-      r.toneMappingExposure = this.bootQuality === 'high' ? 1.08 : 1.12;
+      r.toneMappingExposure = this.bootQuality === 'high' ? 1.04 : 1.06;
       r.outputColorSpace = THREE.SRGBColorSpace;
       r.shadowMap.enabled = true;
       r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -241,18 +245,18 @@ export class Engine {
         this.composer?.setPixelRatio(pr);
         this.context.updateSize(true);
       }
-      this.renderer.toneMappingExposure = high ? 1.08 : 1.12;
+      this.renderer.toneMappingExposure = high ? 1.04 : 1.06;
     }
     if (this.bloom) {
       const k = 1 - lv * 0.12;
-      this.bloom.strength = (high ? 0.36 : 0.3) * k;
-      this.bloom.radius = high ? 0.5 : 0.42;
-      this.bloom.threshold = high ? 0.95 : 1.0;
+      this.bloom.strength = (high ? 0.4 : 0.3) * k;
+      this.bloom.radius = high ? 0.55 : 0.42;
+      this.bloom.threshold = high ? 0.9 : 1.0;
       this.bloom.enabled = lv < 3;
     }
     if (this.grade) {
-      this.grade.uniforms.vignette.value = high ? 0.36 : 0.28;
-      this.grade.uniforms.grain.value = lv >= 2 || !high ? 0.0 : 0.018;
+      this.grade.uniforms.vignette.value = high ? 0.3 : 0.22;
+      this.grade.uniforms.grain.value = lv >= 2 || !high ? 0.0 : 0.014;
     }
     const shadows = lv < 4;
     if (this.renderer && shadows !== this.shadowsOn) {
@@ -445,6 +449,8 @@ export interface ViewportGlobal {
 export class FreeCamera {
   position = new Vector3(0, 40, -150);
   fov = 0.92;
+  /** Pass 11: camera roll in radians (chase camera leans subtly in corners and slides). */
+  roll = 0;
   minZ = 0.25;
   maxZ = 2800;
   readonly three: THREE.PerspectiveCamera;
@@ -472,6 +478,7 @@ export class FreeCamera {
     cam.position.set(-this.position.x, this.position.y, this.position.z);
     cam.up.set(0, 1, 0);
     cam.lookAt(-this.target.x, this.target.y, this.target.z);
+    if (Math.abs(this.roll) > 0.0001) cam.rotateZ(this.roll);
     const fovDeg = (this.fov * 180) / Math.PI;
     let dirty = false;
     if (Math.abs(cam.fov - fovDeg) > 1e-4) {

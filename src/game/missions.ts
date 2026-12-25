@@ -411,7 +411,7 @@ export class MissionSystem {
           a.timeLeft += 20;
           H.addWanted(2);
           H.pickupSfx();
-          H.toast('Grand theft auto! The cops are on you.', 'bad');
+          H.toast('Car theft reported! The cops are on you.', 'bad');
         }
       } else {
         if (tgt.wrecked) {

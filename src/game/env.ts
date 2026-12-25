@@ -29,94 +29,106 @@ interface EnvKey {
   amb: RGB;
 }
 
+/* Pass 11: research-led light keys.
+ * Day: saturated azure zenith, pale blue-white horizon haze, strong warm white sun with cool sky fill.
+ * Golden hour / sunset: low orange sun, mauve sky, long shadows. Night: dark blue with a warm-violet
+ * horizon glow (London light pollution) so lamps, headlights and lit windows read clearly. */
 const NIGHT: Omit<EnvKey, 'h'> = {
-  top: [4, 6, 22],
-  mid: [10, 14, 40],
-  hor: [26, 22, 62],
-  gnd: [8, 8, 20],
-  sun: [120, 150, 255],
-  sunI: 0.24,
-  hemi: 0.3,
+  top: [5, 8, 26],
+  mid: [14, 18, 48],
+  hor: [46, 36, 74],
+  gnd: [10, 10, 24],
+  sun: [140, 168, 255],
+  sunI: 0.22,
+  hemi: 0.27,
   night: 1,
-  fog: 0.00125,
-  amb: [16, 18, 40],
+  fog: 0.00115,
+  amb: [18, 20, 42],
 };
 
 const DAY: Omit<EnvKey, 'h'> = {
-  top: [26, 98, 204],
-  mid: [88, 168, 236],
-  hor: [196, 224, 244],
-  gnd: [72, 80, 96],
-  sun: [255, 246, 226],
-  sunI: 2.0,
-  hemi: 1.1,
+  top: [20, 88, 198],
+  mid: [92, 162, 232],
+  hor: [190, 216, 238],
+  gnd: [76, 84, 100],
+  sun: [255, 240, 214],
+  // pass 11 tuning: strong warm sun with a generous cool sky fill, so cast shadows read as dark grey-blue, not black
+  sunI: 2.05,
+  hemi: 1.04,
   night: 0,
-  fog: 0.00042,
-  amb: [78, 88, 108],
+  fog: 0.0006,
+  amb: [82, 92, 116],
 };
 
 const KEYS: EnvKey[] = [
   { h: 0, ...NIGHT },
   { h: 5.0, ...NIGHT },
   {
-    h: 6.4,
-    top: [40, 52, 118],
-    mid: [160, 92, 128],
-    hor: [255, 142, 90],
-    gnd: [50, 36, 44],
-    sun: [255, 160, 104],
-    sunI: 1.0,
-    hemi: 0.56,
+    h: 6.3,
+    top: [42, 54, 122],
+    mid: [164, 96, 130],
+    hor: [255, 146, 92],
+    gnd: [52, 38, 46],
+    sun: [255, 158, 102],
+    sunI: 0.95,
+    hemi: 0.52,
     night: 0.42,
-    fog: 0.0011,
+    fog: 0.001,
     amb: [56, 48, 72],
   },
   {
     h: 8.2,
-    ...DAY,
-    top: [50, 118, 206],
-    mid: [110, 170, 230],
-    hor: [225, 212, 196],
+    top: [56, 122, 208],
+    mid: [136, 180, 228],
+    hor: [232, 214, 196],
+    gnd: [74, 78, 92],
+    sun: [255, 216, 172],
+    sunI: 1.85,
+    hemi: 1.0,
+    night: 0.02,
+    fog: 0.00074,
+    amb: [74, 78, 94],
   },
-  { h: 16.2, ...DAY },
+  { h: 11.0, ...DAY, sunI: 2.15, fog: 0.00052 },
+  { h: 15.6, ...DAY },
   {
     h: 17.5,
-    top: [58, 76, 158],
-    mid: [218, 106, 114],
-    hor: [255, 150, 76],
-    gnd: [54, 38, 48],
-    sun: [255, 162, 84],
-    sunI: 1.4,
-    hemi: 0.64,
-    night: 0.12,
-    fog: 0.00105,
-    amb: [62, 50, 74],
+    top: [54, 86, 166],
+    mid: [200, 130, 118],
+    hor: [255, 158, 86],
+    gnd: [58, 42, 46],
+    sun: [255, 156, 82],
+    sunI: 1.9,
+    hemi: 0.7,
+    night: 0.08,
+    fog: 0.00095,
+    amb: [64, 54, 72],
   },
   {
-    h: 18.5,
-    top: [36, 38, 108],
-    mid: [196, 72, 118],
-    hor: [255, 116, 74],
+    h: 18.6,
+    top: [38, 44, 114],
+    mid: [182, 84, 118],
+    hor: [255, 120, 78],
     gnd: [44, 30, 52],
-    sun: [255, 116, 72],
-    sunI: 1.1,
-    hemi: 0.54,
+    sun: [255, 124, 76],
+    sunI: 1.2,
+    hemi: 0.56,
     night: 0.34,
-    fog: 0.0012,
-    amb: [56, 44, 78],
+    fog: 0.0011,
+    amb: [56, 46, 78],
   },
   {
-    h: 19.5,
-    top: [14, 14, 58],
-    mid: [74, 30, 84],
-    hor: [162, 58, 92],
+    h: 19.6,
+    top: [22, 22, 68],
+    mid: [82, 40, 92],
+    hor: [150, 64, 96],
     gnd: [22, 16, 40],
-    sun: [190, 96, 150],
-    sunI: 0.55,
-    hemi: 0.44,
+    sun: [190, 108, 160],
+    sunI: 0.58,
+    hemi: 0.46,
     night: 0.8,
-    fog: 0.00125,
-    amb: [34, 30, 62],
+    fog: 0.00118,
+    amb: [36, 32, 64],
   },
   { h: 20.6, ...NIGHT },
   { h: 24, ...NIGHT },
@@ -429,7 +441,8 @@ export class Environment {
           const rw = 30 + rnd() * 95;
           const rh = 6 + rnd() * 16;
           const col = pass === 0 ? lit : shade;
-          const baseA = (pass === 0 ? 0.2 : 0.16) * (0.55 + (1 - st.night) * 0.6) * (1 - cy / (H * 0.52) * 0.5);
+          // Pass 11: clouds fade out at night so the sky is clean navy with stars (no grey night blobs)
+          const baseA = (pass === 0 ? 0.2 : 0.16) * (0.55 + (1 - st.night) * 0.6) * (1 - cy / (H * 0.52) * 0.5) * Math.max(0, 1 - st.night * 1.15);
           for (const off of [-W, 0, W]) {
             const g2 = ctx.createRadialGradient(cx + off, cy - (pass === 0 ? rh * 0.35 : 0), 1, cx + off, cy, rw);
             g2.addColorStop(0, `rgba(${col[0] | 0},${col[1] | 0},${col[2] | 0},${baseA.toFixed(3)})`);
@@ -487,13 +500,14 @@ export class Environment {
     this.sun.position.set(this.focus.x + shadowDir.x * 190, shadowDir.y * 190, this.focus.z + shadowDir.z * 190);
     this.sun.intensity = st.sunI;
     // desaturate the light colours: the sky stays warm sunset, but concrete, cars and paint must read true
-    this.sun.diffuse = c3(desat(st.sun, 0.5));
-    this.sun.specular = c3(desat(st.sun, 0.4));
+    this.sun.diffuse = c3(desat(st.sun, 0.24));
+    this.sun.specular = c3(desat(st.sun, 0.18));
     this.hemi.intensity = st.hemi;
-    this.hemi.diffuse = c3(neutralize(st.mid, 0.72, 0.22), 0.95);
-    this.hemi.groundColor = c3(neutralize(st.gnd, 0.6, 0.2), 1.1);
+    this.hemi.diffuse = c3(neutralize(st.mid, 0.72, 0.3), 0.95);
+    this.hemi.groundColor = c3(neutralize(st.gnd, 0.6, 0.24), 1.1);
     this.scene.fogDensity = st.fog;
-    this.scene.fogColor = c3(st.hor, 0.82);
+    // aerial perspective: distance haze matches the horizon so far streets sink into the sky colour
+    this.scene.fogColor = c3(st.hor, 0.9);
     this.scene.ambientColor = c3(st.amb, 0.35);
     this.scene.clearColor = new Color4(st.hor[0] / 255, st.hor[1] / 255, st.hor[2] / 255, 1);
     // sun disc: only visible above the horizon

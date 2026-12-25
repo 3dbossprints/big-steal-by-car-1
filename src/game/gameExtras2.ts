@@ -90,6 +90,8 @@ export const GameExtras2 = {
       ammo,
       ownedVehicles: [...(this.ownedVehicles ?? [])],
       properties: [...(this.ownedProperties ?? [])],
+      upgrades: [...(this.ownedUpgrades ?? [])],
+      home: this.homeId ?? null,
       route: this.routeTarget ? { x: this.routeTarget.x, z: this.routeTarget.z } : null,
     };
     if (writeSave(data)) {
@@ -247,6 +249,24 @@ export const GameExtras2 = {
     car.ai = 'none';
     if (car.role !== 'mission') car.role = 'player';
     car.occupied = true;
+    // Pass 11 upgrades (engine tune, fast road tyres) apply to every car the player drives: swap in a tuned copy of the spec.
+    const cb = car as unknown as { baseSpec?: Car['spec'] };
+    if (!cb.baseSpec) cb.baseSpec = car.spec;
+    if (this.hasUpgrade && (this.hasUpgrade('tune') || this.hasUpgrade('tyres'))) {
+      const base = cb.baseSpec;
+      const tune = this.hasUpgrade('tune');
+      const tyres = this.hasUpgrade('tyres');
+      car.spec = {
+        ...base,
+        maxSpeed: tune ? base.maxSpeed * 1.12 : base.maxSpeed,
+        accel: tune ? base.accel * 1.15 : base.accel,
+        grip: tyres ? base.grip * 1.16 : base.grip,
+        steerMax: tyres ? base.steerMax * 1.06 : base.steerMax,
+        brake: tyres ? base.brake * 1.08 : base.brake,
+      };
+    } else {
+      car.spec = cb.baseSpec;
+    }
     this.carObj = car;
     this.aiStolen = wasTraffic || wasCop;
     this.player.setInCar(true);
@@ -260,6 +280,9 @@ export const GameExtras2 = {
   },
 
   releasePlayerCar(this: any, car: Car) {
+    // drop the tuned spec copy so traffic / parked AI uses the stock numbers again
+    const c = car as unknown as { baseSpec?: Car['spec'] };
+    if (c.baseSpec) car.spec = c.baseSpec;
     car.isPlayer = false;
     car.occupied = false;
     if (car.role === 'player') car.role = 'parked';
@@ -534,6 +557,7 @@ export const GameExtras2 = {
     if (input.wasPressed('Digit2')) this.selectWeapon('pistol');
     if (input.wasPressed('Digit3')) this.selectWeapon('smg');
     if (input.wasPressed('Digit4')) this.selectWeapon('rifle');
+    if (input.wasPressed('Digit5')) this.selectWeapon('shotgun');
     if (input.wasPressed('KeyQ')) this.cycleWeapon(1);
     if (input.wheel !== 0) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
     if (input.wasPressed('KeyR')) this.startReload();
@@ -628,6 +652,12 @@ export const GameExtras2 = {
     this.handlePropHits();
     this.handlePedHits(dt);
     if (!this.carObj) this.handlePlayerHurt(dt);
+    // Private Medic upgrade: out of combat, health recovers after four calm seconds (no heat, on foot or in a car)
+    if (this.hurtFlash > 0.05) this.lastHurtAt = this.time;
+    if (this.hasUpgrade && this.hasUpgrade('medic') && this.health > 0 && this.health < 100 && this.wanted === 0 && this.time - (this.lastHurtAt ?? -99) > 4) {
+      this.health = Math.min(100, this.health + 3 * dt);
+      this.hudDirty = true;
+    }
     const nightNow = this.env.state.night;
     this.carFactory.setNight(nightNow);
     for (const car of this.cars) car.sync(dt, nightNow);
@@ -727,10 +757,12 @@ export const GameExtras2 = {
       return;
     }
     const active = this.cars.filter((c: Car) => c.role === 'police' && !c.wrecked).length;
-    const want = [0, 1, 2, 3, 4, 5][this.wanted];
+    // Pass 11 wanted ladder: 1 patrol car, 2 pursuit cars, 3 armed response (+ roadblocks), 4 air support (+ helicopter), 5 city lockdown.
+    const want = [0, 1, 2, 3, 5, 7][this.wanted];
     if (active < want && this.copSpawnCd <= 0) {
       this.spawnPolice();
-      this.copSpawnCd = 2.2;
+      // Police Scanner upgrade: backup takes 25% longer to arrive
+      this.copSpawnCd = 2.0 * (this.hasUpgrade && this.hasUpgrade('scanner') ? 1.25 : 1);
     }
     // recycle police cars that fell far behind
     const px = this.px();

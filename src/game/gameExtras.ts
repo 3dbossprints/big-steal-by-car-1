@@ -56,7 +56,10 @@ interface CashDrop {
   life: number;
 }
 
-const TRAFFIC_KINDS: CarKind[] = ['sedan', 'sedan', 'taxi', 'taxi', 'van', 'sports', 'bus', 'lorry', 'sedan', 'suv', 'taxi', 'gt', 'sedan', 'bus', 'van', 'lorry'];
+/* Pass 11 traffic mix: London reads as black cabs, red double-deckers, vans and couriers, with a few private cars and a rare sports car. */
+const TRAFFIC_KINDS: CarKind[] = ['taxi', 'taxi', 'taxi', 'taxi', 'sedan', 'sedan', 'sedan', 'van', 'van', 'courier', 'courier', 'bus', 'bus', 'bus', 'lorry', 'suv', 'sports', 'exotic'];
+/** Wanted ladder labels, 1..5 stars (shared with the HUD through HudState.wantedLabel). */
+export const WANTED_LABELS = ['', 'PATROL UNITS', 'PURSUIT', 'ARMED RESPONSE', 'AIR SUPPORT', 'LOCKDOWN'];
 
 export const GameExtras = {
   spawnPickups(this: any) {
@@ -248,7 +251,15 @@ export const GameExtras = {
     const pz = this.pz();
     const py = inCar ? 1.25 : this.player.y + 1.45;
     // aim direction follows the camera; spread opens up when hip firing or moving
-    const spread = (this.aiming ? spec.aimSpread : spec.spread) + (inCar ? 0.03 : 0);
+    // Pass 11: bloom grows with sustained fire, and a shotgun fires a spread of pellets (one ray each).
+    const spread = (this.aiming ? spec.aimSpread : spec.spread) + (inCar ? 0.03 : 0) + this.recoil * 0.025;
+    const pellets = spec.pellets ?? 1;
+    let firstMuzzle: Vector3 | null = null;
+    let firstEnd: Vector3 | null = null;
+    let anyHit = false;
+    let anyKill = false;
+    let aimYaw = this.camYaw;
+    for (let pi = 0; pi < pellets; pi++) {
     const yaw = this.camYaw + (this.rng.next() - 0.5) * 2 * spread;
     const pitch = clamp((inCar ? 0.06 : this.camPitch) + (this.rng.next() - 0.5) * 2 * spread, -0.6, 0.9);
     let dx = Math.sin(yaw) * Math.cos(pitch);
@@ -256,6 +267,7 @@ export const GameExtras = {
     let dz = Math.cos(yaw) * Math.cos(pitch);
     let origin = new Vector3(px, py, pz);
     let muzzle = new Vector3(px + dx * 0.85, py - 0.2, pz + dz * 0.85);
+    if (pi === 0) aimYaw = yaw;
 
     if (inCar && this.carObj) {
       const car = this.carObj;
@@ -325,9 +337,11 @@ export const GameExtras = {
         const killed = this.peds.damage(ped, dmg, dx, dz, spec.id === 'rifle' ? 1.3 : 1, this.time);
         if (this.fx && this.settings.blood) this.fx.bloodBurst(end, dx, dz, killed);
         if (this.settings.blood) this.audio.splat();
+        anyHit = true;
         this.hitT = 0.22;
         this.hitKill = killed;
         if (killed) {
+          anyKill = true;
           this.onPedKilled(ped, dx, dz);
         } else {
           this.audio.bulletHit();
@@ -364,24 +378,34 @@ export const GameExtras = {
       }
     }
     if (!hitSomething) end = new Vector3(origin.x + dx * Math.min(spec.range, 80), origin.y + dy * Math.min(spec.range, 80), origin.z + dz * Math.min(spec.range, 80));
+    if (pi === 0) {
+      firstMuzzle = muzzle;
+      firstEnd = end;
+    }
+    }
+    const adx = Math.sin(aimYaw);
+    const adz = Math.cos(aimYaw);
+    const end = firstEnd ?? new Vector3(px + adx * 4, py, pz + adz * 4);
+    const muzzle = firstMuzzle ?? new Vector3(px + adx * 0.85, py - 0.2, pz + adz * 0.85);
 
-    // effects
-    const kind = spec.id === 'pistol' ? 0 : spec.id === 'smg' ? 1 : 2;
-    this.audio.shot(kind);
+    // effects + per-gun report (0 pistol, 1 smg, 2 rifle, 4 shotgun)
+    this.audio.shot(spec.sound);
+    if (anyHit) this.audio.hitTick();
+    if (anyKill) this.audio.killConfirm();
     if (this.fx) {
       this.fx.tracer(muzzle, end);
-      this.fx.muzzleFlash(muzzle, spec.id === 'rifle');
-      const rx = Math.cos(yaw);
-      const rz = -Math.sin(yaw);
-      this.fx.shell(new Vector3(muzzle.x - dx * 0.3, py - 0.1, muzzle.z - dz * 0.3), rx, rz, dx, dz);
+      this.fx.muzzleFlash(muzzle, spec.id === 'rifle' || spec.id === 'shotgun');
+      const rx = Math.cos(aimYaw);
+      const rz = -Math.sin(aimYaw);
+      this.fx.shell(new Vector3(muzzle.x - adx * 0.3, py - 0.1, muzzle.z - adz * 0.3), rx, rz, adx, adz);
     }
     // recoil kicks the view up and sideways and blooms the crosshair; aiming keeps it tighter
     const aimK = this.aiming ? 0.55 : 1.25;
-    this.recoil = Math.min(1, this.recoil + spec.recoil * (this.aiming ? 0.6 : 1.4));
+    this.recoil = Math.min(1, this.recoil + spec.recoil * (spec.id === 'shotgun' ? 1.8 : 1.0) * (this.aiming ? 0.6 : 1.4));
     if (!inCar) {
       this.camPitch = clamp(this.camPitch - spec.recoil * 0.95 * aimK, -0.3, 1.1);
       this.camYaw += (this.rng.next() - 0.5) * spec.recoil * 0.9 * aimK;
-      this.camShake = Math.max(this.camShake || 0, Math.min(0.55, spec.recoil * 14));
+      this.camShake = Math.max(this.camShake || 0, Math.min(0.8, spec.recoil * (spec.id === 'shotgun' ? 8.5 : 14)));
     }
     if (this.nearCar && !inCar) this.nearCar = null;
 
@@ -609,7 +633,7 @@ export const GameExtras = {
     this.heatTimer = 0;
     this.stats.bestWanted = Math.max(this.stats.bestWanted, this.wanted);
     this.audio.star();
-    this.toast(`WANTED LEVEL ${'★'.repeat(this.wanted)}`, 'bad');
+    this.toast(`WANTED ${'★'.repeat(this.wanted)} · ${WANTED_LABELS[this.wanted]}`, 'bad');
     this.hudDirty = true;
   },
   setWanted(this: any, n: number, silent = false) {
@@ -673,7 +697,11 @@ export const GameExtras = {
     this.clock = data.clock;
     this.ownedVehicles = [...(data.ownedVehicles ?? [])];
     this.ownedProperties = [...(data.properties ?? [])];
+    this.ownedUpgrades = [...(data.upgrades ?? [])];
+    this.homeId = data.home ?? null;
     this.rentAcc = 0;
+    this.travelFx = 0;
+    this.pendingTravel = null;
     if (data.route) this.plotRoute(data.route.x, data.route.z, true);
     else if (this.routeTarget) this.clearRoute();
     this.applySettings();
@@ -709,6 +737,8 @@ export const GameExtras = {
     this.hurtFlash = 0;
     this.hurtDir = null;
     this.armour = clamp(data.armour ?? 0, 0, 100);
+    // Kevlar vest upgrade: start every session with half a vest on
+    if (this.hasUpgrade && this.hasUpgrade('kevlar')) this.armour = Math.max(this.armour, 50);
     this.hitTargetPeds.clear();
     for (const p of [...this.footCops]) {
       this.peds.removePed(p);

@@ -45,6 +45,9 @@ export interface MapInput {
   route?: { x: number; z: number }[] | null;
   routeTarget?: { x: number; z: number } | null;
   district?: string;
+  /** Pass 11: wanted level (0..5) and cooling heat (0..1); when both are up the rim flashes red/blue. */
+  wanted?: number;
+  heat?: number;
 }
 
 const LANDMARK_STYLE: Record<string, { color: string; text: string }> = {
@@ -124,7 +127,7 @@ export class Minimap {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, S, S);
     g.save();
-    // dark rounded map tile (Bayday-style rounded square, not a circle)
+    // dark rounded map tile (rounded square, not a circle)
     const radius = 40;
     g.beginPath();
     g.roundRect(2, 2, S - 4, S - 4, radius);
@@ -196,15 +199,23 @@ export class Minimap {
       }
     }
 
-    // GPS route: pink line with a soft glow, then the destination pin
+    // GPS route: dark under-stroke for contrast on pale roads, then a glowing pink line, then the destination pin
     if (m.route && m.route.length > 1) {
       g.save();
+      g.strokeStyle = 'rgba(8, 6, 20, 0.72)';
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.lineWidth = 7.5;
+      g.beginPath();
+      g.moveTo(sx(m.px), sy(m.pz));
+      for (let i = 1; i < m.route.length; i++) g.lineTo(sx(m.route[i].x), sy(m.route[i].z));
+      g.stroke();
       g.strokeStyle = '#ff3d8b';
       g.lineJoin = 'round';
       g.lineCap = 'round';
       g.shadowColor = 'rgba(255,61,139,0.9)';
       g.shadowBlur = 8;
-      g.lineWidth = 4.5;
+      g.lineWidth = 5.2;
       g.beginPath();
       g.moveTo(sx(m.px), sy(m.pz));
       for (let i = 1; i < m.route.length; i++) g.lineTo(sx(m.route[i].x), sy(m.route[i].z));
@@ -310,6 +321,15 @@ export class Minimap {
     g.closePath();
     g.fill();
     g.stroke();
+    // police flash on the map tile while wanted and still hot (red/blue rim pulse)
+    if ((m.wanted ?? 0) > 0 && (m.heat ?? 0) > 0.02) {
+      const t = Math.floor(m.time * 3.2) % 2;
+      g.strokeStyle = t === 0 ? 'rgba(255, 59, 78, 0.85)' : 'rgba(59, 123, 255, 0.85)';
+      g.lineWidth = 7;
+      g.beginPath();
+      g.roundRect(6, 6, S - 12, S - 12, radius - 5);
+      g.stroke();
+    }
     g.restore();
     g.restore();
 

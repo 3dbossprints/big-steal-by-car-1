@@ -1517,14 +1517,15 @@ export class World {
     const rng = makeRng(8801);
     const mat = new StandardMaterial('puddle', s);
     mat.diffuseTexture = createPuddleTexture(s);
-    mat.diffuseColor = new Color3(0.17, 0.19, 0.24);
-    mat.specularColor = new Color3(0.78, 0.84, 1);
+    // Pass 11: lighter, more transparent wet sheen so daytime puddles mirror the sky instead of reading as dark holes
+    mat.diffuseColor = new Color3(0.4, 0.44, 0.52);
+    mat.specularColor = new Color3(0.85, 0.9, 1);
     mat.specularPower = 300;
-    mat.alpha = 0.5;
+    mat.alpha = 0.3;
     mat.useAlphaFromDiffuseTexture = true;
     mat.backFaceCulling = false;
     mat.disableDepthWrite = true;
-    mat.emissiveColor = new Color3(0.01, 0.012, 0.02);
+    mat.emissiveColor = new Color3(0.035, 0.042, 0.06);
     this.puddleMat = mat;
     if (this.roadCube) mat.reflectionTexture = this.roadCube;
     const parts: Mesh[] = [];

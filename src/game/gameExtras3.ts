@@ -37,6 +37,11 @@ import { freshSave, loadSave, writeSave } from './save';
 import { DEFAULT_SETTINGS, DEFAULT_STATS, type HudState, type MissionKind, type SaveData, type Screen, type Settings, type Stats, type Toast } from './types';
 import { World } from './world';
 import { stepCar, resolveCarWorld, stepPhysicsCar } from './carPhysics';
+import { PROPERTIES } from './catalog';
+import { DISTRICTS, districtAt, nearestRoad } from './londonGeo';
+
+/** Wanted ladder names, 1..5 stars (must match WANTED_LABELS in gameExtras.ts). */
+const WANTED_NAMES = ['', 'PATROL UNITS', 'PURSUIT', 'ARMED RESPONSE', 'AIR SUPPORT', 'LOCKDOWN'];
 
 /** Last-frame rear wheel skid positions per car (tyre marks). */
 const carFxPrev = new WeakMap<Car, [number, number, number, number]>();
@@ -437,8 +442,10 @@ export const GameExtras3 = {
     }
     // the helicopter keeps the suspect in sight: the heat does not cool while it is up
     if (this.heli && this.heli.active) seen = true;
-    // escaping cooldown
-    const threshold = 11 + this.wanted * 3;
+    // escaping cooldown: one hidden timer per star (about 13 s at 1 star up to 25 s at 5 stars).
+    // Police Scanner upgrade lengthens it by 25%. No cooling while any officer or the helicopter has eyes on you.
+    const scanner = this.hasUpgrade && this.hasUpgrade('scanner');
+    const threshold = (10 + this.wanted * 3) * (scanner ? 1.25 : 1);
     if (!seen) {
       this.heatTimer += dt;
       if (this.heatTimer > threshold) {
@@ -446,9 +453,9 @@ export const GameExtras3 = {
         this.wanted = clamp(this.wanted - 1, 0, 5);
         this.heat = 0;
         if (this.wanted === 0) {
-          this.toast('You lost the cops!', 'good');
+          this.toast('You lost the cops! Off the radar.', 'good');
         } else {
-          this.toast('The heat is cooling off…', 'info');
+          this.toast(`Heat dropping · wanted ${'★'.repeat(this.wanted)} ${WANTED_NAMES[this.wanted]}`, 'info');
         }
         this.hudDirty = true;
         return;
@@ -509,9 +516,22 @@ export const GameExtras3 = {
   respawnAfterDown(this: any) {
     if (this.carObj) this.exitCar();
     this.carObj = null;
-    this.player.place(this.world.spawn.x, this.world.spawn.z, 0.6);
+    // Pass 11: respawn at your home property when you own one and have set it as home, else at the London spawn.
+    let rx = this.world.spawn.x;
+    let rz = this.world.spawn.z;
+    const home = this.homeId ? PROPERTIES.find((p) => p.id === this.homeId) : null;
+    if (home) {
+      const sp = nearestRoad(home.x, home.z, 2, 40) || null;
+      if (sp) {
+        const col = this.world.collideCircle(sp.x, sp.z, 0.6);
+        rx = col.x;
+        rz = col.z;
+      }
+    }
+    this.player.place(rx, rz, 0.6);
     this.health = 100;
-    this.armour = 0;
+    // Kevlar vest: keep half a vest after respawning
+    this.armour = this.hasUpgrade && this.hasUpgrade('kevlar') ? 50 : 0;
     this.reloadT = 0;
     this.aiming = false;
     this.fireCd = 0;
@@ -575,16 +595,17 @@ export const GameExtras3 = {
       // chase camera: yaw follows the car but lags more at speed, mouse orbit recentres
       const sp = clamp(car.speed / car.spec.maxSpeed, 0, 1);
       const wantYaw = car.yaw + this.camOrbit;
-      const follow = 8.2 - sp * 2.6;
+      // camera trails the car a little more (lag) and pulls back with speed, so speed reads as weight
+      const follow = 7.4 - sp * 2.2;
       this.camYaw = angleLerp(this.camYaw, wantYaw, 1 - Math.exp(-follow * dt));
-      dist = 7.6 + sp * 2.3;
+      dist = 7.2 + sp * 2.9;
       // look slightly ahead of the car along its velocity so fast driving reads well
-      const lead = 0.045 + sp * 0.05;
+      const lead = 0.05 + sp * 0.06;
       tx = car.x + car.vx * lead;
       tz = car.z + car.vz * lead;
       ty = 1.45;
       // slight FOV widening with speed
-      fovTarget = 0.87 + sp * 0.26;
+      fovTarget = 0.86 + sp * 0.3;
     } else {
       const aiming = !!this.aiming;
       dist = aiming ? 3.3 : 4.7;
@@ -650,6 +671,10 @@ export const GameExtras3 = {
       this.camera.position.z += (Math.random() - 0.5) * sk;
     }
     this.camera.setTarget(new Vector3(this.camTarget.x, this.camTarget.y + (car ? 0.35 : 0.15), this.camTarget.z));
+    // subtle camera roll in corners and slides (chase camera leans against the slide, like the benchmark games)
+    const rollTarget = car ? clamp(-car.vl * 0.0055 - (car.slipK || 0) * 0.03, -0.06, 0.06) : 0;
+    this.camRoll = (this.camRoll || 0) + (rollTarget - (this.camRoll || 0)) * (1 - Math.exp(-5 * dt));
+    if ('roll' in this.camera) this.camera.roll = this.camRoll;
     if (Math.abs(this.camera.fov - this.camFov) > 0.0005) this.camera.fov = this.camFov;
     // the pointer-lock hint: if the lock was lost, pause
     if (this.wasLocked && !this.input.locked && this.screen === 'playing' && document.hasFocus()) {
@@ -712,6 +737,8 @@ export const GameExtras3 = {
       route: this.routePts && this.routePts.length ? this.routePts : null,
       routeTarget: this.routeTarget,
       district: this.world.districtName(px, pz),
+      wanted: this.wanted,
+      heat: this.heat,
     });
   },
 
@@ -732,7 +759,8 @@ export const GameExtras3 = {
       const spd = Math.abs(car.vf);
       speedRatio = clamp(spd / car.spec.maxSpeed, 0, 1);
       // gears: each gear pulls the revs back a little, so the engine note rises and drops on shifts
-      const bounds = car.spec.kind === 'van' ? [0, 7, 15, 23, 40] : car.spec.kind === 'sports' || car.spec.kind === 'gt' ? [0, 12, 24, 36, 60] : [0, 9, 19, 29, 50];
+      const kd = car.spec.kind;
+      const bounds = kd === 'van' || kd === 'courier' ? [0, 7, 15, 23, 42] : kd === 'sports' || kd === 'gt' || kd === 'exotic' ? [0, 12, 24, 36, 64] : kd === 'bus' || kd === 'lorry' ? [0, 6, 12, 18, 30] : [0, 9, 19, 29, 50];
       while (gear < 3 && spd > bounds[gear + 1]) gear++;
       const lo = bounds[gear];
       const hi = bounds[gear + 1];
@@ -759,6 +787,9 @@ export const GameExtras3 = {
         }
       }
     }
+    // per-class engine tone; duck the radio/engine bed a little while on foot so the city and footsteps sit forward
+    this.audio.setEngineKind(car ? car.spec.kind : 'sedan');
+    this.audio.setDuck(car ? 0 : 0.5);
     this.audio.update(dt, {
       rpm,
       throttle,
@@ -838,6 +869,24 @@ export const GameExtras3 = {
     const hh = Math.floor(h);
     const mm = Math.floor((h - hh) * 60);
     const clockStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    const px = this.px();
+    const pz = this.pz();
+    // Pass 11 district banner: fires once when the player's district changes while playing
+    // (not on first spawn, respawn or reload). pushHud runs at least every 0.1 s.
+    const mapDist = this.world && this.player ? this.world.districtName(px, pz) : '';
+    if (this.screen === 'playing' && mapDist) {
+      if (this._hudDistrict === undefined) this._hudDistrict = mapDist;
+      else if (mapDist !== this._hudDistrict) {
+        this._hudDistrict = mapDist;
+        const def = DISTRICTS.find((d) => d.name === mapDist);
+        this._bannerAt = this.time;
+        this._bannerInfo = { name: def ? def.name : mapDist, blurb: def ? def.blurb : '' };
+      }
+    } else if (this.screen !== 'playing' && !this.loading) {
+      this._hudDistrict = undefined;
+    }
+    const bannerAge = this._bannerAt != null ? this.time - this._bannerAt : 99;
+    const nearDef = districtAt(px, pz);
     const hud: HudState = {
       screen: this.screen,
       introT: this.screen === 'intro' ? this.introT || 0 : 0,
@@ -907,6 +956,12 @@ export const GameExtras3 = {
       radio: this.radioInfo ? this.radioInfo() : { name: 'Neon FM 103.9', station: 1, on: true },
       ownedVehicles: [...(this.ownedVehicles || [])],
       ownedProperties: [...(this.ownedProperties || [])],
+      wantedLabel: this.wanted > 0 ? WANTED_NAMES[this.wanted] ?? '' : '',
+      districtBlurb: nearDef ? nearDef.blurb : '',
+      banner: this._bannerInfo && bannerAge < 5 ? { name: this._bannerInfo.name, blurb: this._bannerInfo.blurb, n: Math.max(0, 5 - bannerAge) } : null,
+      travelFx: this.travelFx ?? 0,
+      ownedUpgrades: [...(this.ownedUpgrades || [])],
+      home: this.homeId ?? null,
     };
     this.hudDirty = false;
     this.cb.onHud(hud);

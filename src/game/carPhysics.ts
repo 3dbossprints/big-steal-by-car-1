@@ -86,7 +86,10 @@ export function stepCar(car: Car, input: CarInput, dt: number): { slip: number }
   const flatGrip = Math.pow(0.74, flats);
   const speedRatio = clamp(Math.abs(vf2) / s.maxSpeed, 0, 1);
   const grip = (car.wrecked ? 1.4 : hb ? s.handbrakeGrip : s.grip * (1 - 0.28 * speedRatio)) * flatGrip;
-  vl2 *= Math.exp(-grip * dt);
+  // pass 11: pinning the throttle through a corner loosens the rear a little on the tail-happy cars
+  // (power-on drift), while steady throttle keeps full grip
+  const looseRear = !hb && thr > 0.85 && speedRatio > 0.4 && s.driftYaw >= 1.7 ? 0.93 : 1;
+  vl2 *= Math.exp(-grip * looseRear * dt);
   // a drifting car scrubs some speed
   if (Math.abs(vl2) > 3) vf2 *= Math.exp(-0.18 * dt);
   car.vx = nfx * vf2 + nrx * vl2;
@@ -98,13 +101,15 @@ export function stepCar(car: Car, input: CarInput, dt: number): { slip: number }
   const longAcc = (vf2 - prevVf) / Math.max(dt, 0.001);
   const latAcc = vf2 * car.yawRate;
 
-  // --- weight transfer: dive under braking, squat under power, roll in corners
-  const rollT = clamp(-latAcc * s.rollGain, -0.11, 0.11);
-  const pitchT = clamp(-longAcc * 0.0024, -0.06, 0.08);
+  // --- weight transfer: dive under braking, squat under power, roll in corners.
+  // Heavier cars (big mass) dive, squat and lean more; light sports cars stay flatter.
+  const comp = 0.72 + s.mass * 0.22;
+  const rollT = clamp(-latAcc * s.rollGain, -0.12, 0.12);
+  const pitchT = clamp(-longAcc * 0.0022 * comp, -0.055 * comp, 0.07 * comp);
   car.roll += (rollT - car.roll) * Math.min(1, 7.5 * dt);
   car.pitch += (pitchT - car.pitch) * Math.min(1, 6.5 * dt);
   // light suspension spring so the body settles after dive/squat instead of sticking
-  const heaveTarget = clamp(longAcc * 0.0007, -0.035, 0.03);
+  const heaveTarget = clamp(longAcc * 0.00065 * comp, -0.04, 0.034);
   car.heaveV += ((heaveTarget - car.heave) * 90 - car.heaveV * 11) * dt;
   car.heave = clamp(car.heave + car.heaveV * dt, -0.06, 0.06);
   const slip = Math.abs(vl2);
@@ -143,6 +148,8 @@ export function resolveCarWorld(car: Car, world: World): { impact: number; nx: n
         car.vx *= 0.9;
         car.vz *= 0.9;
         car.yawRate *= 0.6;
+        // pass 11: the body jolts on the suspension when the car thuds into a wall
+        car.heaveV -= Math.min(0.4, im * 0.035);
         if (im > impact) {
           impact = im;
           nx = ax;
