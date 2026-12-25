@@ -26,6 +26,7 @@ import {
   type HumanLook,
 } from './skins';
 import type { World } from './world';
+import type { NavGrid } from './nav';
 
 /* ------------------------------------------------------------------ */
 /* Humans (player + pedestrians)                                       */
@@ -528,6 +529,7 @@ export class HumanFactory {
 
   /** Walk / run cycle: hip swing + knee bend, heel-toe roll, opposite arm swing, torso twist, bob and head look. */
   pose(h: Human, phase: number, amount: number, run = false, lookYaw = 0, lookPitch = 0) {
+    if ((h as any)._animSkip) return;
     if ((h as any).mixer) {
       poseModelHuman(h as any, phase, amount, run);
       return;
@@ -583,6 +585,7 @@ export class HumanFactory {
 
   /** Overlay a hit flinch on top of the current pose. k = 1 at impact, fading to 0. */
   applyFlinch(h: Human, k: number) {
+    if ((h as any)._animSkip) return;
     if ((h as any).mixer) {
       applyFlinchModelHuman(h as any, k);
       return;
@@ -607,6 +610,7 @@ export class HumanFactory {
 
   /** Arms forward, holding the weapon. `armed` shows the pistol in the hand. */
   poseAim(h: Human, aim: boolean, armed = true) {
+    if ((h as any)._animSkip) return;
     if ((h as any).mixer) {
       poseAimModelHuman(h as any, aim, armed);
       return;
@@ -643,6 +647,7 @@ export class HumanFactory {
 
   /** Both arms raised to guard / punch pose. */
   poseFight(h: Human, t: number) {
+    if ((h as any)._animSkip) return;
     if ((h as any).mixer) {
       poseFightModelHuman(h as any);
       return;
@@ -674,6 +679,7 @@ export class HumanFactory {
 
   /** A short punch swing from the player. */
   posePunch(h: Human, t: number) {
+    if ((h as any)._animSkip) return;
     if ((h as any).mixer) {
       posePunchModelHuman(h as any, t);
       return;
@@ -952,7 +958,17 @@ export class Player {
 /* Pedestrians                                                         */
 /* ------------------------------------------------------------------ */
 
-export type PedState = 'walk' | 'idle' | 'flee' | 'down' | 'fight' | 'aim' | 'cross';
+export type PedState = 'walk' | 'idle' | 'flee' | 'down' | 'fight' | 'aim' | 'cross' | 'cover' | 'pursue' | 'work';
+
+/** A fixed character placed in the world (pass 10 leads): a set look, id, name and spot. */
+export interface LeadSpawn {
+  id: string;
+  name: string;
+  look: HumanLook;
+  x: number;
+  z: number;
+  yaw: number;
+}
 export type PedFaction = 'civilian' | 'cop' | 'thug';
 
 export interface Ped {
@@ -1001,12 +1017,32 @@ export interface Ped {
   flinch: number;
   lookYaw: number;
   lookSeed: number;
+  /** Pass 10: ECS brain state, A* path (world points), cover/flee timers and LOD tier (0 near, 1 mid, 2 billboard). */
+  aiState?: string;
+  navPath?: { x: number; z: number }[] | null;
+  navI?: number;
+  navGoalX?: number;
+  navGoalZ?: number;
+  coverT?: number;
+  threatX?: number;
+  threatZ?: number;
+  lodTier?: number;
+  /** Named lead character (never recycled, stands at a fixed spot, has a fixed persona). */
+  leadId?: string;
+  leadHomeX?: number;
+  leadHomeZ?: number;
+  leadHomeYaw?: number;
+  /** Job tip carried by a quest-contact pedestrian (bounded game state). */
+  tipJob?: string | null;
+  tipUntil?: number;
 }
 
 export interface PedDirector {
   px: number;
   pz: number;
   wanted: number;
+  /** Pass 10: navigation grid for cover, flee and pursue paths. */
+  nav?: NavGrid | null;
   /** Called when an armed cop fires at the player. */
   onCopShoot: (ped: Ped) => void;
   /** Called when a hostile ped lands a melee hit on the player. */
@@ -1041,6 +1077,8 @@ export class PedSystem {
   private scene: Scene;
   private world: World;
   private nextId = 1000;
+  /** Frame counter for the LOD animation throtter (pass 10). */
+  frame = 0;
 
   constructor(scene: Scene, factory: HumanFactory, physics: Physics, world: World, count: number) {
     this.scene = scene;
@@ -1101,7 +1139,43 @@ export class PedSystem {
       flinch: 0,
       lookYaw: 0,
       lookSeed: this.rng.range(0, 6.28),
+      aiState: 'walk',
+      navPath: null,
+      navI: 0,
+      coverT: 0,
+      lodTier: 0,
+      tipJob: null,
+      tipUntil: 0,
     };
+  }
+
+  /** Pass 10: place fixed lead characters at their home spots (they stay there and can be talked to). */
+  spawnLeads(leads: LeadSpawn[]): Ped[] {
+    const out: Ped[] = [];
+    for (const l of leads) {
+      const human = this.factory.create(l.look, (this.nextId * 3) % 6);
+      const ped = this.makePed(this.nextId++, human, l.look, 'civilian', false);
+      const x = l.x, z = l.z;
+      ped.x = x;
+      ped.z = z;
+      ped.y = this.world.groundY(x, z);
+      ped.yaw = l.yaw;
+      ped.state = 'work';
+      ped.speed = 0;
+      ped.leadId = l.id;
+      ped.leadHomeX = x;
+      ped.leadHomeZ = z;
+      ped.leadHomeYaw = l.yaw;
+      ped.aiState = 'work';
+      ped.dynamic = true;
+      ped.human.root.rotationQuaternion = null;
+      ped.human.root.rotation.set(0, ped.yaw, 0);
+      ped.human.root.position.set(x, ped.y, z);
+      ped.human.root.setEnabled(true);
+      this.peds.push(ped);
+      out.push(ped);
+    }
+    return out;
   }
 
   /** Spawn a hostile cop or thug on foot near (x, z). */
@@ -1267,6 +1341,7 @@ export class PedSystem {
   }
 
   scare(ped: Ped, fromX: number, fromZ: number) {
+    if (ped.leadId) return; // named leads hold their corner
     if (ped.state === 'walk' || ped.state === 'idle' || ped.state === 'aim' || ped.state === 'cross') {
       const dx = ped.x - fromX;
       const dz = ped.z - fromZ;
@@ -1276,9 +1351,64 @@ export class PedSystem {
       ped.fleeX = dx / d;
       ped.fleeZ = dz / d;
       ped.speed = 2.4 + Math.random() * 1.2;
+      ped.navPath = null;
+      ped.navI = 0;
+      ped.coverT = 0;
+      ped.tipJob = null;
+      ped.aiState = 'flee';
     } else if (ped.state === 'flee') {
       ped.timer = Math.max(ped.timer, 2.5);
     }
+  }
+
+  /** Pass 10: flee along an A* path (falls back to a straight run when no path is given). */
+  startFlee(ped: Ped, fromX: number, fromZ: number, path: { x: number; z: number }[] | null): void {
+    if (!ped.active || ped.dead || ped.state === 'down' || ped.leadId || ped.provoked > 0) return;
+    const dx = ped.x - fromX;
+    const dz = ped.z - fromZ;
+    const d = Math.hypot(dx, dz) || 1;
+    ped.state = 'flee';
+    ped.timer = 4.2 + Math.random() * 2.2;
+    ped.fleeX = dx / d;
+    ped.fleeZ = dz / d;
+    ped.speed = 2.4 + Math.random() * 1.2;
+    ped.navPath = path && path.length > 1 ? path : null;
+    ped.navI = 1;
+    ped.tipJob = null;
+    ped.aiState = 'flee';
+  }
+
+  /** Pass 10: run to a cover point and crouch there, watching the threat. */
+  startCover(ped: Ped, threatX: number, threatZ: number, path: { x: number; z: number }[] | null, seconds = 7): void {
+    if (!ped.active || ped.dead || ped.state === 'down' || ped.leadId || ped.provoked > 0) return;
+    ped.state = 'cover';
+    ped.threatX = threatX;
+    ped.threatZ = threatZ;
+    ped.coverT = seconds;
+    ped.navPath = path && path.length ? path : null;
+    ped.navI = 0;
+    ped.speed = 3.6;
+    ped.aiState = 'cover';
+  }
+
+  /** Pass 10: angry civilian chases the player along an A* path. */
+  startPursue(ped: Ped, path: { x: number; z: number }[] | null): void {
+    if (!ped.active || ped.dead || ped.state === 'down' || ped.leadId) return;
+    ped.state = 'pursue';
+    ped.navPath = path && path.length ? path : null;
+    ped.navI = 0;
+    ped.aiState = 'pursue';
+  }
+
+  /** Pass 10: quest contact. The pedestrian waits with a job tip; the job itself stays in game code. */
+  startTip(ped: Ped, job: string, seconds: number, until = 0): void {
+    if (!ped.active || ped.dead || ped.leadId || ped.state === 'down' || ped.provoked > 0) return;
+    ped.state = 'idle';
+    ped.timer = Math.max(6, seconds);
+    ped.tipJob = job;
+    ped.tipUntil = until;
+    ped.navPath = null;
+    ped.aiState = 'tip';
   }
 
   update(
@@ -1290,8 +1420,12 @@ export class PedSystem {
     now = 0,
   ) {
     const rng = this.rng;
+    this.frame++;
     for (const ped of [...this.peds]) {
       if (!ped.active) continue;
+      // pass 10 crowd LOD: tier 2 (billboard) skips animation, tier 1 updates every other frame
+      const tier = ped.lodTier ?? 0;
+      (ped.human as any)._animSkip = tier >= 2 || (tier === 1 && ((this.frame + ped.id) & 1) === 1);
       if (ped.flinch > 0) ped.flinch = Math.max(0, ped.flinch - dt);
       if (ped.faction !== 'civilian') {
         this.updateHostile(ped, dt, director, now);
@@ -1335,6 +1469,19 @@ export class PedSystem {
         }
         continue;
       }
+      // fixed named leads: stand at their spot, face the player when close, small idle sway
+      if (ped.state === 'work') {
+        const dx = playerX - ped.x;
+        const dz = playerZ - ped.z;
+        const d = Math.hypot(dx, dz);
+        const wantYaw = d < 13 ? Math.atan2(dx, dz) : (ped.leadHomeYaw ?? ped.yaw);
+        ped.yaw = angleLerp(ped.yaw, wantYaw, 1 - Math.exp(-3 * dt));
+        ped.phase += dt * 1.5;
+        this.factory.pose(ped.human, ped.phase, 0.06, false, lookYaw, Math.sin(now * 0.6 + ped.lookSeed) * 0.03);
+        ped.human.root.position.set(ped.x, ped.y, ped.z);
+        ped.human.root.rotation.y = ped.yaw;
+        continue;
+      }
       if (ped.provoked > 0 && ped.state !== 'flee') {
         // angry civilian squares up and swings at the player
         ped.provoked -= dt;
@@ -1342,48 +1489,153 @@ export class PedSystem {
         const dx = playerX - ped.x;
         const dz = playerZ - ped.z;
         const d = Math.hypot(dx, dz);
-        ped.yaw = Math.atan2(dx, dz);
         if (d > 1.7) {
+          // pass 10: follow the A* path around cars and props when the straight line is blocked
+          let mx = dx / d;
+          let mz = dz / d;
+          let nx = ped.x;
+          let nz = ped.z;
+          if (ped.navPath && ped.navPath.length) {
+            let wi = Math.min(ped.navI ?? 0, ped.navPath.length - 1);
+            let wp = ped.navPath[wi];
+            while (wp && wi < ped.navPath.length - 1 && Math.hypot(wp.x - ped.x, wp.z - ped.z) < 2.2) {
+              wi++;
+              wp = ped.navPath[wi];
+            }
+            ped.navI = wi;
+            const wd = Math.hypot(wp.x - ped.x, wp.z - ped.z) || 1;
+            if (wd > 0.6) {
+              mx = (wp.x - ped.x) / wd;
+              mz = (wp.z - ped.z) / wd;
+            }
+          }
           const sp = 4.2 * (ped.wounded ? 0.6 : 1);
-          const nx = ped.x + (dx / d) * sp * dt;
-          const nz = ped.z + (dz / d) * sp * dt;
+          nx = ped.x + mx * sp * dt;
+          nz = ped.z + mz * sp * dt;
           const col = this.world.collideCircle(nx, nz, 0.36);
-          ped.x = col.x;
-          ped.z = col.z;
+          const pc = this.world.collideProps(col.x, col.z, 0.36);
+          ped.x = pc.x;
+          ped.z = pc.z;
+          ped.yaw = angleLerp(ped.yaw, Math.atan2(mx, mz), 1 - Math.exp(-12 * dt));
           ped.phase += dt * 12;
           this.factory.pose(ped.human, ped.phase, 1, true, lookYaw, 0);
-        } else if (ped.meleeCd <= 0) {
-          ped.meleeCd = 1.1;
-          director?.onPedPunch(ped, 6);
+        } else {
+          ped.yaw = Math.atan2(dx, dz);
+          if (ped.meleeCd <= 0) {
+            ped.meleeCd = 1.1;
+            director?.onPedPunch(ped, 6);
+          }
+          this.factory.poseFight(ped.human, ped.phase);
         }
-        this.factory.poseFight(ped.human, ped.phase);
         this.factory.applyFlinch(ped.human, flinchK);
         ped.phase += dt * 2;
         ped.human.root.position.set(ped.x, ped.y, ped.z);
         ped.human.root.rotation.y = ped.yaw;
         if (ped.provoked <= 0) {
+          ped.navPath = null;
           this.scare(ped, playerX, playerZ);
+        }
+        continue;
+      }
+      // pass 10: take cover behind a wall or prop, crouch and watch the threat
+      if (ped.state === 'cover') {
+        ped.coverT = (ped.coverT ?? 0) - dt;
+        let moving = false;
+        if (ped.navPath && (ped.navI ?? 0) < ped.navPath.length) {
+          let wi = ped.navI ?? 0;
+          let wp = ped.navPath[wi];
+          const wd = Math.hypot(wp.x - ped.x, wp.z - ped.z);
+          if (wd < 1.1) {
+            wi++;
+            ped.navI = wi;
+            wp = ped.navPath[wi];
+          }
+          if (wp) {
+            const dx = wp.x - ped.x, dz = wp.z - ped.z;
+            const dd = Math.hypot(dx, dz) || 1;
+            const sp = 4.4 * (ped.wounded ? 0.7 : 1);
+            const col = this.world.collideCircle(ped.x + (dx / dd) * sp * dt, ped.z + (dz / dd) * sp * dt, 0.36);
+            const pc = this.world.collideProps(col.x, col.z, 0.36);
+            ped.x = pc.x;
+            ped.z = pc.z;
+            ped.yaw = angleLerp(ped.yaw, Math.atan2(dx, dz), 1 - Math.exp(-10 * dt));
+            ped.phase += dt * 11;
+            moving = true;
+          } else {
+            ped.navI = ped.navPath.length;
+          }
+        }
+        ped.y = this.world.groundY(ped.x, ped.z);
+        if (moving) {
+          this.factory.pose(ped.human, ped.phase, 0.9, true, lookYaw, 0);
+        } else {
+          // crouched behind the obstacle: low crouch-like pose via the idle clip, head turned to the threat
+          const tx = (ped.threatX ?? playerX) - ped.x;
+          const tz = (ped.threatZ ?? playerZ) - ped.z;
+          const ty = Math.atan2(tx, tz);
+          ped.yaw = angleLerp(ped.yaw, ty, 1 - Math.exp(-6 * dt));
+          ped.phase += dt * 1.6;
+          this.factory.pose(ped.human, ped.phase, 0.05, false, lookYaw, 0);
+          const h = ped.human as any;
+          if (h.torso && Math.abs(h.torso.position.y - 1.02) < 0.6) {
+            h.torso.position.y = Math.max(0.78, h.torso.position.y - 0.5 * dt);
+            h.torso.rotation.x = Math.min(0.35, h.torso.rotation.x + 0.8 * dt);
+          }
+        }
+        this.factory.applyFlinch(ped.human, flinchK);
+        ped.human.root.position.set(ped.x, ped.y, ped.z);
+        ped.human.root.rotation.y = ped.yaw;
+        if ((ped.coverT ?? 0) <= 0) {
+          ped.navPath = null;
+          ped.coverT = 0;
+          ped.aiState = 'walk';
+          this.placeOnRing(ped, playerX, playerZ, 34, 130);
         }
         continue;
       }
       if (ped.state === 'flee') {
         ped.timer -= dt;
         const fleeSpeed = ped.wounded ? 2.6 : 4.9;
-        let nx = ped.x + ped.fleeX * fleeSpeed * dt;
-        let nz = ped.z + ped.fleeZ * fleeSpeed * dt;
+        let dirX = ped.fleeX;
+        let dirZ = ped.fleeZ;
+        // pass 10: A* flee path (runs around buildings and wrecks instead of into them)
+        if (ped.navPath && ped.navPath.length) {
+          let wi = ped.navI ?? 0;
+          let wp = ped.navPath[wi];
+          while (wp && wi < ped.navPath.length - 1 && Math.hypot(wp.x - ped.x, wp.z - ped.z) < 1.4) {
+            wi++;
+            wp = ped.navPath[wi];
+          }
+          ped.navI = wi;
+          if (wi >= ped.navPath.length - 1 && Math.hypot(wp.x - ped.x, wp.z - ped.z) < 1.6) {
+            // reached the safe cell: wait for a moment, then recycle
+            ped.timer = Math.min(ped.timer, 0.5);
+          } else {
+            const wd = Math.hypot(wp.x - ped.x, wp.z - ped.z) || 1;
+            dirX = (wp.x - ped.x) / wd;
+            dirZ = (wp.z - ped.z) / wd;
+            ped.fleeX = dirX;
+            ped.fleeZ = dirZ;
+          }
+        }
+        let nx = ped.x + dirX * fleeSpeed * dt;
+        let nz = ped.z + dirZ * fleeSpeed * dt;
         const col = this.world.collideCircle(nx, nz, 0.36);
         if (col.hit) {
           // slide along the wall
           nx = col.x;
           nz = col.z;
-          ped.fleeX += -col.nz * 0.02;
-          ped.fleeZ += col.nx * 0.02;
-          const l = Math.hypot(ped.fleeX, ped.fleeZ) || 1;
-          ped.fleeX /= l;
-          ped.fleeZ /= l;
+          if (!ped.navPath) {
+            ped.fleeX += -col.nz * 0.02;
+            ped.fleeZ += col.nx * 0.02;
+            const l = Math.hypot(ped.fleeX, ped.fleeZ) || 1;
+            ped.fleeX /= l;
+            ped.fleeZ /= l;
+          }
         }
-        ped.x = nx;
-        ped.z = nz;
+        const pc = this.world.collideProps(nx, nz, 0.36);
+        ped.x = pc.x;
+        ped.z = pc.z;
         ped.y = this.world.groundY(ped.x, ped.z);
         ped.yaw = Math.atan2(ped.fleeX, ped.fleeZ);
         ped.phase += dt * (ped.wounded ? 8 : 13);
@@ -1396,6 +1648,8 @@ export class PedSystem {
         if (ped.timer <= 0) {
           ped.wounded = false;
           ped.health = ped.maxHealth;
+          ped.navPath = null;
+          ped.aiState = 'walk';
           this.placeOnRing(ped, playerX, playerZ, 25, 120);
         }
         // scared again by a fast car
@@ -1404,6 +1658,7 @@ export class PedSystem {
           if (d < 11) {
             ped.fleeX = (ped.x - carSpeedNear.x) / (d || 1);
             ped.fleeZ = (ped.z - carSpeedNear.z) / (d || 1);
+            ped.navPath = null;
           }
         }
         continue;
@@ -1467,10 +1722,24 @@ export class PedSystem {
         // weight shift and look-around while waiting
         this.factory.pose(ped.human, ped.phase, 0.05, false, lookYaw, Math.sin(now * 0.5 + ped.lookSeed) * 0.04);
         this.factory.applyFlinch(ped.human, flinchK);
+        if (ped.state === 'idle' && ped.tipJob) {
+          // quest contact: face the player while waiting to be asked
+          const dxp = playerX - ped.x, dzp = playerZ - ped.z;
+          if (Math.hypot(dxp, dzp) < 12) ped.yaw = angleLerp(ped.yaw, Math.atan2(dxp, dzp), 1 - Math.exp(-4 * dt));
+          ped.human.root.rotation.y = ped.yaw;
+        }
         if (ped.timer <= 0) {
-          ped.state = 'walk';
-          ped.corner = ped.target;
-          ped.target = (ped.corner + ped.dir + 4) % 4;
+          ped.tipJob = null;
+          ped.tipUntil = 0;
+          ped.aiState = 'walk';
+          if (!ped.leadId) {
+            ped.state = 'walk';
+            ped.corner = ped.target;
+            ped.target = (ped.corner + ped.dir + 4) % 4;
+            // was this ped knocked off its pavement walk lane? snap it back onto a lane
+            const st = (ped as any)._lon as { ci: number } | undefined;
+            if (!st || !roadChains()[st.ci]) this.placeOnRing(ped, playerX, playerZ, 18, 90);
+          }
         }
         ped.human.root.position.set(ped.x, ped.y, ped.z);
         continue;

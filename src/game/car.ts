@@ -135,6 +135,13 @@ export class Car {
   aiReversed = 0;
   aiHorn = 0;
   aiTurn = 0;
+  /** Pass 10: A* detour waypoints around a wreck, roadblock or stopped car. */
+  aiDetour: { x: number; z: number }[] | null = null;
+  aiDetourI = 0;
+  aiDetourT = 0;
+  aiBlockedT = 0;
+  /** Route of the current detour for the debug view. */
+  aiDetourFor: 'wreck' | 'roadblock' | 'car' | null = null;
   /** Outer ring-road traffic state (one-way clockwise loop). */
   ring = false;
   ringT = 0;

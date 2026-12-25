@@ -166,6 +166,13 @@ Pass 5 adds no new third-party models, textures, fonts, audio files or runtime l
 - **Kenney taxi model** (`models/cars/taxi.glb`) is no longer drawn: the in-game black cab uses the procedural body. The file stays in the repository under its CC0 licence for provenance only.
 - **High quality** draws the facade and shopfront canvases at double resolution (512 px and 1024×256) and keeps larger GPU budgets; no assets are downloaded for it.
 
+## Pass 10 — Unity-style agent layer, crowd LOD, street furniture and style lock (no new third-party assets)
+
+- **No new third-party models, textures, fonts, audio files or libraries were added.** All pass 10 work is original code in this repository: the data-oriented agent layer (`src/game/ecs.ts`), the navigation grid and A* (`src/game/nav.ts`), instanced billboard LOD (`src/game/agentLod.ts`), the three named leads and their lines (`src/game/leads.ts`), street-furniture assembly rules and the prop atlas (`src/game/cityAssembly.ts`, canvas-generated in `src/game/londonCity.ts`), the style-lock palette and roughness table (`src/game/styleLock.ts`), the ECS wiring (`src/game/gameExtras6.ts`) and the automated test loop (`scripts/autotest.mjs`).
+- **Map data unchanged in origin:** `public/assets/map/london.json` is the pass 9 OpenStreetMap-derived file, (c) OpenStreetMap contributors, ODbL 1.0; see the pass 9 section above.
+- **People:** the rigged pedestrians and their face, hair, glasses and outfit meshes are the pass 2 Quaternius models already listed above; the leads only pick fixed colours, styles and builds from the same code (`src/game/skins.ts`, `src/game/humanModels.ts`). The billboard silhouettes are drawn at runtime on a canvas (original).
+- **AI wording:** the bounded-dialogue guard works with the existing optional local AI pipeline (pass 4/6 credits above); no new model is downloaded for pass 10.
+
 ## Pass 6 additions
 
 ### Local AI voice model (optional, loaded only when AI mode is on)

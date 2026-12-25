@@ -157,6 +157,15 @@ export const GameExtras2 = {
       loadInfo: this.loadInfo ? { ...this.loadInfo, failed: [...(this.loadInfo.failed || [])] } : null,
       rain: Math.round((this.world?.weather?.rain ?? 0) * 100) / 100,
       gfx: this.engine?.stats ? this.engine.stats() : null,
+      pass10: this.pass10
+        ? {
+            ecs: this.pass10.ecs.debug(),
+            lod: { ...this.pass10.lod.stats },
+            nav: { ...this.pass10.nav.stats },
+            props: this.world?._propTotal ?? 0,
+            detours: this.cars.filter((c: Car) => c.aiDetour && c.aiDetour.length).length,
+          }
+        : null,
       highFps: Math.round(1000 / Math.max(1, this.perfSim + this.perfRender + this.perfEnv + this.perfView + this.perfWorld)),
     };
   },
@@ -394,7 +403,7 @@ export const GameExtras2 = {
 
 
   simAmbient(this: any, dt: number) {
-    const ctx: AiContext = { cars: this.cars, world: this.world, rng: this.rng.next, px: this.player.x, pz: this.player.z, dt, time: this.time };
+    const ctx: AiContext = { cars: this.cars, world: this.world, rng: this.rng.next, px: this.player.x, pz: this.player.z, dt, time: this.time, nav: this.pass10?.nav ?? null };
     for (const car of this.cars) {
       if (car.isPlayer) continue;
       if (car.wrecked) {
@@ -585,8 +594,11 @@ export const GameExtras2 = {
       if (spd > 4.5) this.fx.footDust(this.player.x, this.player.y + 0.05, this.player.z);
     }
 
+    // ---- pass 10 agent layer: nav grid slices, signals and the ECS brain (before traffic drives this frame)
+    if (this.pass10Tick) this.pass10Tick(dt);
+
     // ---- cars
-    const ctx: AiContext = { cars: this.cars, world: this.world, rng: this.rng.next, px: this.px(), pz: this.pz(), dt, time: this.time };
+    const ctx: AiContext = { cars: this.cars, world: this.world, rng: this.rng.next, px: this.px(), pz: this.pz(), dt, time: this.time, nav: this.pass10?.nav ?? null };
     for (const car of this.cars) {
       if (car.isPlayer) {
         stepCar(car, playerInp, dt);
@@ -638,6 +650,7 @@ export const GameExtras2 = {
       px: this.px(),
       pz: this.pz(),
       wanted: this.wanted,
+      nav: this.pass10?.nav ?? null,
       onCopShoot: this.onCopShoot,
       onPedPunch: this.onPedPunch,
     };

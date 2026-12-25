@@ -16,6 +16,8 @@ import {
   type NpcRole,
 } from './aiNpc';
 import type { DialogueView } from './types';
+import { leadPersonaById } from './leads';
+import { JOBS } from './missions';
 
 interface Talker {
   kind: 'ped' | 'driver';
@@ -25,6 +27,9 @@ interface Talker {
   z: number;
   ped?: Ped;
   car?: Car;
+  /** Pass 10: bounded job tip carried by this pedestrian, if any. */
+  tipJob?: string | null;
+  leadId?: string;
 }
 
 interface DialogueState {
@@ -174,7 +179,7 @@ export const GameExtras4 = {
     let bestPed: Ped | null = null;
     let bestD = 3.7;
     for (const p of this.peds.peds as Ped[]) {
-      if (!p.active || p.dead || p.faction !== 'civilian' || p.state === 'down' || p.state === 'fight') continue;
+      if (!p.active || p.dead || p.faction !== 'civilian' || p.state === 'down' || p.state === 'fight' || p.state === 'flee' || p.provoked > 0) continue;
       const d = Math.hypot(p.x - this.player.x, p.z - this.player.z);
       if (d < bestD) {
         bestD = d;
@@ -183,13 +188,16 @@ export const GameExtras4 = {
     }
     if (!bestPed) return null;
     const role: NpcRole = bestPed.id % 5 === 0 ? 'shopkeeper' : 'ped';
+    const persona = (bestPed.leadId && leadPersonaById(bestPed.leadId)) || makePersona(bestPed.id, bestPed.tipJob ? 'shopkeeper' : role);
     return {
       kind: 'ped',
       targetId: bestPed.id,
-      persona: makePersona(bestPed.id, role),
+      persona,
       x: bestPed.x,
       z: bestPed.z,
       ped: bestPed,
+      tipJob: bestPed.tipJob ?? null,
+      leadId: bestPed.leadId,
     };
   },
 
@@ -209,6 +217,9 @@ export const GameExtras4 = {
     const h = ((this.clock % 24) + 24) % 24;
     const hh = Math.floor(h);
     const mm = Math.floor((h - hh) * 60);
+    const tip = this.pass10?.ecs?.activeTip?.() ?? null;
+    const job = tip ? JOBS.find((j: any) => j.kind === tip.job) : null;
+    const talker = this.aiTalker as Talker | null;
     return {
       district: this.world && this.player ? this.world.districtName(px, pz) : '',
       clock: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
@@ -220,6 +231,9 @@ export const GameExtras4 = {
       bumped,
       inCar: !!this.carObj,
       carName: this.carObj ? this.carObj.spec.name : '',
+      tipJob: tip?.job,
+      tipTitle: job?.title,
+      mission: this.missions?.active?.kind ?? undefined,
     };
   },
 
@@ -259,7 +273,7 @@ export const GameExtras4 = {
     this.input.exitLock();
     this.hudDirty = true;
     this.pushHud(true);
-    void this.aiRequest(dlg, null, 'talk');
+    void this.aiRequest(dlg, null, talker.tipJob ? 'tip' : 'talk');
   },
 
   closeDialogue(this: any, silent = false) {
@@ -317,6 +331,7 @@ export const GameExtras4 = {
     dlg.history.push({ role: 'assistant', content: res.text });
     if (dlg.history.length > 6) dlg.history = dlg.history.slice(-6);
     if (dlg.open) ai.speak(res.text, dlg.persona);
+    if (event === 'tip' && playerLine == null && this.onTipTalked) this.onTipTalked(dlg.talker, res.text);
     this.hudDirty = true;
     this.pushHud(true);
   },
@@ -427,7 +442,7 @@ export const GameExtras4 = {
     // talk prompt
     const talker = this.aiDialogueState?.open ? null : this.findTalker();
     this.aiTalker = talker;
-    this.talkPromptText = talker && !this.aiDialogueState?.open ? `[T] Talk to ${talker.persona.name}` : '';
+    this.talkPromptText = talker && !this.aiDialogueState?.open ? (talker.tipJob ? `[T] Ask ${talker.persona.name} about work` : `[T] Talk to ${talker.persona.name}`) : '';
     if (this.aiDialogueState?.open) {
       const t: Talker = this.aiDialogueState.talker;
       const pos = this.talkerPos(t);
@@ -548,26 +563,28 @@ export const GameExtras4 = {
     const cam = this.scene.activeCamera;
     const cx = cam ? cam.position.x : px;
     const cz = cam ? cam.position.z : pz;
-    // pedestrians: hide the skinned model far away, only cast a shadow when relatively close
+    // pass 10 crowd LOD: tiers 0 near / 1 mid / 2 billboard + instanced far billboards
+    this.pass10?.lod?.update(this.peds?.peds ?? [], this.cars, cx, cz);
+    // pedestrians: hide the skinned model at billboard range, only cast a shadow when near
     for (const p of this.peds?.peds ?? []) {
       const h = p.human;
       if (!h) continue;
-      const d = Math.hypot(p.x - cx, p.z - cz);
+      const tier = p.lodTier ?? 0;
       if (h.model) {
-        const vis = d < 80;
+        const vis = tier < 2;
         if (h.model.visible !== vis) h.model.visible = vis;
         if (h.merged?.mesh) {
-          const sh = d < 30;
+          const sh = tier === 0;
           if (h.merged.mesh.castShadow !== sh) h.merged.mesh.castShadow = sh;
         }
       }
     }
-    // vehicles: hide far parked and traffic cars, drop wheels and shadows at distance
+    // vehicles: hide far parked and traffic cars (traffic swaps to a billboard), drop wheels and shadows at distance
     for (const c of this.cars) {
       if (c.isPlayer) continue;
       const d = Math.hypot(c.x - cx, c.z - cz);
       const limit = c.role === 'parked' ? 140 : 240;
-      const vis = d < limit;
+      const vis = d < limit && c._lodHide !== true;
       if (c.root._obj.visible !== vis) c.root._obj.visible = vis;
       if (!vis) continue;
       const wheelsVis = d < 65;
