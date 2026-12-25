@@ -1,0 +1,29 @@
+name: pass11-sync
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pass11-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pull pass 11 source from the preview site
+        run: |
+          set -euo pipefail
+          curl -fsSL https://big-steal-by-car-1-xzgizl-preview.freebuff.site/gvh-src.tgz -o /tmp/gvh-src.tgz
+          mkdir -p /tmp/gvh
+          tar -xzf /tmp/gvh-src.tgz -C /tmp/gvh
+          rsync -a --delete --exclude .git --exclude .github /tmp/gvh/ ./
+          git config user.name "GVH Dev"
+          git config user.email "dev@example.com"
+          git checkout -B pass11
+          git add -A
+          git commit -m "Pass 11: research-led look, feel and systems pass" -m "Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>" || true
+          git push -f origin pass11
